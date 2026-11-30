@@ -641,14 +641,19 @@ public class ShovelAgent extends Agent {
      *       - W_CAPACIDAD * capacidadCamion        <- negativo: mayor capacidad reduce el costo
      *
      * Gana la propuesta con menor costo.
+     *
+     * Los pesos se leen de ParametrosConfiguracion (por defecto 2.0, 1.0, 1.0,
+     * 1.5 y 1000.0, los valores que antes estaban fijos aca); se pueden entregar
+     * al lanzar con -Dtds.pesoEsperaPala, -Dtds.pesoViajeVacio,
+     * -Dtds.pesoViajeCargado, -Dtds.pesoEsperaDescarga y -Dtds.pesoCapacidad.
      */
     private void decideAndSendAcceptRejectMulticriterio(NegotiationData data) {
 
-        final double W_ESPERA_PALA     = 2.0;     // ms — penaliza tiempo ocioso de la pala
-        final double W_VIAJE_VACIO     = 1.0;     // ms
-        final double W_VIAJE_CARGADO   = 1.0;     // ms
-        final double W_ESPERA_DESCARGA = 1.5;     // ms — penaliza cola en punto de descarga
-        final double W_CAPACIDAD       = 1000.0;  // ms/ton — premia mayor capacidad
+        final double W_ESPERA_PALA     = ParametrosConfiguracion.W_ESPERA_PALA;     // ms — penaliza tiempo ocioso de la pala (def. 2.0)
+        final double W_VIAJE_VACIO     = ParametrosConfiguracion.W_VIAJE_VACIO;     // ms (def. 1.0)
+        final double W_VIAJE_CARGADO   = ParametrosConfiguracion.W_VIAJE_CARGADO;   // ms (def. 1.0)
+        final double W_ESPERA_DESCARGA = ParametrosConfiguracion.W_ESPERA_DESCARGA; // ms — penaliza cola en punto de descarga (def. 1.5)
+        final double W_CAPACIDAD       = ParametrosConfiguracion.W_CAPACIDAD;       // ms/ton — premia mayor capacidad (def. 1000.0)
 
         double menorCosto = Double.POSITIVE_INFINITY;
         ACLMessage propuestaGanadora = null;
@@ -921,7 +926,7 @@ public class ShovelAgent extends Agent {
         if (recibiDisconfirm || recibiRefuseDeUnRequest) {
             base = ultima_HoraInicioCargaOfertadaPorPalaNegociada;     // se re-ofrece la misma
         } else if (negociacionFinalizadaSinGanadores) {
-            base = ultima_HoraInicioCargaOfertadaPorPalaNegociada + 60000;
+            base = ultima_HoraInicioCargaOfertadaPorPalaNegociada + ParametrosConfiguracion.PASO_REOFERTA_MS;
         } else {
             base = cursorBarrido;
         }
@@ -1032,7 +1037,7 @@ public class ShovelAgent extends Agent {
 				// Consumo unico: si no hay ganador, el camino "sin ganadores"
 				// sigue barriendo la ventana de a 60s acotado por reofertaFin.
 			} else if (negociacionFinalizadaSinGanadores) {
-				long oferta = ultima_HoraInicioCargaOfertadaPorPalaNegociada+60000;//60 segundos mas  mas
+				long oferta = ultima_HoraInicioCargaOfertadaPorPalaNegociada+ParametrosConfiguracion.PASO_REOFERTA_MS;//60 segundos mas (PASO_REOFERTA_MS, por defecto 60000)
 				negociacionFinalizadaSinGanadores=false;
 				// Si estabamos recorriendo un hueco liberado y el reintento ya
 				// se salio de la ventana, volvemos al comportamiento normal
@@ -1119,7 +1124,8 @@ public class ShovelAgent extends Agent {
 			// ofrecida, da lo mismo que antes (el fin de su carga). Si llega mas
 			// tarde, antes se saltaba todo el tiempo libre entre la oferta y su
 			// carga sin ofrecerlo a nadie. Cambio del 2026-10-07.
-			cursorBarrido = Math.max(cursorBarrido, dop.getHoraInicioCargaOfertadaPorPala() + 60_000L);
+			// (60 s = ParametrosConfiguracion.PASO_REOFERTA_MS, por defecto 60000.)
+			cursorBarrido = Math.max(cursorBarrido, dop.getHoraInicioCargaOfertadaPorPala() + ParametrosConfiguracion.PASO_REOFERTA_MS);
 		}
 		//schedule.imprimirSchedule(this.getLocalName());
 		//CsvSchedules.logSchedule(destinoMateriales, destinoMateriales, destinoMateriales, destinoMateriales, destinoMateriales, ubicacionInicial, destinoMateriales, ubicacionInicial, destinoMateriales);

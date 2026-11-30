@@ -83,12 +83,15 @@ Con qué se corrió.
 | `escenario` | Archivo OWL de la flota (`NOMBRE_ARCHIVO_FLOTA`) |
 | `palas`, `camiones`, `destinos` | Tamaño de la flota (cantidad) |
 | `deadline_ms` | Plazo que da una pala a los camiones para responder un CFP (ms) |
-| `pesos_seleccion_pala` | Los cinco pesos con que la pala elige al camión ganador (ver abajo) |
-| `paso_barrido_ms` | Cuánto avanza la pala su oferta cuando nadie la acepta (60 000 ms) |
+| `pesos_seleccion_pala` | Los cinco pesos con que la pala elige al camión ganador (`w_espera_pala`, `w_viaje_vacio`, `w_viaje_cargado`, `w_espera_descarga`, `w_capacidad`; ver abajo). Valores efectivamente usados (`W_*` de `ParametrosConfiguracion`, `-Dtds.peso*`) |
+| `paso_reoferta_ms` | Cuánto avanza la pala su oferta cuando una negociación queda sin ganador (`PASO_REOFERTA_MS`, `-Dtds.pasoReofertaMs`; por defecto 60 000 ms) |
+| `paso_barrido_ms` | Mismo valor que `paso_reoferta_ms`; se conserva por compatibilidad con `configuracion.json` anteriores |
+| `umbral_confirmacion_ms` | El camión solo evalúa un DISCONFIRM si la pala queda ociosa a lo más este tiempo antes de la carga (`UMBRAL_CONFIRMACION_MS`, `-Dtds.umbralConfirmacionMs`; por defecto 60 000 ms) |
+| `prob_disconfirm` | Probabilidad de que el camión responda DISCONFIRM cuando tiene un CFP más conveniente (`PROB_DISCONFIRM`, `-Dtds.probDisconfirm`; por defecto 0,5) |
 | `turno_ms` | Largo del turno (21 600 000 ms = 6 h) |
 | `usar_plan_inicial_fijo`, `metodo_rescheduling`, `terminar_tras_plan_inicial` | Interruptores de `ParametrosSimulador` |
 | `tope_negociacion_inicial_ms`, `tope_negociacion_min` | Tope de la negociación inicial efectivamente usado (ms y min); `null` = sin tope |
-| `origen_parametros` | De dónde salió cada parámetro configurable (`etiqueta`, `escenario`, `deadline_ms`, `tope_negociacion_min`): `propiedad` (entregado al lanzar, por ejemplo por `correr_lote.py`) o `codigo` (valor escrito en el código) |
+| `origen_parametros` | De dónde salió cada parámetro configurable (`etiqueta`, `escenario`, `deadline_ms`, `tope_negociacion_min`, `umbral_confirmacion_ms`, `prob_disconfirm`, `peso_espera_pala`, `peso_viaje_vacio`, `peso_viaje_cargado`, `peso_espera_descarga`, `peso_capacidad`, `paso_reoferta_ms`): `propiedad` (entregado al lanzar, por ejemplo por `correr_lote.py`) o `codigo` (valor escrito en el código) |
 | `sin_dialogo` | `true` si la corrida se lanzó sin diálogos (lotes) |
 | `sin_ventana` | `true` si no se mostró la ventana de la simulación (lotes, por defecto) |
 | `java_version` | Versión de Java con que se ejecutó |
@@ -99,14 +102,15 @@ Con qué se corrió.
 **Pesos de selección.** La pala calcula para cada propuesta un costo y gana la
 de menor costo:
 
-`costo = 2,0·espera de la pala + 1,0·viaje vacío + 1,0·viaje cargado + 1,5·espera para descargar − 1000·capacidad del camión`
+`costo = W_ESPERA_PALA·espera de la pala + W_VIAJE_VACIO·viaje vacío + W_VIAJE_CARGADO·viaje cargado + W_ESPERA_DESCARGA·espera para descargar − W_CAPACIDAD·capacidad del camión`
 
-(tiempos en ms, capacidad en t). **Limitación:** en el código de la pala son
-variables locales de `ShovelAgent.decideAndSendAcceptRejectMulticriterio`, y el
-paso de 60 s está en `ShovelAgent.generaContenidoCFP`. `configuracion.json`
-muestra una **copia** de esos valores (constantes al inicio de
-`EstadisticasPlanInicial.java`, marcadas con `TODO`). Si se cambian en la pala,
-hay que actualizar la copia a mano.
+con, por defecto, `2,0·espera + 1,0·vacío + 1,0·cargado + 1,5·descarga − 1000·capacidad`
+(tiempos en ms, capacidad en t). Los pesos, el paso de re-oferta, el umbral y
+la probabilidad de DISCONFIRM están en `ParametrosConfiguracion` y son los
+mismos campos que usan `ShovelAgent` y `TruckAgent`, así que
+`configuracion.json` muestra los valores realmente usados en la corrida (ya
+no una copia). Se entregan al lanzar con `-Dtds.<propiedad>` (ver
+`ConfiguracionCorrida.java`); sin propiedades, los valores son los de siempre.
 
 ## 4. `plan_inicial.csv` (ya existía)
 
@@ -296,8 +300,12 @@ captura omitidas.
 
 Una fila por corrida, para comparar corridas en una planilla. Tiene la
 configuración principal (`etiqueta`, `fecha_hora`, `escenario`, flota,
-`deadline_ms`, `tope_negociacion_min`, interruptores, `git_commit`,
-`git_sucio`) y los totales de `resumen_plan.json` (incluido `plan_vacio`) con
+`deadline_ms`, los parámetros de negociación `umbral_confirmacion_ms`,
+`prob_disconfirm`, `peso_espera_pala`, `peso_viaje_vacio`,
+`peso_viaje_cargado`, `peso_espera_descarga`, `peso_capacidad` y
+`paso_reoferta_ms` (columnas planas, justo después de `deadline_ms`; los pesos
+son los `w_*` de `pesos_seleccion_pala`), `tope_negociacion_min`,
+interruptores, `git_commit`, `git_sucio`) y los totales de `resumen_plan.json` (incluido `plan_vacio`) con
 los mismos nombres y definiciones. Las comas dentro de un valor se reemplazan
 por `;`.
 

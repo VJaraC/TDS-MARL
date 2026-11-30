@@ -5,7 +5,12 @@ Cada corrida termina sola al generarse el schedule inicial y deja sus
 resultados en corridas/<etiqueta>/ (ver DOCUMENTACION_REGISTROS.md). Este
 script las lanza una tras otra, sin recompilar entre corridas: los parametros
 viajan como propiedades del sistema (-Dtds.etiqueta, -Dtds.escenario,
--Dtds.deadlineMs, -Dtds.topeNegociacionMin, -Dtds.sinDialogo).
+-Dtds.topeNegociacionMin, -Dtds.sinDialogo y, por configuracion, los de
+PARAMETROS: -Dtds.deadlineMs, -Dtds.umbralConfirmacionMs, -Dtds.probDisconfirm,
+-Dtds.pesoEsperaPala, -Dtds.pesoViajeVacio, -Dtds.pesoViajeCargado,
+-Dtds.pesoEsperaDescarga, -Dtds.pesoCapacidad, -Dtds.pasoReofertaMs).
+Un parametro ausente o null no se entrega y Java usa el valor de su codigo; con
+todos por defecto el sistema se comporta igual que el original.
 
 Uso:
   python3 correr_lote.py experimentos.json            lanza el lote
@@ -23,6 +28,7 @@ Solo biblioteca estandar. Ver COMO_CORRER.md. La interfaz grafica
 import argparse
 import glob
 import json
+import math
 import os
 import re
 import shutil
@@ -52,10 +58,67 @@ NOMBRE_VALIDO = re.compile(r"^[A-Za-z0-9_.-]+$")
 # Traza que imprime VentanaSimulacion cada 15 s durante la negociacion inicial.
 TRAZA = re.compile(r"\[Negociacion inicial\] t\+(\d+)s\s+palas (\d+)/(\d+)\s+camiones (\d+)\s+slots (\d+)")
 
-# Parametros por configuracion -> propiedad del sistema. Para agregar uno nuevo
-# (cuando Java lo acepte), basta una linea aqui y su validacion en validar_datos.
+LONG_MAX = 2 ** 63 - 1   # mayor valor que acepta Long.parseLong
+
+
+class Parametro:
+    """Un parametro por configuracion que viaja a Java como -D<prop>=<valor>.
+    tipo: "entero" (int de Python, se lee con Long.parseLong) o "real" (int o float
+    finito, se lee con Double.parseDouble). minimo/maximo: rango cerrado (maximo None =
+    sin maximo); minimo_excluido: el minimo no se permite (> en vez de >=)."""
+
+    def __init__(self, prop, tipo, defecto, minimo, maximo=None, minimo_excluido=False, unidad=""):
+        self.prop, self.tipo, self.defecto = prop, tipo, defecto
+        self.minimo, self.maximo, self.minimo_excluido, self.unidad = minimo, maximo, minimo_excluido, unidad
+
+    def rango(self):
+        """Texto del rango para los mensajes, ej. 'un entero > 0 (en ms)'."""
+        if self.maximo is not None:
+            txt = "un numero entre %g y %g" % (self.minimo, self.maximo)
+        else:
+            txt = "%s %s %g" % ("un entero" if self.tipo == "entero" else "un numero",
+                                ">" if self.minimo_excluido else ">=", self.minimo)
+        return txt + (" (en %s)" % self.unidad if self.unidad else "")
+
+    def valido(self, v):
+        if isinstance(v, bool):
+            return False
+        if self.tipo == "entero":
+            if not isinstance(v, int) or v > LONG_MAX:
+                return False
+        else:
+            if not isinstance(v, (int, float)):
+                return False
+            try:
+                if not math.isfinite(float(v)):    # NaN, inf o un int que Double no representa
+                    return False
+            except OverflowError:
+                return False
+        if v < self.minimo or (self.minimo_excluido and v == self.minimo):
+            return False
+        return self.maximo is None or v <= self.maximo
+
+    @staticmethod
+    def a_texto(v):
+        """Valor tal como lo leen Long.parseLong / Double.parseDouble, sin perder precision."""
+        return repr(v) if isinstance(v, float) else str(v)
+
+
+# Parametros por configuracion (clave del JSON -> Parametro). El defecto es el
+# valor escrito en el codigo Java: si la clave falta o es null no se entrega -D y
+# Java usa ese valor (con todos por defecto, el sistema es identico al original).
+# Para agregar uno nuevo (cuando Java lo acepte), basta una entrada aqui; la
+# interfaz arma su columna sola.
 PARAMETROS = {
-    "deadline_ms": "tds.deadlineMs",
+    "deadline_ms": Parametro("tds.deadlineMs", "entero", 5000, 0, minimo_excluido=True, unidad="ms"),
+    "umbral_confirmacion_ms": Parametro("tds.umbralConfirmacionMs", "entero", 60000, 0, unidad="ms"),
+    "prob_disconfirm": Parametro("tds.probDisconfirm", "real", 0.5, 0, 1),
+    "peso_espera_pala": Parametro("tds.pesoEsperaPala", "real", 2.0, 0),
+    "peso_viaje_vacio": Parametro("tds.pesoViajeVacio", "real", 1.0, 0),
+    "peso_viaje_cargado": Parametro("tds.pesoViajeCargado", "real", 1.0, 0),
+    "peso_espera_descarga": Parametro("tds.pesoEsperaDescarga", "real", 1.5, 0),
+    "peso_capacidad": Parametro("tds.pesoCapacidad", "real", 1000.0, 0),
+    "paso_reoferta_ms": Parametro("tds.pasoReofertaMs", "entero", 60000, 0, minimo_excluido=True, unidad="ms"),
 }
 
 
@@ -153,15 +216,19 @@ def validar_datos(datos):
         if not es_entero_positivo(rep):
             errores.append("%s: 'repeticiones' debe ser un entero >= 1" % donde)
             rep = 0
-        props = {}
-        for clave, prop in PARAMETROS.items():
+        props, params = {}, {}
+        for clave, par in PARAMETROS.items():
             v = c.get(clave)
             if v is None:
                 continue  # por defecto: el valor del codigo
-            if clave == "deadline_ms" and not es_entero_positivo(v):
-                errores.append("%s: 'deadline_ms' debe ser un entero > 0 (en ms) o quedar vacio" % donde)
+            if not par.valido(v):
+                errores.append("%s: '%s' debe ser %s o quedar vacio (se recibio %s)"
+                               % (donde, clave, par.rango(), json.dumps(v)))
                 continue
-            props[prop] = str(v)
+            if isinstance(v, float) and v == 0:
+                v = 0.0                # -0.0 vale como 0.0 (igual que en Java)
+            props[par.prop] = Parametro.a_texto(v)
+            params[clave] = v
         if "tope_negociacion_min" in c:  # permite cambiarlo en una configuracion
             t = c["tope_negociacion_min"]
             if t is not None and not es_numero_positivo(t):
@@ -178,7 +245,8 @@ def validar_datos(datos):
         for r in range(1, rep + 1):
             corridas.append({"configuracion": nombre, "repeticion": r,
                              "etiqueta": "%s_r%0*d" % (nombre, ancho, r),
-                             "escenario": escenario, "propiedades": dict(props)})
+                             "escenario": escenario, "propiedades": dict(props),
+                             "parametros": dict(params)})
     if errores:
         raise ErrorLote("el archivo de experimentos tiene errores:\n  - " + "\n  - ".join(errores))
     return gen, corridas
@@ -411,6 +479,8 @@ def correr(ruta_json, gen, corridas, dir_lote=None, compilar_antes=True):
     total = len(corridas)
     escribir("Lote: %d corridas. Registro en %s" % (total, dir_lote))
     escribir("Tiempo maximo por corrida: %s" % ("sin limite" if tmax is None else "%g min" % tmax))
+    for linea in lineas_parametros(corridas):
+        escribir(linea)
     prog.actualizar(forzar=True)
 
     for n, c in enumerate(corridas, 1):
@@ -422,7 +492,8 @@ def correr(ruta_json, gen, corridas, dir_lote=None, compilar_antes=True):
                 prog.estados[j] = "no ejecutada"
             break
         fila = {"etiqueta": et, "configuracion": c["configuracion"], "repeticion": c["repeticion"],
-                "escenario": c["escenario"], "propiedades": c["propiedades"]}
+                "escenario": c["escenario"], "parametros": c.get("parametros", {}),
+                "propiedades": c["propiedades"]}
         registro["corridas"].append(fila)
         if (REPO / "corridas" / et).exists():
             fila.update(estado="saltada", motivo="corridas/%s ya existe" % et)
@@ -516,12 +587,29 @@ def resumen(filas, prog, dir_lote):
     return lineas
 
 
+def lineas_parametros(corridas):
+    """Por configuracion, los parametros que cambian respecto del codigo (el resto, por defecto)."""
+    lineas = ["Parametros por configuracion (los no indicados usan el valor del codigo):"]
+    vistas = set()
+    for c in corridas:
+        if c["configuracion"] in vistas:
+            continue
+        vistas.add(c["configuracion"])
+        p = c.get("parametros") or {}
+        txt = ", ".join("%s=%s (defecto %s)" % (k, Parametro.a_texto(p[k]), Parametro.a_texto(PARAMETROS[k].defecto))
+                        for k in PARAMETROS if k in p)
+        lineas.append("  %s: %s" % (c["configuracion"], txt or "todos por defecto"))
+    return lineas
+
+
 def simular(gen, corridas):
     print("SIMULACION: no se compila ni se ejecuta nada.")
     tmax = gen["tiempo_maximo_por_corrida_min"]
     print("Tiempo maximo por corrida: %s" % ("sin limite" if tmax is None else "%g min" % tmax))
     print("Nucleos de CPU: %s" % (gen["nucleos_cpu"] or "sin fijar"))
     print("Ventana de la simulacion: %s" % ("visible" if gen["mostrar_ventana"] else "oculta"))
+    for linea in lineas_parametros(corridas):
+        print(linea)
     a_correr = 0
     for n, c in enumerate(corridas, 1):
         existe = (REPO / "corridas" / c["etiqueta"]).exists()

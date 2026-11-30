@@ -38,17 +38,10 @@ import java.util.concurrent.TimeUnit;
  */
 public final class EstadisticasPlanInicial {
 
-    // ── Copia de parametros de ShovelAgent ─────────────────────────────────
-    // TODO: estos valores son COPIAS de las variables locales de
-    // ShovelAgent.decideAndSendAcceptRejectMulticriterio (pesos) y del paso de
-    // 60 s de ShovelAgent.generaContenidoCFP. No se leen del codigo de la pala:
-    // si se cambian alla, hay que sincronizarlos A MANO aca.
-    static final double W_ESPERA_PALA     = 2.0;
-    static final double W_VIAJE_VACIO     = 1.0;
-    static final double W_VIAJE_CARGADO   = 1.0;
-    static final double W_ESPERA_DESCARGA = 1.5;
-    static final double W_CAPACIDAD       = 1000.0;
-    static final long   PASO_BARRIDO_MS   = 60_000L;
+    // Los parametros de la negociacion (pesos de la pala, paso de re-oferta,
+    // umbral y probabilidad de DISCONFIRM del camion) se leen de
+    // ParametrosConfiguracion, los mismos campos que usan ShovelAgent y
+    // TruckAgent: ya no hay copias que sincronizar a mano.
 
     static final long TURNO_MS = ParametrosConfiguracion.SEGUNDO_FINAL_HORARIO;
     static final String MOTIVO_ACEPTO = "recibi inform. ganador acepto";
@@ -128,13 +121,18 @@ public final class EstadisticasPlanInicial {
         c.put("destinos", RegistroSimulacion.getInstancia().getCapacidadDestinos().size());
         c.put("deadline_ms", ParametrosConfiguracion.DEADLINE_MS);
         Map<String, Object> pesos = new LinkedHashMap<>();
-        pesos.put("w_espera_pala", W_ESPERA_PALA);
-        pesos.put("w_viaje_vacio", W_VIAJE_VACIO);
-        pesos.put("w_viaje_cargado", W_VIAJE_CARGADO);
-        pesos.put("w_espera_descarga", W_ESPERA_DESCARGA);
-        pesos.put("w_capacidad", W_CAPACIDAD);
+        pesos.put("w_espera_pala", ParametrosConfiguracion.W_ESPERA_PALA);
+        pesos.put("w_viaje_vacio", ParametrosConfiguracion.W_VIAJE_VACIO);
+        pesos.put("w_viaje_cargado", ParametrosConfiguracion.W_VIAJE_CARGADO);
+        pesos.put("w_espera_descarga", ParametrosConfiguracion.W_ESPERA_DESCARGA);
+        pesos.put("w_capacidad", ParametrosConfiguracion.W_CAPACIDAD);
         c.put("pesos_seleccion_pala", pesos);
-        c.put("paso_barrido_ms", PASO_BARRIDO_MS);
+        // paso_barrido_ms se conserva por compatibilidad con configuracion.json
+        // anteriores; es el mismo valor que paso_reoferta_ms (PASO_REOFERTA_MS).
+        c.put("paso_barrido_ms", ParametrosConfiguracion.PASO_REOFERTA_MS);
+        c.put("paso_reoferta_ms", ParametrosConfiguracion.PASO_REOFERTA_MS);
+        c.put("umbral_confirmacion_ms", ParametrosConfiguracion.UMBRAL_CONFIRMACION_MS);
+        c.put("prob_disconfirm", ParametrosConfiguracion.PROB_DISCONFIRM);
         c.put("turno_ms", TURNO_MS);
         c.put("usar_plan_inicial_fijo", ParametrosSimulador.USAR_PLAN_INICIAL_FIJO);
         c.put("metodo_rescheduling", ParametrosSimulador.METODO_RESCHEDULING.name());
@@ -573,8 +571,21 @@ public final class EstadisticasPlanInicial {
     // ── corridas/resumen_corridas.csv ──────────────────────────────────────
 
     private static final String[] COLUMNAS_CFG = {"etiqueta", "fecha_hora", "escenario", "palas", "camiones",
-            "destinos", "deadline_ms", "tope_negociacion_min", "usar_plan_inicial_fijo", "metodo_rescheduling",
+            "destinos", "deadline_ms", "umbral_confirmacion_ms", "prob_disconfirm", "peso_espera_pala",
+            "peso_viaje_vacio", "peso_viaje_cargado", "peso_espera_descarga", "peso_capacidad", "paso_reoferta_ms",
+            "tope_negociacion_min", "usar_plan_inicial_fijo", "metodo_rescheduling",
             "git_commit", "git_sucio"};
+
+    /** Columnas planas de resumen_corridas.csv que en configuracion.json van anidadas (pesos_seleccion_pala). */
+    private static Map<String, Object> columnasPlanas(Map<String, Object> cfg) {
+        Map<String, Object> m = new LinkedHashMap<>(cfg);
+        m.put("peso_espera_pala", ParametrosConfiguracion.W_ESPERA_PALA);
+        m.put("peso_viaje_vacio", ParametrosConfiguracion.W_VIAJE_VACIO);
+        m.put("peso_viaje_cargado", ParametrosConfiguracion.W_VIAJE_CARGADO);
+        m.put("peso_espera_descarga", ParametrosConfiguracion.W_ESPERA_DESCARGA);
+        m.put("peso_capacidad", ParametrosConfiguracion.W_CAPACIDAD);
+        return m;
+    }
     private static final String[] COLUMNAS_RES = {"motivo_fin_negociacion", "corrida_valida", "plan_vacio",
             "toneladas_planificadas", "toneladas_planificadas_en_turno", "toneladas_descargadas_en_turno",
             "ciclos_planificados", "ciclos_planificados_en_turno", "camiones_con_trabajo", "flota_total",
@@ -595,7 +606,8 @@ public final class EstadisticasPlanInicial {
         try (PrintWriter w = new PrintWriter(new OutputStreamWriter(new FileOutputStream(f, true), StandardCharsets.UTF_8))) {
             if (nuevo) w.println(String.join(",", cab));
             List<String> fila = new ArrayList<>();
-            for (String k : COLUMNAS_CFG) fila.add(celda(cfg.get(k)));
+            Map<String, Object> plano = columnasPlanas(cfg);
+            for (String k : COLUMNAS_CFG) fila.add(celda(plano.get(k)));
             for (String k : COLUMNAS_RES) fila.add(celda(res.get(k)));
             w.println(String.join(",", fila));
         }

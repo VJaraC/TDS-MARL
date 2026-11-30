@@ -416,7 +416,15 @@ public class TruckAgent extends Agent {
 		            		numeroDeCFPsMejores++;
 		            		// Usa el random sembrado del agente (no uno nuevo sin
 		            		// semilla) para que el desempate sea reproducible.
+		            		// DISCONFIRM con probabilidad PROB_DISCONFIRM (-Dtds.probDisconfirm).
+		            		// Con el valor por defecto 0.5 se sigue llamando nextBoolean(), como
+		            		// antes: asi se conserva EXACTAMENTE la secuencia aleatoria original
+		            		// (nextDouble() consume el generador distinto que nextBoolean()).
+		            		// Con otro valor, nextDouble() < p: 0.0 nunca, 1.0 siempre.
+		            		if (ParametrosConfiguracion.PROB_DISCONFIRM == 0.5) {
 		                    return this.random.nextBoolean();
+		            		}
+		            		return this.random.nextDouble() < ParametrosConfiguracion.PROB_DISCONFIRM;
 		            	}
 		                
 		            }
@@ -465,7 +473,8 @@ public class TruckAgent extends Agent {
             }
             
             // Lógica normal de confirmación si está libre...
-            if (dop.getTiempoInactivoDesdeActividadAnterior() <= 60000 && hayUnCFPmasConveniente(request)) {
+            // UMBRAL_CONFIRMACION_MS: por defecto 60000 (el valor que estaba fijo aca); -Dtds.umbralConfirmacionMs
+            if (dop.getTiempoInactivoDesdeActividadAnterior() <= ParametrosConfiguracion.UMBRAL_CONFIRMACION_MS && hayUnCFPmasConveniente(request)) {
                 ACLMessage disconfirm = request.createReply();
                 disconfirm.setPerformative(ACLMessage.DISCONFIRM);
                 dop.setContent("DISCONFIRM: Se detecto un CFP con mejor optimizacion multicriterio");

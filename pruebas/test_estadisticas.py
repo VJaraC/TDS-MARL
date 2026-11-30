@@ -42,7 +42,7 @@ def setUpModule():
         _TMP = Path(tempfile.mkdtemp(prefix="tds_bin_"))
         fuentes = [str(p) for p in (REPO / "src").glob("*.java")] + [str(REPO / "pruebas" / "java" / "ArnesEstadisticas.java")]
         r = subprocess.run(["javac", "--release", "8", "-encoding", "UTF-8", "-nowarn", "-d", str(_TMP),
-                            "-cp", os.pathsep.join(libs)] + fuentes, capture_output=True, text=True)
+                            "-cp", os.pathsep.join(libs)] + fuentes, capture_output=True, text=True, errors="replace")
         if r.returncode != 0:
             raise RuntimeError("no compila:\n" + r.stdout + r.stderr)
         CP = os.pathsep.join([str(_TMP)] + libs)
@@ -145,6 +145,7 @@ class Base(unittest.TestCase):
     camiones = 5
     motivo = "negociacion_completa"
     resumen_previo = None
+    props = ()          # -Dtds.... que recibe el arnes (lee ParametrosConfiguracion como una corrida real)
 
     @classmethod
     def setUpClass(cls):
@@ -158,9 +159,9 @@ class Base(unittest.TestCase):
         escribir_csv(cls.dir / (PREFIJO + "messages.csv"), CAB_MSG, cls.msgs)
         if cls.resumen_previo:
             (cls.dir / "corridas" / "resumen_corridas.csv").write_text(cls.resumen_previo, encoding="utf-8")
-        r = subprocess.run(java("ArnesEstadisticas") + ["corridas/x", cls.motivo, str(T_CAPTURA),
+        r = subprocess.run(java(*cls.props, "ArnesEstadisticas") + ["corridas/x", cls.motivo, str(T_CAPTURA),
                             str(T_CAPTURA - 500), str(cls.camiones), cls.palas],
-                           cwd=cls.dir, capture_output=True, text=True)
+                           cwd=cls.dir, capture_output=True, text=True, errors="replace")
         if r.returncode != 0:
             raise RuntimeError(r.stdout + r.stderr)
         cls.res = json.loads((corrida / "resumen_plan.json").read_text(encoding="utf-8"))
@@ -297,6 +298,100 @@ class PlanVacioYNoValida(Base):
         self.assertEqual(len(filas), 2)
         self.assertEqual((filas[0]["etiqueta"], filas[0]["deadline_ms"], filas[0]["mensajes_total"]), ("viejo", "4000", "123"))
         self.assertEqual((filas[0]["plan_vacio"], filas[1]["plan_vacio"]), ("", "true"))
+        # las columnas de parametros de negociacion, nuevas, quedan vacias en la fila vieja
+        for k in COLUMNAS_NEGOCIACION:
+            self.assertEqual(filas[0][k], "", k)
+            self.assertNotEqual(filas[1][k], "", k)
+
+
+# Las 8 columnas de parametros de negociacion de resumen_corridas.csv (= claves de origen_parametros).
+COLUMNAS_NEGOCIACION = ["umbral_confirmacion_ms", "prob_disconfirm", "peso_espera_pala", "peso_viaje_vacio",
+                        "peso_viaje_cargado", "peso_espera_descarga", "peso_capacidad", "paso_reoferta_ms"]
+DEFECTO_NEGOCIACION = {"umbral_confirmacion_ms": 60000, "prob_disconfirm": 0.5, "peso_espera_pala": 2.0,
+                       "peso_viaje_vacio": 1.0, "peso_viaje_cargado": 1.0, "peso_espera_descarga": 1.5,
+                       "peso_capacidad": 1000.0, "paso_reoferta_ms": 60000}
+PESOS_JSON = {"peso_espera_pala": "w_espera_pala", "peso_viaje_vacio": "w_viaje_vacio",
+              "peso_viaje_cargado": "w_viaje_cargado", "peso_espera_descarga": "w_espera_descarga",
+              "peso_capacidad": "w_capacidad"}
+
+
+class ComprobarNegociacion:
+    """configuracion.json y resumen_corridas.csv deben mostrar los valores realmente usados."""
+    esperado = DEFECTO_NEGOCIACION
+    por_propiedad = ()          # claves entregadas por -D (las demas: origen "codigo")
+
+    def test_configuracion_json_negociacion(self):
+        c, e = self.cfg, self.esperado
+        for k, kj in PESOS_JSON.items():
+            self.assertEqual(c["pesos_seleccion_pala"][kj], e[k], k)
+        for k in ("umbral_confirmacion_ms", "prob_disconfirm", "paso_reoferta_ms"):
+            self.assertEqual(c[k], e[k], k)
+        self.assertEqual(c["paso_barrido_ms"], e["paso_reoferta_ms"])
+        for k in COLUMNAS_NEGOCIACION:
+            self.assertEqual(c["origen_parametros"][k], "propiedad" if k in self.por_propiedad else "codigo", k)
+
+    def test_resumen_corridas_negociacion(self):
+        filas = leer_csv(self.dir / "corridas" / "resumen_corridas.csv")
+        cab = list(filas[0].keys())
+        i = cab.index("deadline_ms")
+        self.assertEqual(cab[i + 1:i + 9], COLUMNAS_NEGOCIACION)      # justo despues de deadline_ms
+        for k in COLUMNAS_NEGOCIACION:
+            self.assertEqual(float(filas[-1][k]), self.esperado[k], k)
+
+
+# Encabezado de resumen_corridas.csv de la version anterior (sin las 8 columnas de negociacion).
+CAB_RESUMEN_ANTERIOR = (
+    "etiqueta,fecha_hora,escenario,palas,camiones,destinos,deadline_ms,tope_negociacion_min,usar_plan_inicial_fijo,"
+    "metodo_rescheduling,git_commit,git_sucio,motivo_fin_negociacion,corrida_valida,plan_vacio,toneladas_planificadas,"
+    "toneladas_planificadas_en_turno,toneladas_descargadas_en_turno,ciclos_planificados,ciclos_planificados_en_turno,"
+    "camiones_con_trabajo,flota_total,pct_flota_con_trabajo,uso_promedio_palas_pct,solapes_total,"
+    "minutos_solapados_total,duracion_negociacion_inicial_ms,espera_copias_ms,duracion_hasta_captura_ms,"
+    "negociaciones_total,negociaciones_con_ganador,negociaciones_sin_propuestas,mensajes_total,envios_total")
+
+
+class ResumenDeVersionAnterior(Base):
+    """Un resumen_corridas.csv completo escrito por la version anterior se migra sin perder ni correr valores."""
+    resumen_previo = "".join("%s\n" % ",".join("%s_%s" % (et, c) for c in CAB_RESUMEN_ANTERIOR.split(","))
+                             for et in ("r1", "r2")).replace("r1_etiqueta", "r1").replace("r2_etiqueta", "r2")
+    resumen_previo = CAB_RESUMEN_ANTERIOR + "\n" + resumen_previo
+
+    def test_migracion(self):
+        filas = leer_csv(self.dir / "corridas" / "resumen_corridas.csv")
+        self.assertEqual([f["etiqueta"] for f in filas[:2]], ["r1", "r2"])
+        self.assertEqual(len(filas), 3)
+        for f, et in zip(filas, ("r1", "r2")):
+            for c in CAB_RESUMEN_ANTERIOR.split(",")[1:]:
+                self.assertEqual(f[c], "%s_%s" % (et, c), c)
+            for k in COLUMNAS_NEGOCIACION:
+                self.assertEqual(f[k], "", k)
+        for k in COLUMNAS_NEGOCIACION:
+            self.assertEqual(float(filas[2][k]), DEFECTO_NEGOCIACION[k], k)
+
+
+class NegociacionPorDefecto(ComprobarNegociacion, Base):
+    """Sin propiedades: los valores de siempre (los que estaban fijos en ShovelAgent / TruckAgent)."""
+
+
+class NegociacionPorPropiedad(ComprobarNegociacion, Base):
+    """Cada parametro entregado por -D, con notacion cientifica y bordes."""
+    props = ("-Dtds.umbralConfirmacionMs=0", "-Dtds.probDisconfirm=1e-05", "-Dtds.pesoEsperaPala=0",
+             "-Dtds.pesoViajeVacio=2", "-Dtds.pesoViajeCargado= 3.25 ", "-Dtds.pesoEsperaDescarga=1E1",
+             "-Dtds.pesoCapacidad=2.5e3", "-Dtds.pasoReofertaMs=30000")
+    esperado = {"umbral_confirmacion_ms": 0, "prob_disconfirm": 1e-05, "peso_espera_pala": 0.0,
+                "peso_viaje_vacio": 2.0, "peso_viaje_cargado": 3.25, "peso_espera_descarga": 10.0,
+                "peso_capacidad": 2500.0, "paso_reoferta_ms": 30000}
+    por_propiedad = COLUMNAS_NEGOCIACION
+
+    def test_otros_parametros_siguen_por_codigo(self):
+        self.assertEqual(self.cfg["origen_parametros"]["deadline_ms"], "codigo")
+        self.assertEqual(self.cfg["deadline_ms"], 5000)
+
+
+class NegociacionProbabilidadUno(ComprobarNegociacion, Base):
+    """Un solo parametro entregado: el resto sigue con el valor del codigo."""
+    props = ("-Dtds.probDisconfirm=1",)
+    esperado = dict(DEFECTO_NEGOCIACION, prob_disconfirm=1.0)
+    por_propiedad = ("prob_disconfirm",)
 
 
 if __name__ == "__main__":
@@ -317,7 +412,7 @@ class ParametrosJava(unittest.TestCase):
 
     def java(self, *props):
         return subprocess.run(java("-Dtds.sinDialogo=true", *props, "MainContainer"),
-                              cwd=self.dir, capture_output=True, text=True, timeout=60)
+                              cwd=self.dir, capture_output=True, text=True, errors="replace", timeout=60)
 
     def test_invalidos_no_arrancan(self):
         casos = [("-Dtds.deadlineMs=abc", "DEADLINE_MS debe ser un numero entero positivo"),
@@ -358,3 +453,107 @@ class ParametrosJava(unittest.TestCase):
         self.assertIn("deadline_ms=999999999", r.stdout)
         self.assertIn("tope_negociacion=sin tope", r.stdout)
         self.assertIn("(sin ventana)", r.stdout)
+
+    def test_negociacion_invalidos_no_arrancan(self):
+        """Cada parametro de negociacion invalido: codigo 2 y un mensaje que nombra la propiedad."""
+        casos = {
+            "umbralConfirmacionMs": ["abc", "-1", "1.5", "", "1e3", "NaN"],
+            "probDisconfirm": ["abc", "-0.1", "1.5", "NaN", "Infinity", "-Infinity", "", "0,5", "0x1p-1", "0.5d"],
+            "pesoEsperaPala": ["abc", "-1", "NaN", "Infinity", ""],
+            "pesoViajeVacio": ["x", "-0.5", "NaN", "Infinity", ""],
+            "pesoViajeCargado": ["x", "-2", "NaN", "Infinity", ""],
+            "pesoEsperaDescarga": ["x", "-1e-3", "NaN", "Infinity", ""],
+            "pesoCapacidad": ["x", "-1000", "NaN", "Infinity", "1e400", ""],
+            "pasoReofertaMs": ["abc", "0", "-60000", "1.5", "", "6e4"],
+        }
+        for nombre, valores in casos.items():
+            for v in valores:
+                prop = "-Dtds.%s=%s" % (nombre, v)
+                r = self.java("-Dtds.escenario=pequeno", "-Dtds.etiqueta=e1", prop)
+                self.assertEqual(r.returncode, 2, prop + "\n" + r.stdout + r.stderr)
+                self.assertIn("-Dtds.%s=%s:" % (nombre, v.strip()), r.stderr, prop)
+                self.assertIn("debe ser", r.stderr, prop)
+        self.assertEqual((self.dir / (PREFIJO + "messages.csv")).read_text(), "no se debe borrar")
+        self.assertFalse((self.dir / "corridas").exists())
+
+    def test_negociacion_varios_invalidos_a_la_vez(self):
+        r = self.java("-Dtds.escenario=pequeno", "-Dtds.probDisconfirm=1.5", "-Dtds.pasoReofertaMs=0",
+                      "-Dtds.pesoCapacidad=-1")
+        self.assertEqual(r.returncode, 2)
+        self.assertEqual(r.stderr.count("\n - "), 3)
+        for x in ("PROB_DISCONFIRM", "PASO_REOFERTA_MS", "W_CAPACIDAD"):
+            self.assertIn(x, r.stderr)
+
+    def _aceptada(self, *props):
+        """Configuracion valida: validar() la imprime; la etiqueta ya usada corta antes de JADE."""
+        (self.dir / "corridas" / "v1").mkdir(parents=True, exist_ok=True)
+        r = self.java("-Dtds.sinVentana=true", "-Dtds.escenario=pequeno", "-Dtds.etiqueta=v1", *props)
+        self.assertEqual(r.returncode, 1, " ".join(props) + "\n" + r.stdout + r.stderr)
+        self.assertIn("[ConfiguracionCorrida] etiqueta=v1", r.stdout)
+        return r.stdout
+
+    def test_negociacion_por_defecto(self):
+        out = self._aceptada()
+        for x in ("umbral_confirmacion_ms=60000", "prob_disconfirm=0.5", "peso_espera_pala=2.0",
+                  "peso_viaje_vacio=1.0", "peso_viaje_cargado=1.0", "peso_espera_descarga=1.5",
+                  "peso_capacidad=1000.0", "paso_reoferta_ms=60000", "umbral_confirmacion_ms=codigo"):
+            self.assertIn(x, out)
+
+    def test_negociacion_bordes_validos(self):
+        casos = [("-Dtds.probDisconfirm=0", "prob_disconfirm=0.0"),
+                 ("-Dtds.probDisconfirm=1", "prob_disconfirm=1.0"),
+                 ("-Dtds.probDisconfirm=1.0", "prob_disconfirm=1.0"),
+                 ("-Dtds.probDisconfirm=1e-05", "prob_disconfirm=1.0E-5"),
+                 ("-Dtds.umbralConfirmacionMs=0", "umbral_confirmacion_ms=0"),
+                 ("-Dtds.pasoReofertaMs=1", "paso_reoferta_ms=1"),
+                 ("-Dtds.pesoEsperaPala=0", "peso_espera_pala=0.0"),
+                 ("-Dtds.pesoViajeVacio=0.0", "peso_viaje_vacio=0.0"),
+                 ("-Dtds.pesoViajeCargado=2", "peso_viaje_cargado=2.0"),
+                 ("-Dtds.pesoEsperaDescarga=.5", "peso_espera_descarga=0.5"),
+                 ("-Dtds.pesoCapacidad=1E3", "peso_capacidad=1000.0")]
+        for prop, texto in casos:
+            out = self._aceptada(prop)
+            self.assertIn(texto, out, prop)
+        out = self._aceptada("-Dtds.pesoCapacidad=0", "-Dtds.pesoEsperaDescarga=0", "-Dtds.umbralConfirmacionMs=120000")
+        for x in ("peso_capacidad=0.0", "peso_espera_descarga=0.0", "umbral_confirmacion_ms=120000",
+                  "umbral_confirmacion_ms=propiedad", "peso_capacidad=propiedad", "prob_disconfirm=codigo"):
+            self.assertIn(x, out)
+        # -0.0 (lo que puede mandar Python) vale como 0.0: no aparece "-0.0" en el log ni en los registros
+        out = self._aceptada("-Dtds.probDisconfirm=-0.0", "-Dtds.pesoCapacidad=-0")
+        self.assertIn("prob_disconfirm=0.0", out)
+        self.assertIn("peso_capacidad=0.0", out)
+        self.assertNotIn("=-0.0", out)
+
+
+@unittest.skipUnless((REPO / ".git").exists() and shutil.which("git"), "solo en el repositorio de desarrollo")
+class VerificadorCodigoOriginal(unittest.TestCase):
+    """ShovelAgent / TruckAgent: solo se permite leer los parametros de ParametrosConfiguracion."""
+
+    @classmethod
+    def setUpClass(cls):
+        sys.path.insert(0, str(REPO / "pruebas"))
+        import verificar_codigo_original as v
+        cls.v = v
+
+    def actual(self, nombre):
+        return (REPO / "src" / nombre).read_text(encoding="utf-8")
+
+    def original(self, nombre):
+        return self.v.git("show", "%s:src/%s" % (self.v.ORIGINAL, nombre)).stdout.replace("\r\n", "\n")
+
+    def test_codigo_actual_equivale_al_original(self):
+        for nombre in self.v.SUSTITUCIONES:
+            self.assertEqual(self.v.deshacer_sustituciones(nombre, self.actual(nombre)), self.original(nombre), nombre)
+
+    def test_otro_cambio_se_detecta(self):
+        mutaciones = {"ShovelAgent.java": [("double menorCosto = Double.POSITIVE_INFINITY;", "double menorCosto = 0;"),
+                                           ("+ParametrosConfiguracion.PASO_REOFERTA_MS;", "+120000;")],
+                      "TruckAgent.java": [("nextDouble() < ParametrosConfiguracion", "nextDouble() <= ParametrosConfiguracion"),
+                                          ("numeroDeCFPsMejores++;", "numeroDeCFPsMejores += 2;")]}
+        for nombre, cambios in mutaciones.items():
+            for a, b in cambios:
+                with self.subTest(archivo=nombre, cambio=b):
+                    texto = self.actual(nombre)
+                    self.assertIn(a, texto)
+                    mutado = texto.replace(a, b, 1)
+                    self.assertNotEqual(self.v.deshacer_sustituciones(nombre, mutado), self.original(nombre))

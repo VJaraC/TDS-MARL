@@ -62,11 +62,19 @@ Los datos de cada flota están en ontologías `.owl` en la raíz:
 | `datosShovelTrucksGrande_original.owl` | Grande (el que usa el código por defecto) |
 
 El escenario se elige en `src/ParametrosConfiguracion.java`
-(`NOMBRE_ARCHIVO_FLOTA`). El grande tarda unos 26 minutos en completar la
-negociación inicial; para pruebas rápidas conviene el pequeño.
+(`NOMBRE_ARCHIVO_FLOTA`) o al lanzar con `-Dtds.escenario`. La negociación
+inicial tarda unos 24 minutos en el pequeño (con `DEADLINE_MS` = 5000) y unos
+26 en el mediano; el grande no se ha medido completo y tarda más. Para pruebas
+rápidas conviene el pequeño.
 
-Los parámetros (`ParametrosSimulador.java`, `ParametrosConfiguracion.java`) son
-`static final`: hay que volver a ejecutar `mvn compile` después de cambiarlos.
+Los parámetros están en `ParametrosSimulador.java` y
+`ParametrosConfiguracion.java`. Los de una corrida (etiqueta, escenario,
+`DEADLINE_MS`, tope de la negociación) y los de la negociación
+(`UMBRAL_CONFIRMACION_MS`, `PROB_DISCONFIRM`, los pesos `W_*` de la pala y
+`PASO_REOFERTA_MS`) se pueden entregar al lanzar con `-Dtds.<propiedad>`, sin
+recompilar (ver `ConfiguracionCorrida.java` y [COMO_CORRER.md](COMO_CORRER.md));
+el valor escrito en el código es el por defecto. El resto son `static final`:
+hay que volver a ejecutar `mvn compile` después de cambiarlos.
 
 ## Estructura
 

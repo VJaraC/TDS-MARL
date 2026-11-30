@@ -37,7 +37,8 @@ class Interfaz(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.d = Path(tempfile.mkdtemp(prefix="tds_ui_"))
-        for f in ("correr_lote.py", "interfaz_lotes.py", "experimentos_ejemplo.json"):
+        for f in ("correr_lote.py", "interfaz_lotes.py", "experimentos_ejemplo.json",
+                  "experimentos_parametros_ejemplo.json"):
             shutil.copy(REPO / f, cls.d)
         import correr_lote
         for owl in correr_lote.ESCENARIOS.values():
@@ -163,6 +164,130 @@ class Interfaz(unittest.TestCase):
         ui.tabla.item(ui.tabla.get_children()[2], values=("b", "pequeno", "1", "2"))
         self.assertIsNotNone(ui.validar())
         self.assertEqual(len(self.errores), n)
+
+    # ── parametros por configuracion ──────────────────────────────────
+    def fila_con(self, **params):
+        """Valores de una fila: nombre, escenario, repeticiones y los parametros por clave."""
+        claves = [c[0] for c in self.il.COLUMNAS]
+        base = {"nombre": "p", "escenario": "pequeno", "repeticiones": "1"}
+        base.update(params)
+        return tuple(base.get(k, "") for k in claves)
+
+    def test_columnas_de_todos_los_parametros_con_su_defecto(self):
+        ui = self.abrir()
+        cl = self.il.correr_lote
+        claves = [c[0] for c in self.il.COLUMNAS]
+        self.assertEqual(claves[:4], ["nombre", "escenario", "repeticiones", "deadline_ms"])
+        self.assertEqual(claves[3:], list(cl.PARAMETROS))
+        titulos = {k: ui.tabla.heading(k, "text") for k in claves}
+        for k, esperado in (("deadline_ms", "5000"), ("umbral_confirmacion_ms", "60000"), ("prob_disconfirm", "0.5"),
+                            ("peso_espera_pala", "2.0"), ("peso_viaje_vacio", "1.0"), ("peso_viaje_cargado", "1.0"),
+                            ("peso_espera_descarga", "1.5"), ("peso_capacidad", "1000.0"),
+                            ("paso_reoferta_ms", "60000")):
+            self.assertEqual(titulos[k], "%s (vacío = %s)" % (k, esperado))
+        tipos = {c[0]: c[2] for c in self.il.COLUMNAS}
+        self.assertEqual(tipos["umbral_confirmacion_ms"], "entero_opcional")
+        self.assertEqual(tipos["paso_reoferta_ms"], "entero_opcional")
+        self.assertEqual(tipos["prob_disconfirm"], "real_opcional")
+        self.assertEqual(tipos["peso_capacidad"], "real_opcional")
+
+    def test_ida_y_vuelta_con_parametros(self):
+        ui = self.abrir()
+        confs = [
+            {"nombre": "a", "escenario": "pequeno", "repeticiones": 1},
+            {"nombre": "b", "escenario": "mediano", "repeticiones": 2, "deadline_ms": 3000,
+             "umbral_confirmacion_ms": 0, "prob_disconfirm": 1e-05, "peso_espera_pala": 2.5,
+             "peso_viaje_vacio": 0, "peso_viaje_cargado": 1e+20, "peso_espera_descarga": 0.30000000000000004,
+             "peso_capacidad": 123456.789, "paso_reoferta_ms": 2 ** 63 - 1},
+            {"nombre": "c", "escenario": "grande", "repeticiones": 1, "prob_disconfirm": 1, "peso_capacidad": 0},
+        ]
+        d = {"tiempo_maximo_por_corrida_min": 360, "nucleos_cpu": None, "configuraciones": confs}
+        ui.desde_datos(d)
+        self.assertEqual(ui.a_datos(), d)
+        self.assertIsNotNone(ui.validar())
+        _, corridas = self.il.correr_lote.validar_datos(ui.a_datos())
+        self.assertEqual(corridas[1]["propiedades"]["tds.probDisconfirm"], "1e-05")
+        self.assertEqual(corridas[1]["propiedades"]["tds.pasoReofertaMs"], "9223372036854775807")
+
+    def test_vacio_es_por_defecto(self):
+        ui = self.abrir()
+        iid = ui.tabla.get_children()[0]
+        ui.tabla.item(iid, values=self.fila_con())
+        c = ui.a_datos()["configuraciones"][0]
+        self.assertEqual(c, {"nombre": "p", "escenario": "pequeno", "repeticiones": 1})
+        ui.tabla.item(iid, values=self.fila_con(prob_disconfirm="0.75", paso_reoferta_ms="30000",
+                                                peso_capacidad="2.0"))
+        c = ui.a_datos()["configuraciones"][0]
+        self.assertEqual((c["prob_disconfirm"], c["paso_reoferta_ms"], c["peso_capacidad"]), (0.75, 30000, 2))
+        self.assertIsInstance(c["paso_reoferta_ms"], int)
+
+    def test_reales_grandes_no_se_vuelven_enteros_gigantes(self):
+        ui = self.abrir()
+        iid = ui.tabla.get_children()[0]
+        ui.tabla.item(iid, values=self.fila_con(peso_capacidad="1e300", peso_viaje_vacio="-0.0",
+                                                peso_espera_pala="1e15"))
+        c = ui.a_datos()["configuraciones"][0]
+        self.assertEqual(json.dumps(c["peso_capacidad"]), "1e+300")          # no un entero de 301 cifras
+        self.assertEqual((c["peso_viaje_vacio"], c["peso_espera_pala"]), (0, 10 ** 15))
+        self.assertIsNotNone(ui.validar())
+
+    def test_json_viejo_solo_deadline(self):
+        viejo = self.d / "viejo.json"
+        datos = {"tiempo_maximo_por_corrida_min": 360, "tope_negociacion_min": None, "nucleos_cpu": None,
+                 "configuraciones": [{"nombre": "v", "escenario": "pequeno", "repeticiones": 3, "deadline_ms": 1000},
+                                     {"nombre": "w", "escenario": "pequeno", "repeticiones": 1}]}
+        viejo.write_text(json.dumps(datos))
+        ui = self.abrir(viejo)
+        self.assertEqual(ui.a_datos(), datos)
+        self.assertTrue(ui.guardar())
+        self.assertEqual(json.loads(viejo.read_text()), datos)          # no agrega claves nuevas
+
+    def test_validacion_de_parametros_nuevos(self):
+        ui = self.abrir()
+        iid = ui.tabla.get_children()[0]
+        casos = [
+            (dict(umbral_confirmacion_ms="1.5"), "umbral_confirmacion_ms: '1.5' no es un número entero"),
+            (dict(umbral_confirmacion_ms="60000.0"), "umbral_confirmacion_ms: '60000.0' no es un número entero"),
+            (dict(paso_reoferta_ms="abc"), "paso_reoferta_ms: 'abc' no es un número entero"),
+            (dict(peso_capacidad="mucho"), "peso_capacidad: 'mucho' no es un número"),
+            (dict(umbral_confirmacion_ms="-1"), "'umbral_confirmacion_ms' debe ser un entero >= 0"),
+            (dict(paso_reoferta_ms="0"), "'paso_reoferta_ms' debe ser un entero > 0"),
+            (dict(prob_disconfirm="1.01"), "'prob_disconfirm' debe ser un numero entre 0 y 1"),
+            (dict(prob_disconfirm="-0.1"), "'prob_disconfirm' debe ser un numero entre 0 y 1"),
+            (dict(peso_espera_pala="nan"), "'peso_espera_pala' debe ser un numero >= 0"),
+            (dict(peso_viaje_vacio="inf"), "'peso_viaje_vacio' debe ser un numero >= 0"),
+            (dict(peso_viaje_cargado="-2"), "'peso_viaje_cargado' debe ser un numero >= 0"),
+            (dict(peso_espera_descarga="1e400"), "'peso_espera_descarga' debe ser un numero >= 0"),
+        ]
+        for params, mensaje in casos:
+            with self.subTest(params=params):
+                ui.tabla.item(iid, values=self.fila_con(**params))
+                self.assertIsNone(ui.validar())
+                self.assertIn(mensaje, self.errores[-1])
+        # varios errores a la vez, todos juntos en un mensaje
+        ui.tabla.item(iid, values=self.fila_con(prob_disconfirm="2", peso_capacidad="-1", paso_reoferta_ms="0",
+                                                umbral_confirmacion_ms="-5"))
+        self.assertIsNone(ui.validar())
+        for k in ("prob_disconfirm", "peso_capacidad", "paso_reoferta_ms", "umbral_confirmacion_ms"):
+            self.assertIn("'%s' debe ser" % k, self.errores[-1])
+        # bordes validos
+        n = len(self.errores)
+        ui.tabla.item(iid, values=self.fila_con(prob_disconfirm="0", peso_capacidad="0", paso_reoferta_ms="1",
+                                                umbral_confirmacion_ms="0", peso_espera_pala="1e-05"))
+        self.assertIsNotNone(ui.validar())
+        ui.tabla.item(iid, values=self.fila_con(prob_disconfirm="1"))
+        self.assertIsNotNone(ui.validar())
+        self.assertEqual(len(self.errores), n)
+
+    def test_simular_con_parametros(self):
+        ui = self.abrir(self.d / "experimentos_parametros_ejemplo.json")
+        ui.simular()
+        ventanas = [w for w in self.raiz.winfo_children() if isinstance(w, tk.Toplevel)]
+        texto = ventanas[-1].winfo_children()[0].get("1.0", "end")
+        self.assertIn("base: todos por defecto", texto)
+        for x in ("-Dtds.umbralConfirmacionMs=0", "-Dtds.probDisconfirm=0.2", "-Dtds.pasoReofertaMs=30000",
+                  "-Dtds.pesoCapacidad=0"):
+            self.assertIn(x, texto)
 
     def test_guardar_no_escribe_si_hay_errores(self):
         ui = self.abrir()

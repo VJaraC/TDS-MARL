@@ -79,6 +79,62 @@ NO VÁLIDAS.
 | `repeticiones` | sí | Cuántas corridas hacer (entero ≥ 1) |
 | `deadline_ms` | no | `DEADLINE_MS` en milisegundos: el plazo que da cada pala a los camiones para responder. Entero > 0, **sin mínimo ni máximo**. Si falta (o es `null`), se usa el del código: 5000 |
 | `tope_negociacion_min` | no | Reemplaza la opción general solo para esta configuración |
+| `umbral_confirmacion_ms`, `prob_disconfirm`, `peso_*`, `paso_reoferta_ms` | no | Parámetros de la negociación; ver la tabla siguiente |
+
+### Parámetros de la negociación (opcionales, por configuración)
+
+Todos son opcionales. **Si una clave falta o es `null`, no se entrega a Java y
+se usa el valor escrito en el código**, el mismo de siempre: con todos por
+defecto, el sistema es idéntico al original. Cada uno viaja como una propiedad
+`-D` (columna "Propiedad").
+
+| Clave | Propiedad | Qué controla | Unidad | Defecto | Rango |
+|---|---|---|---|---|---|
+| `deadline_ms` | `tds.deadlineMs` | Plazo que da cada pala a los camiones para responder un CFP | ms | 5000 | entero > 0 |
+| `umbral_confirmacion_ms` | `tds.umbralConfirmacionMs` | Al recibir el REQUEST de una pala, el camión solo busca un CFP más conveniente (y puede responder DISCONFIRM) si su tiempo inactivo desde la actividad anterior es ≤ este umbral. En el plan inicial casi no tiene efecto: ese tiempo inactivo es 0 en casi todos los REQUEST (H25 del historial) | ms | 60000 | entero ≥ 0 |
+| `prob_disconfirm` | `tds.probDisconfirm` | Probabilidad de que el camión rechace (DISCONFIRM) cuando encuentra un CFP superpuesto mejor; 0 = nunca, 1 = siempre. El sorteo usa el aleatorio sembrado del agente | probabilidad | 0.5 | número en [0, 1] |
+| `peso_espera_pala` | `tds.pesoEsperaPala` | Peso del tiempo ocioso de la pala en el costo con que la pala elige camión | adimensional (multiplica ms) | 2.0 | número ≥ 0 |
+| `peso_viaje_vacio` | `tds.pesoViajeVacio` | Peso de la duración del viaje vacío en ese costo | adimensional | 1.0 | número ≥ 0 |
+| `peso_viaje_cargado` | `tds.pesoViajeCargado` | Peso de la duración del viaje cargado | adimensional | 1.0 | número ≥ 0 |
+| `peso_espera_descarga` | `tds.pesoEsperaDescarga` | Peso de la espera (cola) en el punto de descarga | adimensional | 1.5 | número ≥ 0 |
+| `peso_capacidad` | `tds.pesoCapacidad` | Premio por capacidad del camión (se **resta** del costo: más capacidad, menor costo) | ms por tonelada | 1000.0 | número ≥ 0 |
+| `paso_reoferta_ms` | `tds.pasoReofertaMs` | Cuánto avanza la pala la hora de inicio de carga ofrecida en cada reoferta, a partir de la última ofrecida | ms | 60000 | entero > 0 |
+
+Reglas de validación (las mismas en el script y en la interfaz; todos los
+errores se listan juntos y no se corre nada):
+
+- `true`/`false` no cuentan como número; tampoco `"1000"` entre comillas.
+- Los `*_ms` deben ser enteros: `1.5` y también `60000.0` se rechazan (Java los
+  lee con `Long.parseLong`). Máximo 9223372036854775807.
+- Los demás aceptan enteros o decimales finitos (`0.25`, `1e-05`); `NaN` e
+  infinito se rechazan.
+- Una clave mal escrita (por ejemplo `peso_capacidd`) es un error.
+
+Ejemplo (`experimentos_parametros_ejemplo.json`, escenario pequeño, 2
+repeticiones por configuración, 16 corridas):
+
+```json
+{
+  "tiempo_maximo_por_corrida_min": 360,
+  "tope_negociacion_min": null,
+  "nucleos_cpu": null,
+  "configuraciones": [
+    {"nombre": "base",            "escenario": "pequeno", "repeticiones": 2},
+    {"nombre": "umbral0",         "escenario": "pequeno", "repeticiones": 2, "umbral_confirmacion_ms": 0},
+    {"nombre": "umbral180000",    "escenario": "pequeno", "repeticiones": 2, "umbral_confirmacion_ms": 180000},
+    {"nombre": "prob0.2",         "escenario": "pequeno", "repeticiones": 2, "prob_disconfirm": 0.2},
+    {"nombre": "prob0.8",         "escenario": "pequeno", "repeticiones": 2, "prob_disconfirm": 0.8},
+    {"nombre": "pesoCapacidad0",  "escenario": "pequeno", "repeticiones": 2, "peso_capacidad": 0},
+    {"nombre": "pesoEsperaPala4", "escenario": "pequeno", "repeticiones": 2, "peso_espera_pala": 4.0},
+    {"nombre": "paso30000",       "escenario": "pequeno", "repeticiones": 2, "paso_reoferta_ms": 30000}
+  ]
+}
+```
+
+`--simular` lista, por configuración, los parámetros que cambian respecto del
+código (por ejemplo `umbral0: umbral_confirmacion_ms=0 (defecto 60000)`) y el
+comando de cada corrida, con sus `-D`. Lo mismo queda al inicio de `lote.log`,
+y cada corrida de `lote.json` guarda sus `parametros` y `propiedades`.
 
 Nombres cortos de escenario:
 
@@ -208,9 +264,13 @@ siendo la fuente de verdad, y lanza el script con ese archivo.
   - Doble clic en una celda para editarla. Para el escenario hay una lista
     desplegable.
   - Botones Agregar, Duplicar, Quitar, Subir y Bajar.
-  - `deadline_ms` vacío significa usar el valor por defecto.
-  - Para sumar una columna (un parámetro nuevo), basta agregarla a `COLUMNAS`
-    en `interfaz_lotes.py` y a `PARAMETROS` en `correr_lote.py`.
+  - Hay una columna por cada parámetro de la negociación (`deadline_ms`,
+    `umbral_confirmacion_ms`, `prob_disconfirm`, los cinco `peso_*`,
+    `paso_reoferta_ms`); la tabla se desplaza a lo ancho. Una celda vacía
+    significa usar el valor del código, que aparece en el título de la columna
+    (por ejemplo `prob_disconfirm (vacío = 0.5)`).
+  - Para sumar un parámetro nuevo basta agregarlo a `PARAMETROS` en
+    `correr_lote.py`; la columna se arma sola.
 - **Opciones generales:** tiempo máximo por corrida (o "sin límite"), tope de
   la negociación (por defecto del código, sin tope o un número de minutos),
   núcleos de CPU y una casilla para mostrar la ventana de la simulación (por
@@ -253,6 +313,7 @@ En Windows, el separador del classpath es `;`.
 | `-Dtds.etiqueta` | Texto sin `/`, `\` ni comas |
 | `-Dtds.escenario` | `pequeno`, `mediano`, `grande` o un `.owl` |
 | `-Dtds.deadlineMs` | Entero > 0 |
+| `-Dtds.umbralConfirmacionMs`, `-Dtds.probDisconfirm`, `-Dtds.pesoEsperaPala`, `-Dtds.pesoViajeVacio`, `-Dtds.pesoViajeCargado`, `-Dtds.pesoEsperaDescarga`, `-Dtds.pesoCapacidad`, `-Dtds.pasoReofertaMs` | Ver "Parámetros de la negociación" en la sección 2 |
 | `-Dtds.topeNegociacionMin` | Minutos > 0 o `null` |
 | `-Dtds.sinDialogo=true` | Sin diálogos: el resumen queda en la consola |
 | `-Dtds.sinVentana=true` | No muestra la ventana de la simulación (la mina) |

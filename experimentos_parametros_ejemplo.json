@@ -1,0 +1,15 @@
+{
+  "tiempo_maximo_por_corrida_min": 360,
+  "tope_negociacion_min": null,
+  "nucleos_cpu": null,
+  "configuraciones": [
+    {"nombre": "base",            "escenario": "pequeno", "repeticiones": 2},
+    {"nombre": "umbral0",         "escenario": "pequeno", "repeticiones": 2, "umbral_confirmacion_ms": 0},
+    {"nombre": "umbral180000",    "escenario": "pequeno", "repeticiones": 2, "umbral_confirmacion_ms": 180000},
+    {"nombre": "prob0.2",         "escenario": "pequeno", "repeticiones": 2, "prob_disconfirm": 0.2},
+    {"nombre": "prob0.8",         "escenario": "pequeno", "repeticiones": 2, "prob_disconfirm": 0.8},
+    {"nombre": "pesoCapacidad0",  "escenario": "pequeno", "repeticiones": 2, "peso_capacidad": 0},
+    {"nombre": "pesoEsperaPala4", "escenario": "pequeno", "repeticiones": 2, "peso_espera_pala": 4.0},
+    {"nombre": "paso30000",       "escenario": "pequeno", "repeticiones": 2, "paso_reoferta_ms": 30000}
+  ]
+}

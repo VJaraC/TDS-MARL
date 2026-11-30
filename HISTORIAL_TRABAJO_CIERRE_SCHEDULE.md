@@ -1,6 +1,6 @@
 # Historial completo del trabajo: rama `cierre-schedule-inicial`
 
-Este documento registra **todo** el trabajo hecho entre el 17 y el 23 de
+Este documento registra **todo** el trabajo hecho entre el 17 y el 30 de
 noviembre de 2026 sobre el simulador TDS-MARL:
 
 - los pedidos, y el análisis previo a cada uno;
@@ -17,6 +17,9 @@ participado en el trabajo.
 El desarrollo se hizo con apoyo de un asistente de programación (Claude Code).
 Todas las decisiones de diseño las tomó el equipo de tesis; aquí se indican como
 "decisión".
+
+Autoría: equipo de tesis (Victor Jara y Daniza Peso).
+Última actualización: 2026-11-30 (etapa 5, con commit y push en `cierre-schedule-inicial`).
 
 Documentos complementarios:
 
@@ -36,6 +39,8 @@ Documentos complementarios:
 4. Etapa 1: la corrida termina al generar el schedule inicial
 5. Etapa 2: lotes de experimentos sin recompilar
 6. Etapa 3: ventana oculta, verificación del código original y pruebas automáticas
+- 6bis. Etapa 4: release para Windows
+- 6ter. Etapa 5: parámetros de negociación configurables y revisión (29–30 nov)
 7. Hallazgos
 8. Datos de todas las corridas realizadas
 9. Comandos: operación y análisis
@@ -49,6 +54,21 @@ Documentos complementarios:
 
 ## 1. Resumen ejecutivo
 
+**Alcance actual de la tesis.** Solo la **generación del schedule inicial**
+por negociación Contract Net. Lo posterior (eventos, reprogramación, ejecución
+del turno) está fuera de alcance; ese código sigue en el repositorio pero no se
+ejecuta (`TERMINAR_TRAS_PLAN_INICIAL = true`, `METODO_RESCHEDULING = NINGUNO`).
+
+**Plan acordado con el profesor:**
+
+1. Variar **solo `DEADLINE_MS`** en una grilla (por ejemplo 2500, 3500, 5000,
+   6500 y 8000 ms), con 10 o más repeticiones por valor (H4).
+2. Después, comparar con el `DEADLINE_MS` que sugiera un LLM (componente aún no
+   construido; ver sección 12).
+3. **La negociación original se deja tal cual**: no se corrigen sus fallas,
+   para mantener la comparación con los trabajos anteriores. Las fallas
+   encontradas (H19–H27) se documentan como **limitaciones**.
+
 **Qué se logró:**
 
 - **Cada corrida termina sola al generarse el schedule inicial,** que es lo
@@ -57,7 +77,10 @@ Documentos complementarios:
   - deja registros y estadísticas del plan en `corridas/<etiqueta>/`;
   - apaga JADE y libera el puerto 1099.
 - **Los parámetros se entregan al lanzar,** sin recompilar: etiqueta,
-  escenario, `DEADLINE_MS` y tope de la negociación.
+  escenario, `DEADLINE_MS` y tope de la negociación. Desde la etapa 5 también
+  los otros 8 parámetros de la negociación (umbral y probabilidad de
+  DISCONFIRM, 5 pesos de la pala, paso de re-oferta), con los mismos valores
+  por defecto que tenía el código (6ter).
 - **Un script (`correr_lote.py`) y una interfaz (`interfaz_lotes.py`)**
   ejecutan lotes de corridas definidos en un JSON:
   - retoman si se cortan;
@@ -66,12 +89,15 @@ Documentos complementarios:
 - **La ventana de la mina no se muestra en los lotes.**
 - **Una corrida en que ninguna negociación tiene ganador ya no queda colgada
   para siempre.**
-- **49 pruebas automáticas** y una **verificación automática** de que el código
-  original de la simulación y del scheduling no cambió.
+- **87 pruebas automáticas** (49 hasta la etapa 4) y una **verificación
+  automática** de que el código original de la simulación y del scheduling no
+  cambió.
 
 **Qué NO cambió:** la lógica de los agentes, de la negociación ni del
-scheduling. Los 39 archivos `.java` que la contienen son idénticos al commit
-original `cc87b39` (ver 6.2).
+scheduling. 37 archivos `.java` son idénticos al commit original `cc87b39`
+(39 hasta la etapa 4). `ShovelAgent` y `TruckAgent` difieren **solo** en que
+leen los parámetros de negociación de `ParametrosConfiguracion` en vez de
+literales, y la verificación exige exactamente eso (ver 6.2 y 6ter).
 
 **Hallazgo más importante para la tesis:** en el escenario pequeño, una sola
 pala recibe entre el 64 % y el 89 % de todas las cargas del plan. Se ve en las
@@ -158,6 +184,14 @@ ahora el único parámetro evaluado es `DEADLINE_MS`.
    - Esta regla se **reforzó explícitamente** durante la etapa 3 ("que lo que
      es la simulación del scheduling no cambie nada del código original"). Por
      eso se creó la verificación automática de la sección 6.2.
+   - **Excepción autorizada en la etapa 5:** en `ShovelAgent.java` y
+     `TruckAgent.java` se permite **solo sustituir literales** (pesos, paso de
+     60 s, umbral de 60 s, `nextBoolean`) por los parámetros de
+     `ParametrosConfiguracion`, con el mismo valor por defecto. La
+     verificación deshace esas sustituciones y exige que el resultado sea
+     idéntico al original (6ter).
+   - Las fallas de la negociación que se encuentren **no se corrigen**: se
+     documentan como limitaciones (sección 7).
 3. **No tocar `schedules.csv` ni la forma en que se escribe `messages.csv`.**
    `schedules.csv` lo lee `LectorCSVSchedules`. Los archivos nuevos se generan
    al final, leyendo los CSV y el estado en memoria.
@@ -920,6 +954,93 @@ con Windows (lista de prueba en el mensaje de entrega y abajo).
 7. `DESINSTALAR.bat`: los accesos directos y "Python 3.12.10" deben
    desaparecer de "Aplicaciones".
 
+---
+
+## 6ter. Etapa 5: parámetros de negociación configurables y revisión (29–30 nov)
+
+**Estado: con commit y push** (30-nov) en la rama
+`cierre-schedule-inicial`.
+
+### 6ter.1 Pedido
+
+Poder variar, sin recompilar, los parámetros de la negociación además de
+`DEADLINE_MS`, conservando exactamente el comportamiento original con los
+valores por defecto. Luego, revisar la negociación y los registros para
+documentar sus limitaciones (sin corregirlas).
+
+### 6ter.2 Los 9 parámetros
+
+Los 9 **ya existían en el código original**, como literales o variables
+locales; no se inventó ninguno. Ahora están en `ParametrosConfiguracion` y se
+entregan por `-Dtds.<propiedad>` o por el JSON del lote. Tabla completa, con
+rangos y propiedades, en [COMO_CORRER.md](COMO_CORRER.md) (sección 2).
+
+| Parámetro | Defecto | Dónde estaba el literal | Dónde se usa ahora |
+|---|---|---|---|
+| `deadline_ms` | 5000 | `ParametrosConfiguracion` (ya entregable desde la etapa 2) | `ShovelAgent.java:412`, `:461` |
+| `umbral_confirmacion_ms` | 60000 | `TruckAgent.handleRequest` (`<= 60000`) | `TruckAgent.java:477` |
+| `prob_disconfirm` | 0.5 | `TruckAgent.hayUnCFPmasConveniente` (`nextBoolean()`) | `TruckAgent.java:424-427` |
+| `peso_espera_pala`, `peso_viaje_vacio`, `peso_viaje_cargado`, `peso_espera_descarga`, `peso_capacidad` | 2.0, 1.0, 1.0, 1.5, 1000.0 | Variables locales de `ShovelAgent.decideAndSendAcceptRejectMulticriterio` | `ShovelAgent.java:652-656` |
+| `paso_reoferta_ms` | 60000 | `+ 60000` / `+ 60_000L` en `ShovelAgent` | `ShovelAgent.java:929`, `:1040`, `:1128` |
+
+**Secuencia aleatoria.** Con `prob_disconfirm = 0.5` el camión sigue llamando
+`nextBoolean()`, como antes; con otro valor usa `nextDouble() < p`. Así, con
+los valores por defecto, el generador sembrado consume exactamente los mismos
+números que el código original.
+
+### 6ter.3 Validación, registros y verificación
+
+- **Validación en Java** (`ConfiguracionCorrida.entero`/`real`): enteros con
+  `Long.parseLong`, reales con punto decimal o notación científica (sin `NaN`,
+  infinito, hexadecimal ni sufijos), rango por parámetro. Un valor inválido
+  impide arrancar (código 2).
+- **Validación en Python** (`correr_lote.py`, `interfaz_lotes.py`): las mismas
+  reglas, todos los errores juntos y sin correr nada; `true`/`false` y números
+  entre comillas no cuentan como número; una clave mal escrita es error. La
+  interfaz arma una columna por parámetro a partir de `PARAMETROS`.
+- **Registros:** `configuracion.json` y `corridas/resumen_corridas.csv`
+  registran los valores **realmente usados** y su origen (`propiedad` o
+  `codigo`). Se eliminaron las copias de los pesos que tenía
+  `EstadisticasPlanInicial` (el riesgo "Pesos copiados" de la sección 12 queda
+  resuelto). `paso_barrido_ms` se mantiene por compatibilidad. Detalle en
+  [DOCUMENTACION_REGISTROS.md](DOCUMENTACION_REGISTROS.md).
+- **Verificación reforzada** (`pruebas/verificar_codigo_original.py`): para
+  `ShovelAgent` y `TruckAgent` deshace las sustituciones autorizadas
+  (`SUSTITUCIONES`, una vez cada una) y exige que el texto resultante sea
+  idéntico al de `cc87b39`. También comprueba los 8 valores por defecto nuevos
+  y que se conserve `nextBoolean()` con 0.5. Resultado actual: 37 intactos, 9
+  modificados autorizados, OK.
+- **Arreglo UTF-8 en Windows:** `verificar_codigo_original.py` llama a `git`
+  con `encoding="utf-8"`; antes `text=True` usaba cp1252 y fallaba con los
+  `.java`. Con eso `pruebas/correr_pruebas.py` funciona en Windows sin
+  `PYTHONUTF8`.
+- Nuevo ejemplo de lote: `experimentos_parametros_ejemplo.json` (8
+  configuraciones × 2 repeticiones, escenario pequeño).
+
+### 6ter.4 Pruebas y corridas de verificación
+
+**87 pruebas automáticas pasan** (antes 49): validación de cada parámetro en
+Python y en Java, comandos `-D` armados, columnas nuevas de
+`resumen_corridas.csv` y de la interfaz.
+
+**10 corridas reales en el escenario pequeño** para comprobar que cada
+parámetro llega a la negociación:
+
+| Prueba | Resultado |
+|---|---|
+| `prob_disconfirm = 0` | 0 DISCONFIRM |
+| `prob_disconfirm = 1` | 37 DISCONFIRM, contra 6 en la base |
+| `paso_reoferta_ms` distinto del defecto | La oferta avanzó exactamente el paso pedido en 1.664 casos |
+| Pesos distintos | Cambian el ganador en algunas negociaciones |
+| Corrida completa con valores por defecto | Válida, 24,6 min |
+
+**Revisión de la negociación y los registros.** Se leyó el código de
+`ShovelAgent`, `TruckAgent` y `ReservasDescarga` buscando fallas que afecten al
+estudio de `DEADLINE_MS`. Resultado: hallazgos H19–H31 de la sección 7.
+Ninguno se corrigió (regla 2).
+
+---
+
 ## 7. Hallazgos
 
 Cada hallazgo indica qué se observó, la evidencia, cómo interpretarlo y su
@@ -997,6 +1118,11 @@ La causa puede investigarse **solo leyendo los registros**, sin tocar el código
 qué propone cada camión, a qué pala responde y por qué rechaza.
 
 **Cómo reproducir la tabla:** comando B de la sección 9.2.
+
+**Actualización 30-nov.** Sigue vigente y sin investigar. Con la decisión de
+dejar la negociación tal cual (sección 1), se trata como **limitación** del
+modelo. H20 (DISCONFIRM al azar, "mejor" = solo viajes) es un mecanismo
+compatible con la hipótesis 1.
 
 ### H2 (nuevo). Los envíos de los camiones no registran sus destinatarios
 
@@ -1089,6 +1215,11 @@ resultado.
 
 - **Antecedentes:** ya conocido (hallazgo 4 de `FLUJO_EPISODIOS_LLM.md`).
 - **Estado:** **corregido** (es el único cambio en un logger).
+- **Consecuencia (30-nov):** con el encabezado corregido, quedan **falsas** la
+  nota "el encabezado del CSV los rotula invertidos" que escribe
+  `preprocesar_registros.py:771` y la fila 4 de la tabla de
+  `FLUJO_EPISODIOS_LLM.md:193`. Ambos ya están marcados como obsoletos (ver
+  H29).
 
 ### H10. Una negociación podría registrarse dos veces
 
@@ -1114,7 +1245,9 @@ resultado.
   - en el grande (3 min), 104, de los cuales 89 en `RB2_PUMA2_EST`.
 - **Origen:** los imprime el `UnloadingPointAgent` original. No los produce
   este trabajo; también aparecen en las corridas "antes".
-- **Estado:** sin investigar; puede relacionarse con H1.
+- **Estado:** sin investigar; puede relacionarse con H1. Sigue vigente
+  (30-nov), igual que `TRABAJO-PENDIENTE.md` 1.2 (camiones sin trabajo, H3) y
+  1.3 (`AgregaGanador` no verifica solape, H16).
 
 ### H13. La comparación de `conversationId` con `==`
 
@@ -1137,6 +1270,8 @@ resultado.
 - **Antecedentes:** confirma con datos `TRABAJO-PENDIENTE.md` 3.2.
 - **Causa:** la pala avanza su oferta 60 s y reintenta. Es el principal costo
   de tiempo de cada corrida.
+- **Actualización 30-nov:** el paso de 60 s ahora es `paso_reoferta_ms`
+  (6ter), pero para el plan acordado se deja en su valor por defecto.
 
 ### H16 (nuevo). Solapes de carga en las palas: ninguno en el escenario pequeño
 
@@ -1164,6 +1299,203 @@ resultado.
   cargas con 1455 y 1485 s.
 - **Interpretación:** dentro de la misma variación.
 
+### Hallazgos de la etapa 5 (revisión del 29–30 nov)
+
+H19–H27 son fallas o rasgos de la **negociación original**. Por la decisión de
+la sección 1 **no se corrigen**: se declaran como limitaciones en la tesis.
+H28–H31 son de registros, herramientas y ejecución. Todos se contrastaron con
+el código actual; H19 además se verificó con tres métodos independientes.
+
+### H19 (nuevo, VERIFICADO). DISCONFIRM espurios: el camión se compara consigo mismo o con CFPs que aún no procesó
+
+Al recibir el REQUEST de la pala, el camión llama a
+`hayUnCFPmasConveniente(request)` (`TruckAgent.java:477`), que recorre
+`listaCFPs` (`:402`) y devuelve el **primer** CFP superpuesto "mejor" (menor
+viaje vacío + cargado). Hay dos defectos en esa comparación, ambos del código
+original:
+
+- **H19a. Autocomparación.** La lista **todavía contiene el CFP de la misma
+  conversación**, porque `removerCFP` se llama después (`:482`, `:499`). Su
+  copia guardada es la de `respondToCfp` (`:246-248`), serializada **antes**
+  de que el punto de descarga agregue la espera (`UnloadingPointAgent.java:74-94`).
+  `handleAgreeFromUnloadingPoint` (`:516-544`) nunca re-serializa
+  `dopActualizado` en el CFP guardado: la espera solo viaja en el PROPOSE y
+  vuelve en el REQUEST. Condición exacta: si `tiempoEsperaParaDescargar > 0`
+  y el ocio de la pala es `<= UMBRAL_CONFIRMACION_MS`, el camión ve su propia
+  oferta como "mejor" (la diferencia de duración es exactamente la espera) y
+  hace DISCONFIRM con probabilidad `PROB_DISCONFIRM`. Sin espera no ocurre.
+- **H19b. CFP sin procesar con horas en 0.** El filtro
+  `getHoraInicioCargaPropuestoPorCamion() >= 0` (`:404`) pretende considerar
+  solo CFPs ya respondidos, pero los CFPs que el camión aún no procesó tienen
+  todas sus horas en 0 por defecto y también pasan. Su duración es 0 y, si el
+  REQUEST sale en t = 0 (primer ciclo de cada camión), `overlaps` (`:443`) es
+  verdadero: el CFP vacío "gana" y produce un DISCONFIRM espurio.
+- **Verificación (30-nov, tres métodos independientes):**
+  1. *Lectura del código y prueba controlada.* Un arnés llama al método real
+     por reflexión, sin plataforma JADE. Con solo el CFP propio y espera de
+     3 min devolvió `true` en 4.923 de 10.000 llamadas (≈ 0,5, como predice
+     la condición); con espera 0, en 0 de 10.000. El caso H19b también se
+     reprodujo.
+  2. *Corridas instrumentadas* (copia aparte; solo registro, sin alterar
+     decisiones ni el generador aleatorio; escenario pequeño, 3 corridas base
+     con tope de 4 min, 1 con `prob_disconfirm = 1` y 1 completa). De 96
+     DISCONFIRM: **9 (9,4 %) por H19a**, todos puramente espurios;
+     **36 (37,5 %) por H19b**; **51 (53 %) justificados** por un CFP de otra
+     pala realmente mejor.
+  3. *Reconstrucción desde los registros* de las 11 corridas del 29-nov, sin
+     ejecutar nada. De 141 DISCONFIRM: 4 por H19a, 61 por H19b, 76 con otro
+     CFP mejor y 0 sin explicar.
+- **Conclusión.** Cerca de **la mitad de los DISCONFIRM de la negociación
+  inicial son espurios**. H19b pesa mucho más que H19a en el escenario
+  pequeño, porque la espera en descarga es poco frecuente ahí (13 de unos 506
+  REQUEST). Esto suma variabilidad y rechazos innecesarios al plan inicial.
+- **Estado:** **no se corrige** (decisión de la sección 1); se declara como
+  limitación en la tesis. Corrección posible, para referencia: saltarse el CFP
+  con el mismo `conversationId` del REQUEST, re-serializar `dopActualizado` en
+  el CFP guardado y cambiar el filtro de `:404` por
+  `getHoraLlegadaApalaPropuestoPorCamion() > 0`.
+- **Evidencia:** en el scratchpad de la sesión, `autocomp\estatico\`
+  (`ArnesCFPPropio.java`), `autocomp\instrumentado\` e `instrumentacion.diff`,
+  y `autocomp\logs\` (`forense_disconfirm.py`, `mecanismo.py`). Es temporal:
+  copiar a otra carpeta si se quiere conservar.
+
+### H20 (nuevo). El DISCONFIRM se decide al azar y con un criterio distinto al de la pala
+
+- **Qué pasa.** Si el camión encuentra un CFP superpuesto "mejor", responde
+  DISCONFIRM con probabilidad 0,5 (`nextBoolean()`, `TruckAgent.java:424-425`,
+  código original; ahora `prob_disconfirm`).
+- **"Mejor"** es solo **menor duración de viaje vacío + viaje cargado**
+  (`:407-413`), no el costo multicriterio con que elige la pala.
+- **Impacto:** parte del resultado de cada negociación es un sorteo, lo que
+  suma variabilidad entre corridas (H4).
+
+### H21 (nuevo). La pala espera respuestas de camiones a los que no invitó
+
+- **Qué pasa.** `NegotiationData` se crea con `numReceivers =
+  NUMERODETRUCKS` (`ShovelAgent.java:415`), pero luego se sacan del CFP los
+  camiones de `noEnviarCFP` (los que hicieron DISCONFIRM, `:452-455`, `:609`).
+  La decisión anticipada exige `numResponses == numReceivers` (`:216`), que
+  entonces no se cumple.
+- **Consecuencia:** después de un DISCONFIRM, la pala espera el
+  **`DEADLINE_MS` completo**. Lo mismo ocurre cuando un camión descarta un CFP
+  sin responder (`removerCFPsOverlaps`, `TruckAgent.java:554`).
+- **Matiz:** no es "casi siempre". En `oculta_defecto_r01` (5000 ms) la
+  negociación media duró 3726 ms (comando F de 9.2): normalmente todos
+  responden y la pala decide antes del plazo.
+
+### H22 (nuevo). Puede salir un segundo REQUEST en la misma negociación
+
+- **Qué pasa.** Si la pala decide antes del plazo (`:216`),
+  `decideAndSendAcceptRejectMulticriterio` envía el REQUEST pero **no marca
+  `isDecisionMade`**. Al cumplirse el plazo, el `WakerBehaviour` (`:461`) solo
+  revisa `!nd.isDecisionMade` (`:466`), no `esperandoConfirmacion`, y vuelve a
+  decidir: envía un REQUEST a la siguiente mejor propuesta.
+- **Cuándo:** si la decisión anticipada más la confirmación del camión tardan
+  más que lo que queda del plazo.
+- **Frecuencia:** no medida.
+
+### H23 (nuevo). Las propuestas tardías no reciben REJECT
+
+- **Qué pasa.** Un PROPOSE que llega después de la decisión se agrega a
+  `listaPropuestas` (`ShovelAgent.java:536`) o se ignora si la negociación ya
+  se cerró (`:189-191`), pero nunca recibe REJECT.
+- **Consecuencia:** el CFP queda "colgado" en `listaCFPs` del camión, que solo
+  lo limpia si confirma otra carga superpuesta (`removerCFPsOverlaps`). Esos
+  CFP pueden seguir entrando en la comparación de H19/H20.
+
+### H24 (nuevo). `DEADLINE_MS` está acoplado a otros tiempos fijos
+
+- **Tiempos fijos:** el camión responde cuando faltan 2000 ms
+  (`TruckAgent.java:231`), revisa sus CFP cada 1 s (`:133`), la pala intenta
+  negociar cada 2 s (`ShovelAgent.java:115`) y la reserva provisoria de
+  descarga dura 8 s (`ReservasDescarga.java:29`, pensada para un plazo de 5 s).
+- **Consecuencia:** con `DEADLINE_MS ≤ 2000` cambia **cómo** elige el camión
+  (responde sin esperar a ver otros CFP), no solo la rapidez (COMO_CORRER.md
+  sección 8, H7). Conviene que la grilla quede por encima de 2000 ms, o
+  analizar ese régimen por separado.
+
+### H25 (nuevo). El umbral de confirmación casi no actúa en el plan inicial
+
+- **Qué pasa.** `umbral_confirmacion_ms` compara el tiempo inactivo de la pala
+  antes de la carga ofrecida (`ShovelAgent.java:1069-1074`: oferta menos fin
+  del slot anterior). En la negociación inicial la pala ofrece justo después de
+  su última tarea, así que ese ocio es ≈0 en casi todos los REQUEST y la
+  condición `<= 60000` se cumple casi siempre.
+- **Consecuencia:** variar el umbral apenas cambia el plan; no es un buen
+  candidato para el LLM.
+
+### H26 (nuevo). Si ninguna propuesta resulta elegible, gana la primera
+
+- **Qué pasa.** Si `decideAndSendAcceptRejectMulticriterio` no encuentra
+  ganador, elige `listaPropuestas.get(0)` (`ShovelAgent.java:728`,
+  "comportamiento original").
+- **Matiz:** en la negociación inicial las propuestas con hora anterior a la
+  ofrecida ya se descartan al recibirlas (`:533-536`) y el filtro de
+  superposición solo actúa en el barrido de reprogramación. En la práctica
+  solo se llega ahí si todos los costos son infinitos o `NaN` (pesos extremos,
+  H27).
+
+### H27 (nuevo). Valores extremos de paso o pesos no tienen tope
+
+- **Qué pasa.** La validación exige solo `paso_reoferta_ms > 0` y pesos ≥ 0
+  finitos. Un paso cercano a `Long.MAX_VALUE` desborda `oferta + paso`
+  (`ShovelAgent.java:929`, `:1040`, `:1128`). Pesos enormes pueden dar costos
+  infinitos y caer en H26.
+- **Estado:** no afecta al plan acordado (solo varía `DEADLINE_MS`). Poner
+  topes es opcional (sección 12).
+
+### H28 (nuevo). Detalles de formato en los registros crudos
+
+- El encabezado de `negotiations.csv` tiene **espacios después de algunas
+  comas** (`, duracion, ganador, proposesRecibidas, …`,
+  `CsvNegotiationsLogger.java:17`): al leerlo hay que recortar los nombres de
+  columna.
+- Hay filas de traza con `conversationId` literal `"sin conversationID"`
+  (`ShovelAgent.java:223`) y, en el DISCONFIRM, el texto literal `"convId"`
+  (`:622`) en vez del identificador.
+- `TruckAgent.getReceiverString` descarta el resultado de `concat`
+  (`TruckAgent.java:375`, H2); `EstadisticasPlanInicial` lo compensa.
+- No se corrigen: están en código original y cambiarían el formato.
+
+### H29 (nuevo). Herramientas de análisis anteriores desactualizadas
+
+- **`preprocesar_registros.py`:** su subcomando `manifest` lee los parámetros
+  con una expresión regular sobre literales (`_const_java`,
+  `preprocesar_registros.py:151`). Como `DEADLINE_MS`, `NOMBRE_ARCHIVO_FLOTA`,
+  `ETIQUETA_ESCENARIO` y el tope ahora se inicializan con
+  `ConfiguracionCorrida.*(…)`, devuelve `None` para ellos: **el manifest sale
+  roto**. Además escribe la nota falsa de H9 (`:771`).
+- **`FLUJO_EPISODIOS_LLM.md`:** obsoleto (episodios de reprogramación) y con
+  la nota de encabezado invertido ya falsa.
+- **`analisis_variabilidad_planes.py`:** lee `kpis_corridas.csv`
+  (`:42`), que ya no se genera, en vez de `corridas/resumen_corridas.csv`. Solo
+  tiene descriptiva, Pearson/Spearman y Kruskal-Wallis; **no** tiene
+  Mann-Whitney ni Wilcoxon.
+
+### H30 (nuevo). Qué medir al comparar deadlines
+
+- La **duración de la negociación depende casi solo de `DEADLINE_MS`**
+  (≈ `DEADLINE_MS − 1,5 s` por negociación, COMO_CORRER.md sección 8): por sí
+  sola no discrimina. Hay que comparar también toneladas planificadas, ciclos,
+  uso de palas y mensajes (`resumen_corridas.csv`).
+- **Faltan** en los registros: la latencia del LLM (campos `llm_*` reservados
+  pero siempre `null`), las toneladas por hora como columna explícita, y un
+  costo operativo si se quiere comparar con Herzog.
+
+### H31 (nuevo). Limitaciones de ejecución
+
+- **Puerto fijo:** JADE usa siempre el 1099 (`MainContainer.java:44`), así
+  que las corridas van **de a una** (además, por la contención de CPU).
+- **Tiempos** (escenario pequeño): ≈24 min con 5000 ms (medido) y ≈40 min
+  con 8000 ms (estimado a partir del anterior, COMO_CORRER.md sección 2). El README decía 26 min para el grande; esa cifra corresponde al
+  **mediano** (`TRABAJO-PENDIENTE.md` 3.2). El grande no se ha medido completo
+  (estimado 30–90 min).
+- `.classpath` (Eclipse) tiene rutas `C:/Users/piero/...`; no hay
+  `requirements.txt` (los scripts usan solo la biblioteca estándar más
+  tkinter); `nucleos_cpu` usa `taskset`, solo disponible en Linux.
+- `datosShovelTrucksGrande.owl` no se usa: el escenario grande es
+  `datosShovelTrucksGrande_original.owl`.
+
 ---
 
 ## 8. Datos de todas las corridas realizadas
@@ -1190,6 +1522,11 @@ Las carpetas de resultados están en `corridas/` (ignorada por git).
 Además, `prueba_red_seguridad_r01` quedó **colgada** a propósito (tiempo máximo
 de 0,5 min) y no dejó carpeta.
 
+**Etapa 5 (29–30 nov):** 10 corridas reales en el escenario pequeño para
+verificar que los parámetros de negociación llegan a los agentes (resultados
+en 6ter.4; una corrida completa con valores por defecto, válida, en 24,6 min).
+Son corridas de verificación, no del experimento.
+
 **Tiempos de referencia en este PC** (Lenovo IdeaPad S145, 4 núcleos, 3 GB de
 RAM):
 
@@ -1215,6 +1552,8 @@ javac --release 8 -encoding UTF-8 -d bin \
 java -Dtds.etiqueta=prueba1 -Dtds.escenario=pequeno -Dtds.deadlineMs=3000 \
      -cp bin:lib/jade.jar:$HOME/.m2/repository/org/jgrapht/jgrapht-core/1.0.1/jgrapht-core-1.0.1.jar MainContainer
 #   opcionales: -Dtds.topeNegociacionMin=<min|null>  -Dtds.sinVentana=true  -Dtds.sinDialogo=true
+#   negociacion (etapa 5): -Dtds.umbralConfirmacionMs -Dtds.probDisconfirm -Dtds.peso* -Dtds.pasoReofertaMs
+#   (lista completa y rangos en COMO_CORRER.md, secciones 2 y 5)
 
 # Lotes
 python3 correr_lote.py experimentos.json --simular       # ver qué haría, sin ejecutar
@@ -1369,7 +1708,9 @@ print([(p['pala'], p['cargas'], p['uso_pct']) for p in d['palas']], 'promedio', 
 | `src/VentanaSimulacion.java` | +65 −1 | Cierre al capturar el plan, en vez de simular el turno (`TERMINAR_TRAS_PLAN_INICIAL`); cierre sin slots (`evaluarCierreSinSlots`); campos `tRealFinDetectado` y `tRealInicioSinSlots` |
 | `src/InicializadorSimulador.java` | +7 −1 | No hacer visible la ventana con `-Dtds.sinVentana=true` |
 | `src/MainContainer.java` | +10 | `ConfiguracionCorrida.validar()`, `CierrePlanInicial.verificarEtiquetaLibre()`, campo `contenedorPrincipal` |
-| `src/ParametrosConfiguracion.java` | +4 −2 | `DEADLINE_MS` y `NOMBRE_ARCHIVO_FLOTA` inicializados con `ConfiguracionCorrida` (mismos valores por defecto) |
+| `src/ParametrosConfiguracion.java` | +19 −2 | `DEADLINE_MS` y `NOMBRE_ARCHIVO_FLOTA` inicializados con `ConfiguracionCorrida` (mismos valores por defecto). Etapa 5: +15, los 8 parámetros de negociación |
+| `src/ShovelAgent.java` | +14 −8 | Etapa 5: los 5 pesos y el paso de 60 s se leen de `ParametrosConfiguracion` (solo sustitución de literales; mismos valores) |
+| `src/TruckAgent.java` | +10 −1 | Etapa 5: umbral de 60 s y probabilidad de DISCONFIRM desde `ParametrosConfiguracion`; con 0.5 se sigue usando `nextBoolean()` |
 | `src/ParametrosSimulador.java` | +21 −4 | `ETIQUETA_ESCENARIO` y `TOPE_NEGOCIACION_INICIAL_MS` entregables; `USAR_PLAN_INICIAL_FIJO = false`; `METODO_RESCHEDULING = NINGUNO`; nuevo `TERMINAR_TRAS_PLAN_INICIAL = true` |
 | `src/GuardarPlanInicial.java` | +4 | No guardar un plan vacío como plan único |
 | `src/CsvNegotiationsLogger.java` | +1 −1 | Encabezado corregido |
@@ -1377,25 +1718,28 @@ print([(p['pala'], p['cargas'], p['uso_pct']) for p in d['palas']], 'promedio', 
 
 Las líneas exactas están en el **Anexo A**.
 
+Líneas de la tabla siguiente: estado actual del árbol de trabajo (30-nov).
+
 ### 10.2 Archivos nuevos
 
 | Archivo | Líneas | Para qué |
 |---|---|---|
 | `src/CierrePlanInicial.java` | 199 | Cierre: resultados, copia de registros, diálogo, apagado de JADE, verificación de la etiqueta |
-| `src/EstadisticasPlanInicial.java` | 714 | Cálculo y escritura de todos los archivos de resultados |
-| `src/ConfiguracionCorrida.java` | 167 | Lectura y validación de los parámetros `-Dtds.*` |
-| `correr_lote.py` | 520 | Lanzador de lotes |
-| `interfaz_lotes.py` | 449 | Ventana para armar y lanzar lotes |
+| `src/EstadisticasPlanInicial.java` | 726 | Cálculo y escritura de todos los archivos de resultados |
+| `src/ConfiguracionCorrida.java` | 264 | Lectura y validación de los parámetros `-Dtds.*` (etapa 5: los 8 de negociación) |
+| `correr_lote.py` | 649 | Lanzador de lotes |
+| `interfaz_lotes.py` | 463 | Ventana para armar y lanzar lotes |
 | `experimentos_ejemplo.json` | 10 | Lote de ejemplo (3 configuraciones × 10 repeticiones) |
+| `experimentos_parametros_ejemplo.json` | 15 | Etapa 5: lote de ejemplo de los parámetros de negociación (8 configuraciones × 2 repeticiones) |
 | `DOCUMENTACION_REGISTROS.md` | — | Significado de cada archivo y campo, fórmulas, limitaciones |
 | `COMO_CORRER.md` | — | Guía de uso, valores bajos de `DEADLINE_MS`, pruebas |
 | `HISTORIAL_TRABAJO_CIERRE_SCHEDULE.md` | — | Este documento |
-| `pruebas/verificar_codigo_original.py` | 96 | Verificación del código original |
-| `pruebas/correr_pruebas.py` | 40 | Corre todas las pruebas |
-| `pruebas/test_estadisticas.py` | 353 | Pruebas de los cálculos y de los parámetros de Java |
+| `pruebas/verificar_codigo_original.py` | 169 | Verificación del código original (etapa 5: sustituciones autorizadas en los agentes y `encoding` UTF-8) |
+| `pruebas/correr_pruebas.py` | 49 | Corre todas las pruebas |
+| `pruebas/test_estadisticas.py` | 559 | Pruebas de los cálculos y de los parámetros de Java |
 | `pruebas/java/ArnesEstadisticas.java` | 19 | Arnés Java para esas pruebas |
-| `pruebas/test_correr_lote.py` | 334 | Pruebas del lanzador de lotes |
-| `pruebas/test_interfaz.py` | 265 | Pruebas de la interfaz |
+| `pruebas/test_correr_lote.py` | 558 | Pruebas del lanzador de lotes |
+| `pruebas/test_interfaz.py` | 389 | Pruebas de la interfaz |
 | `pruebas/__init__.py` | 0 | Hace de `pruebas/` un paquete de Python |
 
 ### 10.3 Archivos que generan las corridas (no van a git)
@@ -1422,7 +1766,10 @@ Las líneas exactas están en el **Anexo A**.
 - `FLUJO_EPISODIOS_LLM.md`;
 - `DUDAS_PROFESOR.md`.
 
-Eran para la etapa de episodios de reprogramación.
+Eran para la etapa de episodios de reprogramación. Además, el `manifest` de
+`preprocesar_registros.py` ya no lee bien los parámetros, y
+`analisis_variabilidad_planes.py` lee `kpis_corridas.csv`, que ya no se genera
+(H29).
 
 ---
 
@@ -1436,6 +1783,9 @@ Eran para la etapa de episodios de reprogramación.
 | 23-nov | 2 | Lote retomado; deadlines de 5000, 1500, 500 y 1 ms; prueba de la interfaz; se completa "Observado en las pruebas" |
 | 23-nov | 3 | Ventana oculta; regla del código original reforzada; verificación automática; 49 pruebas automáticas; corridas sin ventana en los escenarios pequeño, mediano y grande |
 | 23-nov | — | Commits del equipo: `40a84b1` (lotes, ventana, interfaz, pruebas), `850074e` (quita `__pycache__`), `56ac91f` (primer historial); push de la rama a GitHub |
+| 23-nov | 4 | Release para Windows; commits `511e34e` (historial completo) y `da39a3e` (release) |
+| 29-nov | 5 | Plan acordado con el profesor (grilla de `DEADLINE_MS`, después LLM; negociación tal cual). Los 9 parámetros de negociación entregables por `-D`/JSON; validación Python/Java; registros; verificador reforzado; arreglo UTF-8 en Windows |
+| 30-nov | 5 | 87 pruebas; 10 corridas de verificación; revisión de la negociación y los registros (H19–H31); actualización de la documentación. Commit y push a `cierre-schedule-inicial` |
 
 **Nota sobre el push.** La primera vez, `git push` falló con "has no upstream
 branch", porque la rama no existía en GitHub. Se resolvió con
@@ -1444,6 +1794,39 @@ branch", porque la rama no existía en GitHub. Se resolvió con
 ---
 
 ## 12. Pendientes, riesgos y recomendaciones
+
+### 12.1 Estado al 30-nov (prioridad actual)
+
+1. ~~**Commit y push** de los cambios de la etapa 5~~ **Hecho (30-nov).** Antes de cada lote,
+   `python pruebas/correr_pruebas.py` (debe dar 87 OK y la verificación OK).
+2. **Correr la grilla de `DEADLINE_MS`**, por ejemplo 2500, 3500, 5000, 6500 y
+   8000 ms, con 10 o más repeticiones, en el escenario pequeño y con
+   `"tope_negociacion_min": null`. Quedar sobre 2000 ms (H24). Una corrida a la
+   vez (H31): unas 5 × 10 × 24–40 min ≈ 25–35 h.
+3. **Script de comparación estadística** sobre `corridas/resumen_corridas.csv`:
+   Mann-Whitney (configuraciones independientes) o Wilcoxon (si se pareara),
+   tamaño de efecto (por ejemplo delta de Cliff) e intervalos. Comparar
+   toneladas, ciclos, uso de palas y mensajes, no solo la duración (H30).
+   `analisis_variabilidad_planes.py` no sirve tal cual (H29).
+4. **Componente LLM**, como bucle externo en Python **entre corridas** (no
+   dentro de JADE):
+   - lee `configuracion.json` y `resumen_plan.json` de corridas previas;
+   - prompt versionado en el repositorio;
+   - salida JSON `{deadline_ms, justificacion}` validada (entero, rango de la
+     grilla);
+   - lanza `correr_lote.py` con ese valor;
+   - registra modelo, versión del prompt, respuesta cruda y latencia (campos
+     `llm_*` de `configuracion.json`, hoy `null`).
+5. **Mencionar en la tesis las limitaciones** H1, H3, H4, H12, H16 y H19–H27
+   (negociación original tal cual).
+6. *Opcional:* topes para valores extremos de paso y pesos (H27).
+
+**Resueltos desde la lista siguiente:** el diseño del experimento quedó
+acordado (punto 2: grilla de `DEADLINE_MS`); H1 se trata como limitación
+(punto 1); los parámetros de negociación ya se entregan por `-D`/JSON (6ter);
+el riesgo "Pesos copiados" desapareció (6ter.3).
+
+### 12.2 Lista original (23-nov), se conserva como referencia
 
 **Para la tesis, en este orden:**
 
@@ -1494,9 +1877,9 @@ branch", porque la rama no existía en GitHub. Se resolvió con
 - **Tiempo de cómputo alto:** cada corrida dura minutos de reloj real y no se
   puede acelerar sin tocar la negociación (H15).
 - **Entorno gráfico:** las corridas lo necesitan aunque la ventana esté oculta.
-- **Pesos copiados:** si alguna vez se cambian los pesos en `ShovelAgent`, hay
+- ~~**Pesos copiados:** si alguna vez se cambian los pesos en `ShovelAgent`, hay
   que actualizar a mano la copia de `EstadisticasPlanInicial` (está marcada con
-  `TODO`).
+  `TODO`).~~ **Resuelto en la etapa 5:** ya no hay copia (6ter.3).
 - **Una corrida por valor:** las conclusiones con deadlines bajos (H7) se basan
   en una sola corrida cada una.
 
@@ -1523,6 +1906,8 @@ branch", porque la rama no existía en GitHub. Se resolvió con
 | **Corrida válida** | La que terminó con todas las palas con el turno lleno (`negociacion_completa`) |
 | **Corrida NO VÁLIDA** | La que terminó por el tope de tiempo (`respaldo_estabilidad`); su plan está incompleto |
 | **`DEADLINE_MS`** | Plazo que da la pala a los camiones para responder un CFP |
+| **DISCONFIRM** | Respuesta del camión al REQUEST de la pala cuando prefiere otro CFP; la pala vuelve a ofrecer la misma hora |
+| **Parámetros de negociación** | Los 9 de la etapa 5: `deadline_ms`, `umbral_confirmacion_ms`, `prob_disconfirm`, 5 pesos y `paso_reoferta_ms` (6ter.2) |
 | **Entrega** | Un mensaje recibido por un destinatario (un CFP a 15 camiones = 15 entregas) |
 | **Envío** | Una fila SEND (un CFP a 15 camiones = 1 envío) |
 | **Fallida** | Corrida cuyo proceso terminó sin dejar `resumen_plan.json` |
@@ -1830,4 +2215,126 @@ las nuevas.
  """Preprocesador de registros de TDS-MARL.
  
  Lee los CSV que el simulador ya genera y produce, por corrida, un JSON compacto
+```
+
+## Anexo A (continuación). Etapa 5: cambios en archivos originales
+Generado con `git diff HEAD -- <archivo>` sobre el árbol de trabajo del
+30-nov, antes del commit de la etapa 5. Son los únicos archivos `.java` originales tocados en
+la etapa 5; la verificación (6ter.3) exige que en `ShovelAgent` y `TruckAgent`
+no haya nada más que estas sustituciones.
+
+### `src/ParametrosConfiguracion.java` (etapa 5)
+
+```diff
+@@ -6,6 +6,21 @@ public class ParametrosConfiguracion {
+ 	// DEADLINE_MS, NOMBRE_ARCHIVO_FLOTA: el valor escrito es el POR DEFECTO; se pueden
+ 	// entregar al lanzar con -Dtds.deadlineMs y -Dtds.escenario (ver ConfiguracionCorrida y COMO_CORRER.md).
+ 	public static long DEADLINE_MS=ConfiguracionCorrida.deadlineMs(5000L);
++	// Parametros de la negociacion. El valor escrito es el POR DEFECTO (el mismo que
++	// antes estaba fijo en ShovelAgent / TruckAgent); se pueden entregar al lanzar con
++	// -Dtds.<propiedad> (ver ConfiguracionCorrida y COMO_CORRER.md).
++	// Camion: solo evalua DISCONFIRM si la pala queda ociosa <= este umbral (ms).   -Dtds.umbralConfirmacionMs
++	public static long UMBRAL_CONFIRMACION_MS=ConfiguracionCorrida.umbralConfirmacionMs(60000L);
++	// Camion: probabilidad de DISCONFIRM cuando hay un CFP mas conveniente.         -Dtds.probDisconfirm
++	public static double PROB_DISCONFIRM=ConfiguracionCorrida.probDisconfirm(0.5);
++	// Pala: pesos del costo multicriterio con que elige al ganador (ShovelAgent).   -Dtds.peso*
++	public static double W_ESPERA_PALA=ConfiguracionCorrida.peso(ConfiguracionCorrida.P_PESO_ESPERA_PALA, "peso_espera_pala", "W_ESPERA_PALA", 2.0);
++	public static double W_VIAJE_VACIO=ConfiguracionCorrida.peso(ConfiguracionCorrida.P_PESO_VIAJE_VACIO, "peso_viaje_vacio", "W_VIAJE_VACIO", 1.0);
++	public static double W_VIAJE_CARGADO=ConfiguracionCorrida.peso(ConfiguracionCorrida.P_PESO_VIAJE_CARGADO, "peso_viaje_cargado", "W_VIAJE_CARGADO", 1.0);
++	public static double W_ESPERA_DESCARGA=ConfiguracionCorrida.peso(ConfiguracionCorrida.P_PESO_ESPERA_DESCARGA, "peso_espera_descarga", "W_ESPERA_DESCARGA", 1.5);
++	public static double W_CAPACIDAD=ConfiguracionCorrida.peso(ConfiguracionCorrida.P_PESO_CAPACIDAD, "peso_capacidad", "W_CAPACIDAD", 1000.0);
++	// Pala: cuanto avanza su oferta tras una negociacion sin ganador (ms).          -Dtds.pasoReofertaMs
++	public static long PASO_REOFERTA_MS=ConfiguracionCorrida.pasoReofertaMs(60000L);
+ 	public static final long SEGUNDO_FINAL_HORARIO = 6*60*60*1000; // turno de 6 horas en milisegundos;
+ 	public static final String LEARNING_ENABLED = "false";
+ 	//public static final String NOMBRE_ARCHIVO_FLOTA = "datosShovelTrucksPequeno.owl";
+```
+
+### `src/ShovelAgent.java` (etapa 5)
+
+```diff
+@@ -641,14 +641,19 @@ public class ShovelAgent extends Agent {
+      *       - W_CAPACIDAD * capacidadCamion        <- negativo: mayor capacidad reduce el costo
+      *
+      * Gana la propuesta con menor costo.
++     *
++     * Los pesos se leen de ParametrosConfiguracion (por defecto 2.0, 1.0, 1.0,
++     * 1.5 y 1000.0, los valores que antes estaban fijos aca); se pueden entregar
++     * al lanzar con -Dtds.pesoEsperaPala, -Dtds.pesoViajeVacio,
++     * -Dtds.pesoViajeCargado, -Dtds.pesoEsperaDescarga y -Dtds.pesoCapacidad.
+      */
+     private void decideAndSendAcceptRejectMulticriterio(NegotiationData data) {
+ 
+-        final double W_ESPERA_PALA     = 2.0;     // ms — penaliza tiempo ocioso de la pala
+-        final double W_VIAJE_VACIO     = 1.0;     // ms
+-        final double W_VIAJE_CARGADO   = 1.0;     // ms
+-        final double W_ESPERA_DESCARGA = 1.5;     // ms — penaliza cola en punto de descarga
+-        final double W_CAPACIDAD       = 1000.0;  // ms/ton — premia mayor capacidad
++        final double W_ESPERA_PALA     = ParametrosConfiguracion.W_ESPERA_PALA;     // ms — penaliza tiempo ocioso de la pala (def. 2.0)
++        final double W_VIAJE_VACIO     = ParametrosConfiguracion.W_VIAJE_VACIO;     // ms (def. 1.0)
++        final double W_VIAJE_CARGADO   = ParametrosConfiguracion.W_VIAJE_CARGADO;   // ms (def. 1.0)
++        final double W_ESPERA_DESCARGA = ParametrosConfiguracion.W_ESPERA_DESCARGA; // ms — penaliza cola en punto de descarga (def. 1.5)
++        final double W_CAPACIDAD       = ParametrosConfiguracion.W_CAPACIDAD;       // ms/ton — premia mayor capacidad (def. 1000.0)
+ 
+         double menorCosto = Double.POSITIVE_INFINITY;
+         ACLMessage propuestaGanadora = null;
+@@ -921,7 +926,7 @@ public class ShovelAgent extends Agent {
+         if (recibiDisconfirm || recibiRefuseDeUnRequest) {
+             base = ultima_HoraInicioCargaOfertadaPorPalaNegociada;     // se re-ofrece la misma
+         } else if (negociacionFinalizadaSinGanadores) {
+-            base = ultima_HoraInicioCargaOfertadaPorPalaNegociada + 60000;
++            base = ultima_HoraInicioCargaOfertadaPorPalaNegociada + ParametrosConfiguracion.PASO_REOFERTA_MS;
+         } else {
+             base = cursorBarrido;
+         }
+@@ -1032,7 +1037,7 @@ public class ShovelAgent extends Agent {
+ 				// Consumo unico: si no hay ganador, el camino "sin ganadores"
+ 				// sigue barriendo la ventana de a 60s acotado por reofertaFin.
+ 			} else if (negociacionFinalizadaSinGanadores) {
+-				long oferta = ultima_HoraInicioCargaOfertadaPorPalaNegociada+60000;//60 segundos mas  mas
++				long oferta = ultima_HoraInicioCargaOfertadaPorPalaNegociada+ParametrosConfiguracion.PASO_REOFERTA_MS;//60 segundos mas (PASO_REOFERTA_MS, por defecto 60000)
+ 				negociacionFinalizadaSinGanadores=false;
+ 				// Si estabamos recorriendo un hueco liberado y el reintento ya
+ 				// se salio de la ventana, volvemos al comportamiento normal
+@@ -1119,7 +1124,8 @@ public class ShovelAgent extends Agent {
+ 			// ofrecida, da lo mismo que antes (el fin de su carga). Si llega mas
+ 			// tarde, antes se saltaba todo el tiempo libre entre la oferta y su
+ 			// carga sin ofrecerlo a nadie. Cambio del 2026-10-07.
+-			cursorBarrido = Math.max(cursorBarrido, dop.getHoraInicioCargaOfertadaPorPala() + 60_000L);
++			// (60 s = ParametrosConfiguracion.PASO_REOFERTA_MS, por defecto 60000.)
++			cursorBarrido = Math.max(cursorBarrido, dop.getHoraInicioCargaOfertadaPorPala() + ParametrosConfiguracion.PASO_REOFERTA_MS);
+ 		}
+ 		//schedule.imprimirSchedule(this.getLocalName());
+ 		//CsvSchedules.logSchedule(destinoMateriales, destinoMateriales, destinoMateriales, destinoMateriales, destinoMateriales, ubicacionInicial, destinoMateriales, ubicacionInicial, destinoMateriales);
+```
+
+### `src/TruckAgent.java` (etapa 5)
+
+```diff
+@@ -416,7 +416,15 @@ public class TruckAgent extends Agent {
+ 		            		numeroDeCFPsMejores++;
+ 		            		// Usa el random sembrado del agente (no uno nuevo sin
+ 		            		// semilla) para que el desempate sea reproducible.
++		            		// DISCONFIRM con probabilidad PROB_DISCONFIRM (-Dtds.probDisconfirm).
++		            		// Con el valor por defecto 0.5 se sigue llamando nextBoolean(), como
++		            		// antes: asi se conserva EXACTAMENTE la secuencia aleatoria original
++		            		// (nextDouble() consume el generador distinto que nextBoolean()).
++		            		// Con otro valor, nextDouble() < p: 0.0 nunca, 1.0 siempre.
++		            		if (ParametrosConfiguracion.PROB_DISCONFIRM == 0.5) {
+ 		                    return this.random.nextBoolean();
++		            		}
++		            		return this.random.nextDouble() < ParametrosConfiguracion.PROB_DISCONFIRM;
+ 		            	}
+ 		                
+ 		            }
+@@ -465,7 +473,8 @@ public class TruckAgent extends Agent {
+             }
+             
+             // Lógica normal de confirmación si está libre...
+-            if (dop.getTiempoInactivoDesdeActividadAnterior() <= 60000 && hayUnCFPmasConveniente(request)) {
++            // UMBRAL_CONFIRMACION_MS: por defecto 60000 (el valor que estaba fijo aca); -Dtds.umbralConfirmacionMs
++            if (dop.getTiempoInactivoDesdeActividadAnterior() <= ParametrosConfiguracion.UMBRAL_CONFIRMACION_MS && hayUnCFPmasConveniente(request)) {
+                 ACLMessage disconfirm = request.createReply();
+                 disconfirm.setPerformative(ACLMessage.DISCONFIRM);
+                 dop.setContent("DISCONFIRM: Se detecto un CFP con mejor optimizacion multicriterio");
 ```

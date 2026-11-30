@@ -22,14 +22,19 @@ import correr_lote
 
 REPO = correr_lote.REPO
 
-# Columnas de la tabla de configuraciones. Para sumar un parametro nuevo basta
-# agregar una entrada (y aceptarlo en correr_lote.PARAMETROS):
-#   clave del JSON, titulo, tipo ("texto" | "opciones" | "entero" | "entero_opcional"), opciones, ancho
+# Columnas de la tabla de configuraciones:
+#   clave del JSON, titulo, tipo ("texto" | "opciones" | "entero" | "entero_opcional" | "real_opcional"),
+#   opciones, ancho
+# Los parametros opcionales salen solos de correr_lote.PARAMETROS (vacio = valor del codigo,
+# que se muestra en el titulo): para sumar uno nuevo basta agregarlo alli.
 COLUMNAS = [
     ("nombre", "Nombre", "texto", None, 180),
     ("escenario", "Escenario", "opciones", ["pequeno", "mediano", "grande"], 110),
     ("repeticiones", "Repeticiones", "entero", None, 100),
-    ("deadline_ms", "deadline_ms (vacío = por defecto)", "entero_opcional", None, 220),
+] + [
+    (clave, "%s (vacío = %s)" % (clave, correr_lote.Parametro.a_texto(par.defecto)),
+     "entero_opcional" if par.tipo == "entero" else "real_opcional", None, max(170, 9 * len(clave) + 70))
+    for clave, par in correr_lote.PARAMETROS.items()
 ]
 TOPE_OPCIONES = ["por defecto del código (90 min)", "sin tope", "minutos:"]
 
@@ -97,15 +102,23 @@ class Interfaz:
 
         tab = ttk.LabelFrame(r, text="Configuraciones (doble clic en una celda para editarla)", padding=6)
         tab.pack(fill="both", expand=False, padx=6, pady=4)
-        self.tabla = ttk.Treeview(tab, columns=[c[0] for c in COLUMNAS], show="headings", height=7,
+        marco = ttk.Frame(tab)
+        bot = ttk.Frame(tab)
+        bot.pack(side="right", fill="y", padx=6)
+        marco.pack(side="left", fill="both", expand=True)
+        self.tabla = ttk.Treeview(marco, columns=[c[0] for c in COLUMNAS], show="headings", height=7,
                                   selectmode="browse")
         for clave, titulo, _, _, ancho in COLUMNAS:
             self.tabla.heading(clave, text=titulo)
-            self.tabla.column(clave, width=ancho, anchor="w")
-        self.tabla.pack(side="left", fill="both", expand=True)
+            self.tabla.column(clave, width=ancho, anchor="w", stretch=False)
+        sbx = ttk.Scrollbar(marco, orient="horizontal", command=self.tabla.xview)
+        self.tabla.configure(xscrollcommand=sbx.set)
+        self.tabla.pack(side="top", fill="both", expand=True)
+        sbx.pack(side="top", fill="x")
         self.tabla.bind("<Double-1>", self.editar_celda)
-        bot = ttk.Frame(tab)
-        bot.pack(side="left", fill="y", padx=6)
+        ttk.Label(marco, text="Parámetros vacíos = valor del código (se muestra en el título de la columna); "
+                              "con todos vacíos el sistema es idéntico al original.",
+                  foreground="gray").pack(side="top", anchor="w")
         for texto, fn in (("Agregar", lambda: self.nueva_fila()), ("Duplicar", self.duplicar),
                           ("Quitar", self.quitar), ("Subir", lambda: self.mover(-1)), ("Bajar", lambda: self.mover(1))):
             ttk.Button(bot, text=texto, command=fn, width=10).pack(pady=2)
@@ -212,7 +225,8 @@ class Interfaz:
         def numero(texto, nombre, entero=False):
             try:
                 v = int(texto) if entero else float(texto)
-                return int(v) if not entero and float(v).is_integer() else v
+                # "2.0" -> 2, pero "1e300" queda 1e+300 (no un entero de 301 cifras en el JSON)
+                return int(v) if not entero and float(v).is_integer() and abs(v) < 2 ** 53 else v
             except ValueError:
                 errores.append("%s: '%s' no es un número%s" % (nombre, texto, " entero" if entero else ""))
                 return None
@@ -237,10 +251,10 @@ class Interfaz:
                 v = str(v).strip()
                 if tipo in ("texto", "opciones"):
                     c[clave] = v
-                elif v == "" and tipo == "entero_opcional":
+                elif v == "" and tipo in ("entero_opcional", "real_opcional"):
                     continue
                 else:
-                    c[clave] = numero(v, "fila %d, %s" % (k, titulo), entero=True)
+                    c[clave] = numero(v, "fila %d, %s" % (k, clave), entero=(tipo != "real_opcional"))
             confs.append(c)
         d["configuraciones"] = confs
         if errores:

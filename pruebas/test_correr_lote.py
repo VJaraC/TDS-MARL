@@ -14,6 +14,7 @@
 Uso (desde la raiz del repo):  python3 -m unittest pruebas.test_correr_lote -v
 """
 import json
+import math
 import os
 import shutil
 import signal
@@ -134,6 +135,187 @@ class Validacion(unittest.TestCase):
         _, c = cl.validar_datos(lote([{"nombre": "a", "escenario": "pequeno", "repeticiones": 100}]))
         self.assertEqual((c[0]["etiqueta"], c[-1]["etiqueta"]), ("a_r001", "a_r100"))
         self.assertEqual(len({x["etiqueta"] for x in c}), 100)
+
+
+PROPS_NUEVAS = {
+    "umbral_confirmacion_ms": ("tds.umbralConfirmacionMs", 60000),
+    "prob_disconfirm": ("tds.probDisconfirm", 0.5),
+    "peso_espera_pala": ("tds.pesoEsperaPala", 2.0),
+    "peso_viaje_vacio": ("tds.pesoViajeVacio", 1.0),
+    "peso_viaje_cargado": ("tds.pesoViajeCargado", 1.0),
+    "peso_espera_descarga": ("tds.pesoEsperaDescarga", 1.5),
+    "peso_capacidad": ("tds.pesoCapacidad", 1000.0),
+    "paso_reoferta_ms": ("tds.pasoReofertaMs", 60000),
+}
+ENTEROS = ("deadline_ms", "umbral_confirmacion_ms", "paso_reoferta_ms")
+REALES = [k for k in PROPS_NUEVAS if k not in ENTEROS]
+
+
+class ParametrosNuevos(unittest.TestCase):
+    """Los parametros por configuracion de la interfaz acordada con Java."""
+
+    def base(self, **extra):
+        return dict({"nombre": "a", "escenario": "pequeno", "repeticiones": 1}, **extra)
+
+    def props(self, **extra):
+        _, c = cl.validar_datos(lote([self.base(**extra)]))
+        return c[0]["propiedades"]
+
+    def cmd(self, **extra):
+        g, c = cl.validar_datos(lote([self.base(**extra)]))
+        return cl.comando(c[0], g)
+
+    def error(self, **extra):
+        with self.assertRaises(cl.ErrorLote) as e:
+            cl.validar_datos(lote([self.base(**extra)]))
+        return str(e.exception)
+
+    def test_tabla_acordada(self):
+        esperado = dict(PROPS_NUEVAS, deadline_ms=("tds.deadlineMs", 5000))
+        self.assertEqual({k: (p.prop, p.defecto) for k, p in cl.PARAMETROS.items()}, esperado)
+        for k in ENTEROS:
+            self.assertEqual(cl.PARAMETROS[k].tipo, "entero")
+        for k in REALES:
+            self.assertEqual(cl.PARAMETROS[k].tipo, "real")
+
+    def test_ausente_o_null_no_pasa_D(self):
+        todos_null = {k: None for k in cl.PARAMETROS}
+        for extra in ({}, todos_null):
+            cmd = self.cmd(**extra)
+            for k, p in cl.PARAMETROS.items():
+                self.assertFalse(any(x.startswith("-D%s=" % p.prop) for x in cmd), k)
+            self.assertEqual(self.props(**extra), {})
+
+    def test_valores_validos_en_el_comando(self):
+        casos = {
+            "umbral_confirmacion_ms": [(0, "0"), (1, "1"), (60000, "60000"), (120000, "120000"),
+                                       (2 ** 63 - 1, "9223372036854775807")],
+            "paso_reoferta_ms": [(1, "1"), (30000, "30000"), (2 ** 63 - 1, "9223372036854775807")],
+            "prob_disconfirm": [(0, "0"), (1, "1"), (0.0, "0.0"), (1.0, "1.0"), (0.25, "0.25"),
+                                (1e-05, "1e-05"), (0.1, "0.1"), (0.30000000000000004, "0.30000000000000004")],
+        }
+        for k in REALES:
+            if k != "prob_disconfirm":
+                casos[k] = [(0, "0"), (0.0, "0.0"), (1, "1"), (2.5, "2.5"), (1e-05, "1e-05"),
+                            (1e+20, "1e+20"), (10 ** 20, "100000000000000000000"), (123456.789, "123456.789")]
+        for k, vals in casos.items():
+            prop = PROPS_NUEVAS[k][0]
+            for v, texto in vals:
+                with self.subTest(clave=k, valor=v):
+                    self.assertIn("-D%s=%s" % (prop, texto), self.cmd(**{k: v}))
+                    self.assertEqual(int(texto) if isinstance(v, int) else float(texto), v)   # sin perder precision
+
+    def test_los_D_se_leen_como_en_java(self):
+        """Long.parseLong no acepta '.', 'e' ni espacios; Double.parseDouble no acepta 'nan'/'inf'."""
+        import re
+        for k in PROPS_NUEVAS:
+            for v in ((0, 7, 2 ** 62) if k in ENTEROS else (0, 0.5, 1e-05, 1e+20, 7)):
+                if k == "prob_disconfirm" and v > 1:
+                    continue
+                if k == "paso_reoferta_ms" and v == 0:
+                    continue
+                texto = self.props(**{k: v})[PROPS_NUEVAS[k][0]]
+                patron = r"^-?\d+$" if k in ENTEROS else r"^-?\d+(\.\d+)?(e[+-]?\d+)?$"
+                self.assertRegex(texto, patron, (k, v))
+                self.assertNotRegex(texto.lower(), "nan|inf")
+
+    def test_invalidos_nombran_la_clave(self):
+        invalidos = {k: [-1, -0.5, "1", "0.5", True, False, float("nan"), float("inf"), float("-inf"),
+                         10 ** 400, [1], {"v": 1}] for k in REALES}
+        invalidos["prob_disconfirm"] += [1.01, 1.0000001, 2]
+        for k in ENTEROS:
+            invalidos[k] = [-1, -60000, 1.5, 60000.0, 0.0, "60000", True, False, float("nan"), float("inf"),
+                            2 ** 63, [5]]
+        invalidos["paso_reoferta_ms"] += [0]
+        invalidos["deadline_ms"] += [0]
+        for k, vals in invalidos.items():
+            for v in vals:
+                with self.subTest(clave=k, valor=v):
+                    e = self.error(**{k: v})
+                    self.assertIn("'a': '%s' debe ser" % k, e)
+                    self.assertIn("o quedar vacio", e)
+
+    def test_mensajes_dicen_el_rango(self):
+        self.assertIn("'umbral_confirmacion_ms' debe ser un entero >= 0 (en ms)", self.error(umbral_confirmacion_ms=-1))
+        self.assertIn("'paso_reoferta_ms' debe ser un entero > 0 (en ms)", self.error(paso_reoferta_ms=0))
+        self.assertIn("'prob_disconfirm' debe ser un numero entre 0 y 1", self.error(prob_disconfirm=1.01))
+        self.assertIn("'peso_capacidad' debe ser un numero >= 0", self.error(peso_capacidad=-1))
+        self.assertIn("se recibio NaN", self.error(peso_viaje_vacio=float("nan")))
+        self.assertIn("se recibio true", self.error(prob_disconfirm=True))
+
+    def test_menos_cero_vale_como_cero(self):
+        """-0.0 es valido (>= 0) y viaja como 0.0, igual que lo deja Java (no '-0.0' en registros)."""
+        for k in REALES:
+            with self.subTest(clave=k):
+                self.assertEqual(self.props(**{k: -0.0})[PROPS_NUEVAS[k][0]], "0.0")
+                _, c = cl.validar_datos(lote([self.base(**{k: -0.0})]))
+                self.assertEqual(math.copysign(1, c[0]["parametros"][k]), 1.0)
+
+    def test_cero_es_valido_salvo_en_paso_y_deadline(self):
+        for k in PROPS_NUEVAS:
+            if k != "paso_reoferta_ms":
+                self.assertEqual(self.props(**{k: 0})[PROPS_NUEVAS[k][0]], "0")
+
+    def test_todos_los_errores_juntos(self):
+        e = self.errores_lote([
+            self.base(umbral_confirmacion_ms=-1, prob_disconfirm=1.01, peso_espera_pala="2",
+                      peso_viaje_vacio=float("nan"), peso_viaje_cargado=True, peso_espera_descarga=float("inf"),
+                      peso_capacidad=-1000, paso_reoferta_ms=0, deadline_ms=1.5),
+            dict(self.base(nombre="b", repeticiones=0), umbral_confirmacion_ms=1.5, peso_capacidd=1),
+        ])
+        for k in cl.PARAMETROS:
+            self.assertIn("'a': '%s' debe ser" % k, e)
+        self.assertIn("'b': 'umbral_confirmacion_ms' debe ser", e)
+        self.assertIn("'b': 'repeticiones'", e)
+        self.assertIn("claves desconocidas ['peso_capacidd']", e)
+        self.assertEqual(e.count("\n  - "), len(cl.PARAMETROS) + 3)
+
+    def errores_lote(self, confs):
+        with self.assertRaises(cl.ErrorLote) as e:
+            cl.validar_datos(lote(confs))
+        return str(e.exception)
+
+    def test_varios_parametros_a_la_vez(self):
+        cmd = self.cmd(deadline_ms=3000, umbral_confirmacion_ms=0, prob_disconfirm=1, peso_espera_pala=0.5,
+                       peso_viaje_vacio=1, peso_viaje_cargado=1.25, peso_espera_descarga=3, peso_capacidad=0,
+                       paso_reoferta_ms=15000)
+        for x in ("-Dtds.deadlineMs=3000", "-Dtds.umbralConfirmacionMs=0", "-Dtds.probDisconfirm=1",
+                  "-Dtds.pesoEsperaPala=0.5", "-Dtds.pesoViajeVacio=1", "-Dtds.pesoViajeCargado=1.25",
+                  "-Dtds.pesoEsperaDescarga=3", "-Dtds.pesoCapacidad=0", "-Dtds.pasoReofertaMs=15000"):
+            self.assertIn(x, cmd)
+        self.assertEqual(sum(x.startswith("-Dtds.") for x in cmd), 9 + 4)   # + etiqueta, escenario, dialogo, ventana
+        self.assertLess(cmd.index("-Dtds.sinDialogo=true"), cmd.index("-cp"))
+
+    def test_parametros_por_configuracion_independientes(self):
+        _, c = cl.validar_datos(lote([self.base(nombre="x", prob_disconfirm=0.2, repeticiones=2),
+                                      self.base(nombre="y", paso_reoferta_ms=30000)]))
+        self.assertEqual([r["propiedades"] for r in c], [{"tds.probDisconfirm": "0.2"}] * 2 +
+                         [{"tds.pasoReofertaMs": "30000"}])
+        self.assertEqual(c[0]["parametros"], {"prob_disconfirm": 0.2})
+        c[0]["propiedades"]["z"] = "1"                                     # cada repeticion tiene su copia
+        self.assertNotIn("z", c[1]["propiedades"])
+
+    def test_json_viejo_solo_deadline(self):
+        gen, c = cl.leer_lote(REPO / "experimentos_ejemplo.json")
+        self.assertEqual({tuple(sorted(r["propiedades"])) for r in c},
+                         {("tds.topeNegociacionMin",), ("tds.deadlineMs", "tds.topeNegociacionMin")})
+
+    def test_ejemplo_de_parametros(self):
+        _, c = cl.leer_lote(REPO / "experimentos_parametros_ejemplo.json")
+        usados = {k for r in c for k in r["parametros"]}
+        self.assertTrue({"umbral_confirmacion_ms", "prob_disconfirm", "paso_reoferta_ms"} <= usados)
+        self.assertTrue(any(k.startswith("peso_") for k in usados))
+        self.assertTrue(all(r["escenario"] == "datosShovelTrucksPequeno.owl" for r in c))
+        self.assertTrue(all(r["repeticion"] <= 3 for r in c))
+        self.assertEqual(c[0]["parametros"], {})                            # una base con todo por defecto
+
+    def test_lineas_parametros(self):
+        _, c = cl.validar_datos(lote([self.base(nombre="x"), self.base(nombre="y", prob_disconfirm=1e-05,
+                                                                       umbral_confirmacion_ms=0, repeticiones=3)]))
+        lineas = cl.lineas_parametros(c)
+        self.assertEqual(lineas[1:], ["  x: todos por defecto",
+                                      "  y: umbral_confirmacion_ms=0 (defecto 60000), "
+                                      "prob_disconfirm=1e-05 (defecto 0.5)"])
 
 
 class Comandos(unittest.TestCase):
@@ -286,6 +468,51 @@ class Lotes(unittest.TestCase):
         self.assertFalse((self.d / "llamadas.txt").exists())
         self.assertFalse((self.d / "corridas" / "_lotes").exists())
         self.assertFalse((self.d / "bin").exists())
+
+    def test_parametros_nuevos_llegan_a_java(self):
+        datos = lote([{"nombre": "p_ok", "escenario": "pequeno", "repeticiones": 1},
+                      {"nombre": "q_ok", "escenario": "pequeno", "repeticiones": 1, "umbral_confirmacion_ms": 0,
+                       "prob_disconfirm": 1e-05, "peso_capacidad": 0, "peso_espera_pala": 2.5,
+                       "paso_reoferta_ms": 30000, "deadline_ms": None}])
+        r = self.lanzar(datos)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        llamadas = {next(x for x in a if x.startswith("-Dtds.etiqueta=")): a
+                    for a in (json.loads(l) for l in (self.d / "llamadas.txt").read_text().splitlines())}
+        p = llamadas["-Dtds.etiqueta=p_ok_r01"]
+        self.assertFalse([x for x in p if x.split("=")[0][2:] in {q.prop for q in cl.PARAMETROS.values()}])
+        q = llamadas["-Dtds.etiqueta=q_ok_r01"]
+        for x in ("-Dtds.umbralConfirmacionMs=0", "-Dtds.probDisconfirm=1e-05", "-Dtds.pesoCapacidad=0",
+                  "-Dtds.pesoEsperaPala=2.5", "-Dtds.pasoReofertaMs=30000"):
+            self.assertIn(x, q)
+        self.assertFalse(any(x.startswith("-Dtds.deadlineMs") for x in q))
+        self.assertIn("q_ok: umbral_confirmacion_ms=0 (defecto 60000)", r.stdout)
+        reg, _ = self.registro()
+        fila = next(f for f in reg["corridas"] if f["etiqueta"] == "q_ok_r01")
+        self.assertEqual(fila["parametros"]["prob_disconfirm"], 1e-05)
+        self.assertEqual(fila["propiedades"]["tds.pasoReofertaMs"], "30000")
+        self.assertEqual(fila["estado"], "OK")
+
+    def test_simular_muestra_los_parametros(self):
+        r = self.lanzar(lote([{"nombre": "b", "escenario": "pequeno", "repeticiones": 1},
+                              {"nombre": "u", "escenario": "pequeno", "repeticiones": 2,
+                               "umbral_confirmacion_ms": 120000, "prob_disconfirm": 0, "peso_viaje_vacio": 3.5,
+                               "paso_reoferta_ms": 1}]), "--simular")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("  b: todos por defecto", r.stdout)
+        self.assertIn("  u: umbral_confirmacion_ms=120000 (defecto 60000), prob_disconfirm=0 (defecto 0.5), "
+                      "peso_viaje_vacio=3.5 (defecto 1.0), paso_reoferta_ms=1 (defecto 60000)", r.stdout)
+        for x in ("-Dtds.umbralConfirmacionMs=120000", "-Dtds.probDisconfirm=0", "-Dtds.pesoViajeVacio=3.5",
+                  "-Dtds.pasoReofertaMs=1"):
+            self.assertEqual(r.stdout.count(x), 2)                            # una vez por repeticion
+        self.assertFalse((self.d / "llamadas.txt").exists())
+
+    def test_parametro_invalido_no_corre_nada(self):
+        r = self.lanzar(lote([{"nombre": "a", "escenario": "pequeno", "repeticiones": 1, "prob_disconfirm": 1.5,
+                               "paso_reoferta_ms": 0, "umbral_confirmacion_ms": 60000.0}]))
+        self.assertEqual(r.returncode, 2)
+        for k in ("prob_disconfirm", "paso_reoferta_ms", "umbral_confirmacion_ms"):
+            self.assertIn("'%s' debe ser" % k, r.stderr)
+        self.assertFalse((self.d / "llamadas.txt").exists())
 
     def test_json_invalido_no_corre_nada(self):
         r = self.lanzar(lote([{"nombre": "a", "escenario": "pequeno", "repeticiones": 0}]))
