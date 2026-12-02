@@ -587,14 +587,69 @@ y 22 pruebas nuevas en `pruebas/test_llm.py`.
   151 pruebas (87 + 64), todas pasan (1 se salta en `test_correr_lote`).
   `git diff --exit-code 41eedc7 -- '*.java'` vacío.
 
+## 2026-12-01 · E10. Etapa 5 aprobada; fase inicial medida en las 15 corridas; grilla de la etapa 6
+
+### Fin de la fase de DISCONFIRM / llega al deadline (corrección de E7)
+
+- **[ejecutado]** En E7 se informó que la fase termina hacia la negociación
+  ~70 / ~200 / ~1.000 (pequeño / mediano / grande). Esas cifras eran **la
+  última negociación con tasa > 5 % en una ventana de 50**, una medida que
+  arrastra hasta 50 negociaciones de retraso, y solo de r01 y r03. Contando
+  los eventos directamente, en las 15 corridas:
+
+  | Escenario | 90 % de los DISCONFIRM en la negociación | Último DISCONFIRM | 90 % de "llega" | Último "llega" |
+  |---|---|---|---|---|
+  | Pequeño | 17–22 | 22–31 (r03: 153) | 23–30 | 29–39 (r03: 159) |
+  | Mediano | 121–131 | 329–1.037 | 132–145 | 345–1.047 |
+  | Grande | 304–371 | 514–1.547 | 319–398 | 533–1.567 |
+
+- **[ejecutado]** Tasa en la ventana cuando se llena por primera vez y tasa
+  máxima en toda la corrida (rango entre las 5 corridas de cada escenario):
+
+  | Escenario | Ventana | DISCONFIRM al llenarse | DISCONFIRM máx. | "Llega" al llenarse | "Llega" máx. |
+  |---|---|---|---|---|---|
+  | Pequeño | 10 | 0,20–0,30 | 0,40–0,70 | 0,10–0,20 | 0,50–0,90 |
+  | Pequeño | 20 | 0,30–0,50 | 0,30–0,50 | 0,35–0,45 | 0,50–0,70 |
+  | Pequeño | 30 | 0,23–0,37 | 0,23–0,37 | 0,37–0,47 | 0,37–0,53 |
+  | Mediano | 25 | 0,20–0,36 | 0,64–0,76 | 0,28–0,36 | 0,80–1,00 |
+  | Mediano | 50 | 0,26–0,38 | 0,56–0,68 | 0,28–0,62 | 0,74–0,90 |
+  | Mediano | 100 | 0,39–0,46 | 0,45–0,54 | 0,49–0,68 | 0,67–0,78 |
+  | Mediano | 150 | 0,38–0,43 | 0,38–0,43 | 0,57–0,64 | 0,59–0,64 |
+  | Grande | 50 | 0,30–0,40 | 0,46–0,64 | 0,24–0,48 | 0,80–0,96 |
+  | Grande | 100 | 0,29–0,34 | 0,39–0,54 | 0,45–0,60 | 0,73–0,87 |
+  | Grande | 200 | 0,32–0,38 | 0,34–0,47 | 0,48–0,61 | 0,56–0,82 |
+  | Grande | 300 | 0,32–0,41 | 0,32–0,41 | 0,50–0,65 | 0,54–0,76 |
+
+  **[deducido]** Con umbrales de 0,1 a 0,3, casi todas las reglas de tasa se
+  dispararán en su primera evaluación; 0,5 queda cerca de la tasa al llenarse
+  la ventana en mediano y grande. Esto lo comprobará la calibración.
+
+### Decisiones
+
+- **[decisión]** Etapa 5 aprobada.
+- **[decisión]** Se aprueban el enfoque de la grilla (explorar dentro de la
+  fase, con valores por escenario) y la clave opcional `"escenarios"` en la
+  configuración de la grilla, para aplicar cada combinación solo a su
+  escenario.
+- **[decisión]** Ajuste del usuario: en mi primera propuesta, mediano y
+  grande usaban ventanas, calentamientos y `cada_n` calibrados con el pequeño
+  (hasta 50), aunque según la tabla anterior su fase llega hasta ~121–145 y
+  ~304–398. Se ajustan para cubrir esa fase (mediano hasta ~100–150, grande
+  hasta ~300–400, `cada_n` proporcionales); el pequeño queda como estaba.
+  Alternativa descartada: la misma grilla chica para los tres escenarios.
+- **[decisión pendiente]** El usuario revisará el texto de
+  `llm/plantillas/prompt_deadline.txt` para decidir si se queda la frase que
+  define `pct_llega_deadline` y `tramos`.
+- La grilla ajustada se muestra antes de correrla; la etapa 6 no ha empezado.
+
 ## Pendientes (se actualiza al cerrar cada etapa)
 
-- Etapa 6: proponer la grilla (E8) y mostrarla antes de correrla; tabla con
-  el fin de la fase de DISCONFIRM / llega al deadline por corrida; guardar en
-  `resultados_llm/` la calibración y los ejemplos de resumen; `llm/LEEME.md` y
-  la línea en `COMO_CORRER.md`.
-- Revisar el borrador del prompt (incluye una frase con definiciones de
-  campos, ver E9) y confirmar que `LLMFalso` no mida costo por defecto.
+- Etapa 6: aprobación de la grilla ajustada (E10); implementar la clave
+  `"escenarios"`; correr la calibración; tabla con el fin de la fase por
+  corrida; guardar en `resultados_llm/` la calibración y los ejemplos de
+  resumen; `llm/LEEME.md` y la línea en `COMO_CORRER.md`.
+- Decidir si se queda en el prompt la frase con definiciones de campos (E9,
+  E10) y confirmar que `LLMFalso` no mida costo por defecto.
 - Probar `ClienteOllama` contra un Ollama real cuando esté instalado.
 - El release (`empaquetar_release.py`) no incluye `llm/`; si los pipelines se
   van a usar desde el release, hay que decidir si se agrega.
