@@ -19,7 +19,7 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-ORIGINAL = "cc87b39"   # "Agrega preprocesador de registros...", antes de cierre-schedule-inicial
+ORIGINAL = "f5a5309"   # "Agrega preprocesador de registros...", antes de cierre-schedule-inicial (en el historial de GitHub; antes figuraba como cc87b39, que no existe en main)
 
 # Archivos originales que SI se modificaron, y por que (todos aprobados).
 AUTORIZADOS = {
