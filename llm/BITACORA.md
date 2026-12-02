@@ -642,18 +642,152 @@ y 22 pruebas nuevas en `pruebas/test_llm.py`.
   define `pct_llega_deadline` y `tramos`.
 - La grilla ajustada se muestra antes de correrla; la etapa 6 no ha empezado.
 
-## Pendientes (se actualiza al cerrar cada etapa)
+## 2026-12-01 · E11. Cierre del día (trabajo en pausa)
 
-- Etapa 6: aprobación de la grilla ajustada (E10); implementar la clave
-  `"escenarios"`; correr la calibración; tabla con el fin de la fase por
-  corrida; guardar en `resultados_llm/` la calibración y los ejemplos de
-  resumen; `llm/LEEME.md` y la línea en `COMO_CORRER.md`.
-- Decidir si se queda en el prompt la frase con definiciones de campos (E9,
-  E10) y confirmar que `LLMFalso` no mida costo por defecto.
-- Probar `ClienteOllama` contra un Ollama real cuando esté instalado.
-- El release (`empaquetar_release.py`) no incluye `llm/`; si los pipelines se
-  van a usar desde el release, hay que decidir si se agrega.
-- Llenar los campos `llm_*` de `configuracion.json` queda para los pipelines,
-  sin tocar Java **[decisión, duda 25]**.
+**[decisión]** Se pausa el trabajo. Desde ahora no hago commits, push ni PR:
+el commit y el push los hace el usuario. Esta entrada es el único cambio
+hecho después del commit `1a5eca3` y **queda sin commit**.
+
+### Estado del repositorio al cerrar (**[ejecutado]**)
+
+- Rama `llm-piezas-comunes`, sin upstream (todavía no se ha subido a
+  `origin`). Antes de escribir esta entrada, `git status` estaba limpio.
+- Commits desde `41eedc7`, del más antiguo al más nuevo:
+
+  | Commit | Contenido |
+  |---|---|
+  | `0193466` | Etapa 1: el verificador compara contra `f5a5309` |
+  | `de617eb` | Etapa 3: resumen de logs (`llm/resumen_logs.py`) y sus pruebas |
+  | `530793c` | Bitácora: E0–E6 |
+  | `dce95c5` | Etapa 4: disparador, monitor y simulador de calibración |
+  | `30d8567` | Etapa 5: cliente LLM, LLM falso y medición del costo |
+  | `1a5eca3` | Bitácora: E10 (fase inicial medida, grilla ajustada) |
+
+- `git diff --exit-code 41eedc7 -- '*.java'` sale vacío (código 0).
+- La última corrida completa de las pruebas fue sobre `30d8567`: 151
+  pruebas, todas pasan (1 se salta en `test_correr_lote`), con
+  `TDS_CORRIDAS` apuntando a las corridas base. Después de `30d8567` solo
+  cambió `llm/BITACORA.md` (verificado con `git diff --stat 30d8567 HEAD`), así
+  que **[deducido]** el resultado sigue siendo el mismo; no se volvieron a
+  correr las pruebas.
+
+### Qué quedó hecho
+
+- **Etapas 1 a 5 terminadas y aprobadas**, cada una con su commit (tabla de
+  arriba): verificador corregido; resumen de logs; disparador, monitor en
+  vivo y calibrador; cliente Ollama, LLM falso, medición de costo, registro y
+  agregación; 64 pruebas nuevas en `pruebas/test_llm.py`.
+- **Etapa 6, hecho hasta ahora (solo análisis y propuesta, sin código):**
+  - **[ejecutado]** Fin de la fase de DISCONFIRM / llega al deadline medido
+    en las 15 corridas y tasas por ventana (tablas en E10). Los datos están
+    en la bitácora, pero esa tabla todavía no la genera el calibrador.
+  - Grilla ajustada propuesta y aceptada (ver abajo).
+  - **[ejecutado]** Antes del ajuste, la grilla anterior (91 combinaciones)
+    se corrió una vez de prueba sobre las 15 corridas, con la salida en el
+    scratchpad de la sesión, no en el repo. Esa salida queda obsoleta.
+
+### Estado exacto de la etapa 6: NO empezada en código
+
+Falta todo esto:
+
+1. Implementar en `llm/calibrar_disparador.py` la clave opcional
+   `"escenarios"` (aprobada en E10), con su prueba.
+2. Reemplazar `grilla_por_defecto()`, que hoy es la de 91 combinaciones de
+   E7, por la grilla ajustada.
+3. Agregar al calibrador, por corrida, la negociación en que se acumula el 90 %
+   de los DISCONFIRM y de "llega al deadline" y la del último evento, en la
+   tabla y en un CSV.
+4. Correr la calibración y guardar en `resultados_llm/` el CSV, el detalle,
+   la tabla y la grilla.
+5. Guardar en `resultados_llm/` un ejemplo del resumen por escenario
+   (completo y cortado al 25 %), con su tamaño en tokens estimado.
+6. Escribir `llm/LEEME.md` (manual de uso) y una línea con el enlace en
+   `COMO_CORRER.md`.
+7. Volver a correr todas las pruebas y `git diff --exit-code 41eedc7 -- '*.java'`.
+
+### Acordado pero todavía no hecho
+
+Estas tres cosas se acordaron en el mensaje de cierre del usuario
+**[decisión]**. No están implementadas:
+
+- **Grilla ajustada con el umbral 0,7.** Valores de ventana y calentamiento:
+  pequeño 10, 20 y 30; mediano 25, 50, 100 y 150; grande 50, 100, 200 y 300.
+  Solo pares con calentamiento ≥ ventana: 6 en el pequeño y 10 en mediano y
+  grande. En cada par:
+  - "llega al deadline" y DISCONFIRM con umbrales 0,1, 0,2, 0,3, 0,5 y **0,7**;
+  - "sin ganador" con 0,5 y 0,9;
+  - "cierre por deadline" con 0,1 y 0,2.
+
+  Además:
+  - `cada_n`: pequeño 10, 20 y 30; mediano 50, 100 y 150; grande 100, 200 y 300;
+  - dos combinaciones (O con umbral 0,3; Y con umbral 0,2) en el par
+    (20,20) / (50,50) / (100,100);
+  - `max_disparos` = 1 y `espera` = 0.
+
+  **[deducido]** Total: 89 combinaciones en el pequeño y 145 en el mediano y
+  en el grande.
+- **La tolerancia como variable de la plantilla del prompt.** Hoy la frase
+  que define `pct_llega_deadline` dice "10 ms" escrito a mano. Hay que
+  cambiarlo por una variable (por ejemplo `$tolerancia_ms`) que tome el mismo
+  valor que se usó al hacer el resumen, y agregar una prueba. **[deducido]**
+  Por esto entiendo que la frase con las definiciones se mantiene en el
+  prompt; queda por confirmar.
+- **Nota sobre el prompt.** El prompt no le dice al LLM qué es un buen plan:
+  no define el objetivo (toneladas, ciclos, uso de palas, duración de la
+  negociación u otro). Hay que dejarlo anotado en la plantilla y en
+  `LEEME.md`. Definir ese objetivo es decisión del usuario (ver abajo).
+
+## Pendientes y decisiones abiertas (al cierre del 2026-12-01)
+
+### Decide el usuario
+
+- **Qué LLM usar**: modelo, tamaño y cuantización. Ollama todavía no está
+  instalado.
+- **Criterio del disparador**: qué regla y con qué parámetros. Se decidirá
+  con la calibración de la etapa 6. No he tomado ninguna decisión sobre esto.
+- **Regla simple de la línea base** (la función que usará `LLMFalso`): hoy
+  solo existe el mecanismo `funcion=`, sin regla **[decisión, duda 22]**.
+- **Objetivo del prompt**: qué debe considerar el LLM como un buen plan (ver
+  la nota de arriba).
+- **Confirmar que la frase con definiciones queda en el prompt** (con la
+  tolerancia como variable).
+- **Confirmar que `LLMFalso` no mida costo por defecto** (E9).
+- **Si el release** (`empaquetar_release.py`) debe incluir `llm/`; hoy no lo
+  incluye (**[leído]** `empaquetar_release.py:54`).
+- **Cómo llenar los campos `llm_*` de `configuracion.json`**: queda para los
+  pipelines, sin tocar Java **[decisión, duda 25]**.
+
+### Hago yo
+
+- **Etapa 6 completa** (lista de 7 puntos de arriba), incluida la grilla con
+  0,7, la tolerancia como variable del prompt y la nota sobre el objetivo.
+- **Probar `ClienteOllama` contra un Ollama real** cuando esté instalado:
+  versión y digest; que los nombres de los campos coincidan con la
+  documentación; si informa `prompt_eval_cached_count`; el comportamiento con
+  modelos que "piensan" (`think`); tiempos y tokens reales; el tamaño real
+  del prompt en tokens (`prompt_eval_count`), para compararlo con la
+  estimación caracteres / 3,5.
+
+**No probado todavía** (**[deducido]** que funciona, sin comprobarlo):
+
+- `ClienteOllama` contra un servidor real: solo se probó con un servidor HTTP
+  falso que imita la documentación.
+- Las métricas de GPU durante una llamada real a un LLM: solo se probaron con
+  un `nvidia-smi` falso y con la línea base en reposo de la GPU real.
+- CPU y RAM de procesos de Ollama reales: en este PC no hay ninguno; solo se
+  probó con procesos de Python.
+- El monitor en vivo durante una corrida real de JADE: solo se probó
+  reproduciendo archivos ya escritos, en trozos.
+- La lectura del CSV mientras Java lo escribe en Windows. **[deducido]** Java
+  abre el archivo permitiendo lectura compartida; no se comprobó con una
+  corrida real.
+- Una corrida que cruce un cambio de horario (afectaría el cálculo del desfase
+  de la captura, E5).
+
+### Otras notas
+
 - La prueba de equivalencia con `negociacion_inicial.csv` supone que la zona
   horaria del PC que la corre es la misma de las corridas (Chile).
+- Fuera del repo, en el scratchpad de la sesión, quedan scripts de
+  exploración y la salida obsoleta de la calibración de prueba. **[deducido]**
+  No hace falta conservarlos: lo que importa de ellos está en esta bitácora.
