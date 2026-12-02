@@ -367,21 +367,18 @@ def _archivo_registro(dir_corrida, sufijo):
     return l[0] if l else None
 
 
-def resumir_corrida(dir_corrida, fraccion=None, formato=FORMATO_CRUDO, mensajes=False, **opciones):
-    """Resumen de una corrida terminada (corridas/<etiqueta>/), como lo usara P1.
+def leer_corrida(dir_corrida, formato=FORMATO_CRUDO):
+    """Negociaciones de la fase inicial de una corrida terminada (corridas/<etiqueta>/).
 
     formato: FORMATO_CRUDO (defecto: registros_negociacion/<prefijo>negotiations.csv
              con el filtro de fase inicial) o FORMATO_INICIAL (negociacion_inicial.csv,
              solo para validar).
-    fraccion: si se da (0 < f < 1), resume solo las primeras round(f * n) negociaciones
-              en el orden del archivo, como si la corrida siguiera en curso
-              (motivo_fin_negociacion = "en_curso").
-    mensajes: True para agregar la carga de comunicacion (messages.csv).
-    opciones: tramos, tolerancia_ms, ultimas_k (ver resumir).
+    Devuelve {"negociaciones", "configuracion" (leer_configuracion), "resumen_plan", "captura_ms"}.
     """
     cfg = leer_configuracion(dir_corrida)
     with open(os.path.join(dir_corrida, "resumen_plan.json"), encoding="utf-8") as f:
         plan = json.load(f)
+    captura = None
     if formato == FORMATO_CRUDO:
         ruta = _archivo_registro(dir_corrida, "negotiations.csv")
         if ruta is None:
@@ -391,6 +388,21 @@ def resumir_corrida(dir_corrida, fraccion=None, formato=FORMATO_CRUDO, mensajes=
         negs = [n for n in crudas if es_fase_inicial(n, captura)]
     else:
         negs = leer_negociaciones(os.path.join(dir_corrida, "negociacion_inicial.csv"))
+    return {"negociaciones": negs, "configuracion": cfg, "resumen_plan": plan, "captura_ms": captura}
+
+
+def resumir_corrida(dir_corrida, fraccion=None, formato=FORMATO_CRUDO, mensajes=False, **opciones):
+    """Resumen de una corrida terminada (corridas/<etiqueta>/), como lo usara P1.
+
+    formato: ver leer_corrida.
+    fraccion: si se da (0 < f < 1), resume solo las primeras round(f * n) negociaciones
+              en el orden del archivo, como si la corrida siguiera en curso
+              (motivo_fin_negociacion = "en_curso").
+    mensajes: True para agregar la carga de comunicacion (messages.csv).
+    opciones: tramos, tolerancia_ms, ultimas_k (ver resumir).
+    """
+    datos = leer_corrida(dir_corrida, formato)
+    cfg, plan, negs = datos["configuracion"], datos["resumen_plan"], datos["negociaciones"]
     motivo = plan.get("motivo_fin_negociacion")
     if fraccion is not None and 0 < fraccion < 1:
         negs = negs[:int(round(fraccion * len(negs)))]

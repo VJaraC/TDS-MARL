@@ -297,11 +297,141 @@ el paso 5 en `pruebas/correr_pruebas.py`.
   "refuse tras request" ocurren dentro del primer 25 % de las negociaciones;
   el último tercio de la corrida completa es 100 % barrido.
 
+## 2026-12-01 · E6. Bitácora (commit `530793c`)
+
+- **[decisión]** Se pidió documentar todo en `llm/BITACORA.md`: una entrada
+  por etapa y por decisión importante, con fecha, qué se hizo, por qué,
+  alternativas descartadas y fuente, distinguiendo lo leído, lo ejecutado y lo
+  deducido. Se actualiza al cerrar cada etapa. `llm/LEEME.md` queda solo como
+  manual de uso.
+- Las entradas E0 a E5 se reconstruyeron a partir de la conversación de
+  trabajo y de los commits `0193466` y `de617eb`.
+
+## 2026-12-01 · E7. Etapa 4: disparador, monitor y simulador de calibración
+
+Archivos: `llm/disparador.py`, `llm/calibrar_disparador.py`, pruebas nuevas
+en `pruebas/test_llm.py` y un cambio menor en `llm/resumen_logs.py`.
+
+### Diseño del disparador
+
+- **La regla se evalúa después de cada negociación, no en cada lectura.**
+  Por qué: así el momento del disparo (en negociaciones) no depende del
+  intervalo de lectura del monitor, y la calibración sobre corridas hechas da
+  exactamente lo mismo que el monitor en vivo. **[ejecutado]** Dos pruebas lo
+  comprueban: una sintética que escribe el archivo en trozos que cortan líneas
+  y una con la corrida real `base_pequeno_r01` copiada en trozos de 4.093
+  bytes. En las dos, el monitor dispara en las mismas negociaciones que la
+  reproducción. Alternativa descartada: evaluar una vez por lectura, que
+  haría depender el resultado de la frecuencia de lectura.
+- **Interfaz común** (`Regla`): `actualizar(nuevas)` observa las
+  negociaciones una por una y devuelve los disparos; cada regla define solo
+  `_observar(neg)` y `condicion()`. La base aplica los parámetros comunes. Las
+  reglas de ventana guardan contadores incrementales (deque más un contador),
+  para que la calibración no recorra la ventana completa en cada paso.
+- **Parámetros comunes** (definiciones elegidas aquí **[deducido]**, el pedido
+  no las fijaba con este detalle):
+  - `calentamiento` K: se evalúa desde la negociación número `max(K, 1)`, es
+    decir, después de haber visto K;
+  - `max_disparos`: por defecto 1; `None` = sin límite;
+  - `espera`: tras un disparo en la negociación n, el siguiente puede ocurrir
+    desde la n + espera.
+- **Reglas** y sus eventos: llega al deadline (`duracion >= deadline − tolerancia`,
+  como en el resumen), cierre por deadline (motivo exacto), sin ganador
+  (motivo distinto de `recibi inform. ganador acepto`, el complemento de
+  `pct_con_ganador`), DISCONFIRM (motivo exacto, con la nota de H19) y
+  `cada_n`. Umbral como fracción **[decisión, duda 8]**, `> U` estricto
+  **[decisión, duda 15]**, solo con la ventana llena **[decisión, duda 13]**.
+- **Combinación**: las reglas internas solo aportan su condición; el
+  calentamiento, el máximo y la espera van en la combinación, y ponerlos en
+  una regla interna es un error de configuración. **[deducido]** Así no hay
+  dos calentamientos que se contradigan.
+- **Configuración** desde un dict o texto JSON (`crear_regla`). `deadline_ms`
+  se inyecta en `tasa_llega_deadline` si la configuración no lo trae (el
+  monitor y el calibrador conocen el deadline de la corrida). Errores de
+  configuración → `ValueError` con un mensaje claro. Reglas nuevas:
+  `registrar_regla(nombre, Clase)` (hay una prueba que lo hace).
+- **Monitor en vivo** (`MonitorEnVivo`): usa `LectorIncremental` de la pieza
+  1. Cada disparo trae `negociaciones` (hasta la fila que disparó) y
+  `negociaciones_leidas` y `filas_leidas` (lo leído al detectarlo)
+  **[decisión, duda 14]**, más `fin_ultima_ms` (fin de la fila que disparó) y
+  `hora_deteccion_ms` (reloj del PC, solo informativo). Si el archivo se
+  achica (otra corrida), descarta lo visto y reinicia la regla. Un error en el
+  aviso (`al_disparar`) o al leer se anota en `avisos` y el monitor sigue. No
+  detiene ni modifica la corrida (eso es de P2 y P3). Tiene una línea de
+  comandos para probarlo durante una corrida real (`python -m llm.disparador`).
+
+### Simulador de calibración
+
+- Lee cada corrida del CSV crudo con el filtro de fase inicial
+  (`rl.leer_corrida`, la función que se extrajo de `resumir_corrida` para no
+  duplicar la lectura; el resumen no cambió: las pruebas de la etapa 3 siguen
+  pasando) y entrega las negociaciones una por una.
+- Por combinación y escenario reporta corridas con disparo, momento del primer
+  disparo (mediana, mínimo y máximo en negociaciones; en minutos solo como
+  información, con las horas del registro: fin de la negociación que disparó −
+  inicio de la primera) y fracción vista. Salidas: `calibracion.csv`,
+  `calibracion_detalle.csv`, `calibracion_tabla.md` (con la nota de H19,
+  **[decisión, duda 9]**) y `grilla.json`.
+- Se deja de leer una corrida cuando la regla ya alcanzó `max_disparos`; eso
+  no cambia ningún disparo.
+- **Grilla propuesta** (`grilla_por_defecto`, 91 combinaciones): `cada_n` con
+  n = 100, 250, 500 y 1000; cada regla de tasa con ventanas de 25, 50 y 100 y
+  calentamientos de 30 y 100; umbrales alrededor de las tasas totales
+  observadas (E1); tres combinaciones de llega al deadline con DISCONFIRM.
+  **[ejecutado]** 91 combinaciones × 15 corridas en 1,3 s.
+
+### Hallazgo al probar el calibrador con las corridas reales
+
+- **[ejecutado]** Con la grilla propuesta, casi todas las reglas de tasa se
+  disparan en el primer momento en que se pueden evaluar (al terminar el
+  calentamiento o al llenarse la ventana), o nunca si el calentamiento supera
+  la fase inicial (por ejemplo, 0/5 en el pequeño con calentamiento 100 y
+  umbral ≥ 0,05).
+- **[ejecutado]** Análisis con ventana de 50 en r01 y r03 de cada escenario:
+  los DISCONFIRM y las negociaciones que llegan al deadline se concentran al
+  **comienzo** de la negociación. En las primeras 30 negociaciones hay de 8 a
+  11 DISCONFIRM y de 4 a 14 que llegan al deadline. La última negociación con
+  tasa de DISCONFIRM > 0,05 en la ventana es la 66–68 en el pequeño, la
+  179–190 en el mediano y la 756–1.021 en el grande; para "llega al deadline"
+  > 0,05, la 71–76, la 200–201 y la 781–1.044. Después, las tasas por ventana
+  quedan casi en 0. La tasa sin ganador llega a 1,0 en todas las corridas.
+- **[deducido, sin verificar]** Al comenzar, todas las palas negocian a la vez
+  con todos los camiones; los camiones tienen muchos CFP superpuestos, lo que
+  favorece los DISCONFIRM (incluidos los espurios de H19b, con CFP de horas en
+  0 al inicio), y después de un DISCONFIRM la pala espera el deadline completo
+  (H21). Eso explicaría que las dos tasas suban juntas al comienzo.
+- **Qué se hizo con esto:** nada en el código. La grilla y la elección del
+  criterio son decisiones del usuario. Se informa para la etapa 6, donde la
+  grilla podría ampliarse (calentamientos mayores, umbrales más altos).
+
+### Pruebas y resultados
+
+- **[ejecutado]** 20 pruebas nuevas en `pruebas/test_llm.py` (42 en total):
+  - cada regla se dispara exactamente en la negociación esperada (secuencia
+    de eventos conocida con ventana 4: umbral 0,24 → 4; 0,25 → 8; 0,5 → 16;
+    0,75 → nunca);
+  - calentamiento, máximo de disparos y espera;
+  - ventana llena, tolerancia, combinaciones Y/O;
+  - configuración desde dict o JSON, errores, registrar una regla nueva;
+  - monitor: en vivo igual a la reproducción, filas leídas y filtro, archivo
+    nuevo, error en el aviso, en un hilo, línea de comandos;
+  - calibrador con corridas sintéticas (conteos, mediana, fracción, minutos,
+    archivos de salida, tabla) y validez de la grilla por defecto.
+- **[ejecutado]** `python pruebas/correr_pruebas.py` con `TDS_CORRIDAS`:
+  129 pruebas (87 + 42), todas pasan (1 se salta en `test_correr_lote`).
+  `git diff --exit-code 41eedc7 -- '*.java'` vacío.
+- Un cálculo a mano mío en una prueba estaba mal (esperaba el disparo en la
+  negociación 15 con calentamiento 10; la ventana ya tenía 2 de 4 en la 10).
+  Se corrigió la prueba, no el código, después de verificar la secuencia a mano.
+
 ## Pendientes (se actualiza al cerrar cada etapa)
 
-- Etapas 4 (disparador, monitor y calibración), 5 (cliente LLM y LLM falso) y
-  6 (calibración sobre las 15 corridas, ejemplos, `LEEME.md` y la línea en
+- Etapas 5 (cliente LLM y LLM falso) y 6 (calibración sobre las 15 corridas
+  guardada en `resultados_llm/`, ejemplos, `LEEME.md` y la línea en
   `COMO_CORRER.md`).
+- Grilla de calibración: con la grilla actual casi todas las reglas de tasa se
+  disparan al terminar el calentamiento (ver E7). Falta decidir si se amplía
+  antes de la etapa 6.
 - El release (`empaquetar_release.py`) no incluye `llm/`; si los pipelines se
   van a usar desde el release, hay que decidir si se agrega.
 - Llenar los campos `llm_*` de `configuracion.json` queda para los pipelines,
