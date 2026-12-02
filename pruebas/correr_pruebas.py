@@ -9,8 +9,11 @@
      java falso (OK, NO VALIDA, plan vacio, fallida, colgada, saltada,
      detener, Ctrl+C, retomar, --simular).
   4. test_interfaz: la ventana de lotes (se salta si no hay tkinter o pantalla).
+  5. test_llm: piezas comunes del componente LLM (llm/), con datos sinteticos;
+     las pruebas con corridas reales se saltan si TDS_CORRIDAS no apunta a la
+     carpeta de las corridas base.
 
-Uso (desde cualquier carpeta):  python3 pruebas/correr_pruebas.py
+Uso (desde cualquier carpeta):  python3 pruebas/correr_pruebas.py   (en Windows: python)
 """
 import subprocess
 import sys
@@ -37,8 +40,12 @@ def main():
             return 1
     sys.path.insert(0, str(REPO))
     ok = True
-    for n, modulo in enumerate(("test_estadisticas", "test_correr_lote", "test_interfaz"), 2):
+    for n, modulo in enumerate(("test_estadisticas", "test_correr_lote", "test_interfaz", "test_llm"), 2):
         print("\n=== %d. %s ===" % (n, modulo), flush=True)
+        if modulo == "test_llm" and not (REPO / "pruebas" / "test_llm.py").exists():
+            # El release (empaquetar_release.py) no incluye llm/ ni sus pruebas.
+            print("Omitida: llm/ y sus pruebas no vienen en el release.")
+            continue
         suite = unittest.defaultTestLoader.loadTestsFromName("pruebas." + modulo)
         ok &= unittest.TextTestRunner(verbosity=1).run(suite).wasSuccessful()
     print("\n" + ("TODAS LAS PRUEBAS PASARON." if ok else "HAY PRUEBAS QUE FALLARON (ver arriba)."))
