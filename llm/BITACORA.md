@@ -1,0 +1,310 @@
+# Bitácora: piezas comunes del componente LLM (rama `llm-piezas-comunes`)
+
+Registro cronológico de lo que se hizo en esta rama, por qué, qué alternativas
+se descartaron y de dónde sale cada afirmación. El manual de uso está en
+`llm/LEEME.md`; este documento no lo reemplaza.
+
+**Cómo leer las marcas.** Cada afirmación lleva una de estas etiquetas:
+
+- **[leído]** se leyó en el código o en un documento (se cita archivo y línea);
+- **[ejecutado]** se corrió un comando o script y se da el resultado obtenido;
+- **[deducido]** es una inferencia o un supuesto que no se comprobó;
+- **[decisión]** lo decidió el responsable del proyecto (el usuario) en la
+  conversación de trabajo, con el número de la duda cuando corresponde.
+
+Contexto general. El objetivo es un componente LLM que recomiende
+`DEADLINE_MS` en tres pipelines (P1 post-hoc, P2 ajuste en curso, P3
+reinicio). Esta rama construye solo las piezas comunes: resumen de logs,
+disparador calibrable, cliente LLM con medición de costo y un LLM falso. Los
+pipelines no se construyen aquí. Restricciones fijas: no se toca ningún
+`.java` (punto de comparación `41eedc7`), solo biblioteca estándar de Python
+(`psutil` opcional), no se modifican `correr_lote.py` ni `interfaz_lotes.py`.
+
+---
+
+## 2026-12-01 · E0. Comprobaciones iniciales
+
+- **[ejecutado]** La carpeta del repositorio es
+  `C:\Users\Vito\Documents\TDS-MARL` (no `TDS-MARL-main`, como decía el
+  pedido); `origin` = `https://github.com/VJaraC/TDS-MARL`. El usuario
+  confirmó que esa es la carpeta de trabajo **[decisión]**.
+- **[ejecutado]** En la primera revisión el repositorio estaba en `main` y la
+  rama `llm-piezas-comunes` no existía. Se detuvo el trabajo, como pedía el
+  procedimiento; el usuario creó la rama desde `41eedc7`. Después:
+  `git branch --show-current` → `llm-piezas-comunes`;
+  `git merge-base --is-ancestor 41eedc7 HEAD` → sin error; árbol limpio.
+- **[ejecutado]** `git cat-file -t cc87b39` → no existe; `git cat-file -t f5a5309` → `commit`.
+- **[ejecutado]** En este PC `python3` es el acceso directo de Microsoft Store:
+  `python3 ...` sale con código 49 ("Python was not found"). Todo se corrió con
+  `python` (3.12.10). La documentación dirá "python3 (en Windows: python)"
+  **[decisión, duda 1]**.
+- **[ejecutado]** Entorno: Java 21.0.12.1, Maven 3.10.1, `psutil` 7.2.2
+  instalado, `nvidia-smi` presente (GTX 1660 Ti). Como ambas herramientas
+  existen, las pruebas que exigen su ausencia la simulan.
+- **[ejecutado]** Estado inicial de las pruebas (sin cambiar nada):
+  - `python pruebas/correr_pruebas.py` se detiene en la verificación:
+    `ERROR: no se encontro el commit original cc87b39`.
+  - Por separado: `test_estadisticas` 30 pruebas, **1 falla**
+    (`test_codigo_actual_equivale_al_original`, que usa la misma constante,
+    `pruebas/test_estadisticas.py:535-542`); `test_correr_lote` 38 OK (1 se
+    salta); `test_interfaz` 19 OK. Total 87, como indicaba el pedido.
+  - Ensayo en memoria (sin tocar el archivo) con `ORIGINAL = "f5a5309"`: el
+    verificador pasa (37 archivos intactos, 9 modificados autorizados) y la
+    prueba que fallaba también.
+
+## 2026-12-01 · E1. Corridas base (datos de prueba)
+
+- **[decisión]** Se usan las corridas de `C:\Users\Vito\Desktop\Corridas TDS-MARL\`,
+  ya extraídas (no había archivo `.rar`), solo para leer. Nunca se copian al
+  repositorio. Las pruebas que las usan se activan con la variable de entorno
+  `TDS_CORRIDAS`.
+- **[leído]** 15 corridas, `base_{pequeno,mediano,grande}_r01..r05`, deadline
+  5000 ms. Todas traen `git_commit` = `a545b69…`, que **[ejecutado]** no
+  existe en el repositorio local. Su `configuracion.json` sí trae los nueve
+  parámetros, todos con origen `"codigo"` (valor por defecto). Los pesos están
+  anidados en `pesos_seleccion_pala.w_*` y en `origen_parametros` se llaman
+  `peso_*`. Basta con anotarlo **[decisión, duda 2]**.
+- **[leído]** Las 15 corridas se hicieron **sin tope**
+  (`tope_negociacion_min: null`, origen `"propiedad"`), aunque el defecto del
+  código es 90 min (`ParametrosSimulador.java:212`). Los experimentos también
+  serán sin tope; no se repiten las corridas base; se mantiene el aviso del
+  techo/tope por si alguien lo activa **[decisión, duda 3]**.
+- **[ejecutado]** Script de exploración (en el scratchpad de la sesión, no en
+  el repo) sobre las 15 corridas:
+  - en todas, `negociacion_inicial.csv` coincide fila a fila con el
+    `negotiations.csv` crudo filtrado (`t_sim_ms = -1` y fin ≤ captura); el
+    filtro **no descarta ninguna fila** en estas corridas, así que solo las
+    pruebas sintéticas lo ejercitan;
+  - el total, las negociaciones con ganador y los conteos por motivo
+    coinciden con `resumen_plan.json`;
+  - convertir las horas de texto de `negociacion_inicial.csv` a epoch con la
+    zona horaria de este PC da los mismos ms que el crudo (zona CLST);
+  - la columna `timestamp` del crudo es monótona en las 15 corridas, pero
+    `finNegociacion` tiene inversiones de **hasta 3 ms** respecto del orden
+    del archivo (0 a 8 inversiones por corrida);
+  - no hay filas con `conversationId` "sin conversationID" en
+    `negotiations.csv`: **[leído]** esa traza (`ShovelAgent.java:218-224`) se
+    escribe en `messages.csv`.
+- **[ejecutado]** Tasas observadas (tolerancia de 10 ms para "llega al deadline"):
+
+  | | Pequeño | Mediano | Grande |
+  |---|---|---|---|
+  | Negociaciones | 1.479–1.593 | 2.886–3.022 | 4.296–4.699 |
+  | Sin ganador | ≈94 % | ≈90 % | ≈87 % |
+  | Llegan al deadline | 0,8–1,1 % | 3,0–3,3 % | 5,0–5,5 % |
+  | DISCONFIRM | 0,5–0,8 % | 2,0–2,2 % | 2,9–3,1 % |
+  | Cerradas por deadline | 0,1–0,2 % | 0,1–0,2 % | 0,1–0,3 % |
+
+- **[ejecutado]** Leer entero `messages.csv` del grande r03 (252 MB, 1.672.759
+  filas) y contar por performative: 1,2 s partiendo cada línea con `split` y
+  2,9 s con el módulo `csv`.
+
+## 2026-12-01 · E2. API de Ollama (verificada en la documentación oficial)
+
+- **[leído]** en docs.ollama.com (páginas `api/chat`, `api/usage`, `api/tags`,
+  `api/ps`, `api-reference/get-version`, `api-reference/show-model-details`,
+  `api/errors`, `capabilities/structured-outputs`), consultadas el 2026-12-01
+  mediante un agente de lectura web:
+  - `POST /api/chat`: `model`, `messages`, `format` (acepta `"json"` o un
+    **esquema JSON**), `stream` (por defecto `true`), `options` (con
+    `temperature` y `seed`), `keep_alive` (texto como `"5m"` o número; la
+    unidad del número no está documentada), `think`.
+  - Respuesta no streaming: `message.content`, `done`, `done_reason`,
+    `total_duration`, `load_duration`, `prompt_eval_duration`, `eval_duration`
+    (**en nanosegundos**), `prompt_eval_count`, `eval_count`,
+    `prompt_eval_cached_count` (en el esquema, pero no en el ejemplo).
+  - Versión: `GET /api/version` → `version`.
+  - `POST /api/show` **no devuelve el digest**. El digest está en
+    `GET /api/tags` (`models[].digest`) y en `GET /api/ps`, que además informa
+    `size_vram` y `context_length`.
+  - Errores: JSON con campo `error`; 404 si el modelo no existe.
+- **[deducido]** Nada de esto se ha podido ejecutar: Ollama no está instalado
+  en el PC de desarrollo. El cliente se prueba con un servidor HTTP falso.
+
+## 2026-12-01 · E3. Plan aprobado y dudas resueltas
+
+El plan (módulos, formato del resumen, interfaz del disparador, formato del
+registro, pruebas y etapas) fue aprobado con dos ajustes **[decisión]**:
+tokens estimados = `ceil(caracteres / 3.5)` (no `/4`), y la fuente de datos
+de los tres pipelines es el CSV crudo de negociaciones (epoch ms, en vivo o su
+copia en `registros_negociacion/`) con el filtro de la fase inicial;
+`negociacion_inicial.csv` solo se usa para validar en las pruebas.
+
+Dudas resueltas **[decisión]** (el número es el de la lista de dudas del plan):
+
+| # | Tema | Resolución |
+|---|---|---|
+| 1 | `python3` en Windows | Documentar "python3 (en Windows: python)". |
+| 2 | Commit `a545b69` de las corridas | Solo anotarlo. |
+| 3 | Tope | Experimentos sin tope; mantener el aviso techo/tope. |
+| 4 | Zona horaria de `negociacion_inicial.csv` | Fuente = crudo (epoch); `negociacion_inicial.csv` solo para la prueba de equivalencia, documentando que asume la zona del PC. |
+| 5 | Orden | `fin_ultima_ms` = fin de la última fila del archivo; minutos = máximo fin − mínimo inicio; documentar las inversiones de hasta 3 ms. |
+| 6 | "% sin propuestas" | Motivo exacto, más una prueba: sin propuestas + cerradas por deadline (conteos) = `negociaciones_sin_propuestas` de `resumen_plan.json`, que usa `contains` (`EstadisticasPlanInicial.java:357`). |
+| 7 | "% cerradas por deadline" | Solo el motivo `deadline cumplido. No hubieron propuestas` (`ShovelAgent.java:492`). |
+| 8 | Tramos y unidades | Siete indicadores por tramo; porcentajes con 1 decimal en el resumen; umbrales como fracción en el disparador. |
+| 9 | Nota de H19 | Fuera del JSON; en `LEEME.md`, en el docstring y en la tabla de calibración. |
+| 10 | Corte al 25 % | Por cantidad de filas. |
+| 11 | Estimación de tokens | `caracteres / 3.5`; la cifra real con `prompt_eval_count`. |
+| 12 | Mensajes | Filas SEND por performative (= `envios_por_tipo`); en un corte parcial, mensajes con timestamp ≤ el de la última negociación vista; opcional y apagado por defecto. |
+| 13 | Ventana del disparador | Se evalúa solo con la ventana llena. |
+| 14 | Qué entrega el monitor | Las negociaciones hasta la fila que disparó, más la cifra de filas leídas hasta ese momento. |
+| 15 | Umbral | `> U` estricto. |
+| 16 | Reintentos | 3 intentos en total. |
+| 17 | JSON inválido o fuera de rango | Reintentar agregando al prompt el motivo del rechazo; registrar el prompt de cada intento; si los 3 fallan, respaldo. |
+| 18 | Respaldo y `llm_recomendacion` | Respaldo = mantener el deadline actual. `llm_recomendacion` = lo que propuso el modelo (null si no hubo valor válido); lo aplicado va en `llm_deadline_aplicado_ms`. |
+| 19 | Valores por defecto | `timeout_s` 120, `keep_alive` "5m", semilla 42, modelo obligatorio; todo configurable. |
+| 20 | Energía de la GPU | Línea base en reposo 1 s antes de la llamada, fuera de la latencia; registrar energía bruta y de reposo por separado, sin restar en el valor principal. |
+| 21 | Procesos de Ollama | Sumar los procesos cuyo nombre empieza por `ollama`. |
+| 22 | Regla simple (línea base) | Solo el mecanismo (`funcion=`), sin regla por defecto. |
+| 23 | Salidas derivadas | En `resultados_llm/` dentro del repo, con commit; solo archivos pequeños; nunca las corridas crudas. La etapa 2 no lleva commit. |
+| 24 | Documentación | `llm/LEEME.md` y una sola línea con el enlace en `COMO_CORRER.md`. |
+| 25 | Campos `llm_*` de `configuracion.json` | Quedan para los pipelines, sin tocar Java. |
+
+## 2026-12-01 · E4. Etapa 1: el verificador compara contra `f5a5309` (commit `0193466`)
+
+- **Qué se hizo.** Se cambió solo la línea 22 de
+  `pruebas/verificar_codigo_original.py`: `ORIGINAL = "cc87b39"` →
+  `ORIGINAL = "f5a5309"`, con su comentario.
+- **Por qué.** **[ejecutado]** `cc87b39` no existe en la copia local, así que
+  la verificación fallaba y `correr_pruebas.py` no corría las demás pruebas.
+  `f5a5309` es el mismo commit "Agrega preprocesador de registros…" en el
+  historial de GitHub (dato del pedido; **[ejecutado]** `git cat-file -t f5a5309` → `commit`).
+- **Alternativa descartada.** Poner `41eedc7`: el script compara contra el
+  código original de Piero para comprobar que solo cambiaron los archivos
+  autorizados; con `41eedc7`, que ya incluye esos cambios, pasaría siempre
+  (indicación del pedido).
+- **Resultado [ejecutado].** `python pruebas/correr_pruebas.py`: verificación
+  OK y 87 pruebas, todas pasan (1 se salta en `test_correr_lote`). El mismo
+  cambio arregla `test_estadisticas.VerificadorCodigoOriginal`.
+  `git diff --exit-code 41eedc7 -- '*.java'` vacío.
+
+## 2026-12-01 · E5. Etapa 3: resumen de logs (commit `de617eb`)
+
+Archivos: `llm/__init__.py`, `llm/resumen_logs.py`, `pruebas/test_llm.py` y
+el paso 5 en `pruebas/correr_pruebas.py`.
+
+### Lectura
+
+- **Fuente = CSV crudo** (`<prefijo>negotiations.csv`), con horas en epoch ms
+  **[decisión, ajuste del plan y duda 4]**. Alternativa descartada: usar
+  `negociacion_inicial.csv` en P1, porque **[leído]** escribe las horas como
+  texto en la zona del JVM, sin zona (`EstadisticasPlanInicial.java:656-657`),
+  y leerlas obliga a suponer la zona del PC que lee. Se sigue leyendo, pero
+  solo para validar.
+- **Un solo lector para los dos formatos.** El formato se detecta por el
+  encabezado, recortando los espacios de los nombres de columna (**[leído]**
+  `CsvNegotiationsLogger.java:17`; hallazgo H28). Ambos se normalizan a la
+  misma tupla `Negociacion`; en el crudo `ganador` vale `"null"` y en el
+  inicial `""`: los dos pasan a `None`.
+- **El motivo de cierre se toma del medio de la fila**: columnas fijas desde
+  la izquierda y desde la derecha. **[deducido]** Ningún motivo conocido
+  tiene comas (**[leído]** `ShovelAgent.java:236, 492, 575, 595, 608, 992`),
+  pero así una coma futura no corre las columnas. Hay una prueba con un motivo
+  con coma.
+- **Filtro de fase inicial** igual al de `EstadisticasPlanInicial`
+  (**[leído]** `:325` `t_sim_ms = -1` y `:330` `fin > captura` se descarta).
+- **Lectura incremental por bytes.** Guarda el byte hasta el último salto de
+  línea leído; una última línea sin `\n` se deja para la próxima lectura;
+  tolera que el archivo no exista; si el archivo se achica, vuelve al byte 0 y
+  lo anota en `avisos`. **[leído]** en un comentario de
+  `CierrePlanInicial.java:86-89`: la corrida siguiente borra
+  los CSV crudos al iniciar (`InicializadorSimulador.limpiarArchivosPrevios`).
+  Alternativa descartada: leer por líneas con `readline` y `tell`, que en modo
+  texto no da posiciones de byte fiables.
+
+### Resumen
+
+- **Una sola función, `resumir()`**, para P1 y P2/P3; `resumir_corrida()` es
+  un atajo para una corrida terminada (con `fraccion` simula una corrida en
+  curso: `motivo_fin_negociacion = "en_curso"`).
+- **Definiciones** (todas sobre el motivo exacto o sobre columnas existentes):
+  ver el docstring de `llm/resumen_logs.py`. "% sin propuestas" usa el motivo
+  exacto **[decisión, duda 6]**; "% cerradas por deadline" usa solo
+  `deadline cumplido. No hubieron propuestas` **[decisión, duda 7]**.
+- **Tramos**: tramo i = filas `[⌊i·n/T⌋, ⌊(i+1)·n/T⌋)` en el orden del
+  archivo; un tramo vacío lleva sus indicadores en `null`. Siete indicadores
+  por tramo **[decisión, duda 8]**.
+- **Minutos** = (máximo fin − mínimo inicio) / 60000, como
+  `duracion_negociacion_inicial_ms` (**[leído]** `EstadisticasPlanInicial.java:363-364`).
+  `fin_ultima_ms()` = fin de la última fila **[decisión, duda 5]**.
+- **Nota de DISCONFIRM espurios (H19)**: en el docstring del módulo, no en el
+  JSON **[decisión, duda 9]**.
+- **Mensajes (opcional)**: filas SEND por performative, mismo criterio que
+  `envios_por_tipo` (**[leído]** `EstadisticasPlanInicial.java:435` al menos 9
+  columnas, `:437` `t_sim_ms = -1`, `:439` hasta la captura, `:449-451` SEND
+  por performative) **[decisión, duda 12]**. El corte se hace comparando los
+  textos de fecha (mismo formato y mismo reloj del JVM): **[deducido]** no
+  depende de la zona horaria.
+- **`ultimas_filas`**: se incluyen los campos normalizados (pala, inicio, fin,
+  duración, motivo, ganador, propuestas, rechazos), sin `conversationId`.
+  **[deducido]** El identificador no aporta información al LLM y gasta tokens.
+- **Tamaño**: JSON compacto; tokens = `ceil(caracteres / 3.5)`
+  **[decisión, duda 11]**. Es solo una estimación.
+- **Formato aprobado** **[decisión]** después de ver un ejemplo real
+  (`base_mediano_r01` completa y cortada al 25 %). El bloque `origen` de
+  `parametros_negociacion` se deja como está, sin reducir.
+
+### Agregados fuera del plan
+
+1. **Captura del plan sin depender de la zona horaria**
+   (`captura_ms_desde_resumen`). Problema **[leído]**: `resumen_plan.json`
+   guarda `captura_plan` como texto local sin zona. Solución: el desfase de la
+   zona = `inicio_primera_negociacion` (texto, leído como si fuera UTC) − el
+   menor `inicio_ms` del crudo con `t_sim_ms = -1`; captura =
+   `captura_plan` (como UTC) − desfase. Supuestos **[deducido]**: la primera
+   negociación termina antes de la captura (cierto en cualquier corrida con
+   plan) y no hay cambio de horario durante la corrida. Alternativas
+   descartadas: suponer la zona del PC (justo lo que se quería evitar) y
+   filtrar por la columna `timestamp` del crudo (es la hora de escritura, no
+   `finNegociacion`; no es el mismo criterio de `EstadisticasPlanInicial`).
+   **[ejecutado]** Prueba con cuatro desfases (−3, 0, +9 y +5,5 h).
+2. **`correr_pruebas.py` omite el paso 5 en el release.** **[leído]**
+   `empaquetar_release.py:54` copia una lista fija de pruebas que no incluye
+   `test_llm.py` (ni `llm/`). Sin el cambio, "Correr pruebas.bat" del release
+   fallaría al no encontrar el módulo. Se omite el paso si falta el archivo,
+   igual que ya se omitía la verificación cuando no hay git. **[ejecutado]**
+   Simulación del release en el scratchpad (sin `.git` ni `test_llm.py`):
+   "Omitida", código 0. Alternativa descartada: modificar
+   `empaquetar_release.py`, que no estaba autorizado en esta tarea.
+3. **Medición de la lectura de mensajes** **[ejecutado]**:
+   `resumir_corrida` sin mensajes tarda 0,01–0,03 s; con mensajes, 0,08 s
+   (pequeño, 11 MB), 0,44 s (mediano, 73 MB) y 1,35–1,46 s (grande,
+   231–252 MB, las cinco corridas).
+
+### Pruebas y resultados
+
+- **[ejecutado]** `pruebas/test_llm.py`, 22 pruebas: formatos, ganador nulo,
+  motivo con coma, filtro de fase inicial, lectura incremental con línea
+  cortada (incluso el encabezado a medias), archivo que se achica, totales,
+  tolerancia, tramos (y tramos vacíos), por pala, cobertura con inversión de
+  3 ms, `ultimas_k`, formato y tamaño, mensajes con corte, corrida sintética
+  (crudo igual a inicial, captura, corte al 25 %, línea de comandos) y 2
+  pruebas con corridas reales.
+- **[ejecutado]** Con `TDS_CORRIDAS` apuntando a las corridas base: en las 15
+  corridas el resumen del crudo filtrado es idéntico al de
+  `negociacion_inicial.csv`; el total, con ganador y por motivo coinciden con
+  `resumen_plan.json`; sin propuestas + cerradas por deadline =
+  `negociaciones_sin_propuestas`; los mensajes coinciden con `envios_por_tipo`
+  y `envios_total` (11,3 s las dos pruebas).
+- **[ejecutado]** `python pruebas/correr_pruebas.py`: 109 pruebas (87 + 22),
+  todas pasan (1 se salta); sin `TDS_CORRIDAS` se saltan las 2 de corridas
+  reales. `git diff --exit-code 41eedc7 -- '*.java'` vacío.
+- **[ejecutado]** Tamaño del resumen (r01, JSON compacto, sin mensajes):
+  pequeño 2.196 caracteres (~628 tokens), mediano 2.576 (~736), grande 2.981
+  (~852). Cortado al 25 % el tamaño es casi el mismo (−5 a −17 caracteres).
+  Con mensajes, +160 a +175 caracteres.
+- **[ejecutado]** Observación en `base_mediano_r01`: los 62 DISCONFIRM y los 41
+  "refuse tras request" ocurren dentro del primer 25 % de las negociaciones;
+  el último tercio de la corrida completa es 100 % barrido.
+
+## Pendientes (se actualiza al cerrar cada etapa)
+
+- Etapas 4 (disparador, monitor y calibración), 5 (cliente LLM y LLM falso) y
+  6 (calibración sobre las 15 corridas, ejemplos, `LEEME.md` y la línea en
+  `COMO_CORRER.md`).
+- El release (`empaquetar_release.py`) no incluye `llm/`; si los pipelines se
+  van a usar desde el release, hay que decidir si se agrega.
+- Llenar los campos `llm_*` de `configuracion.json` queda para los pipelines,
+  sin tocar Java **[decisión, duda 25]**.
+- La prueba de equivalencia con `negociacion_inicial.csv` supone que la zona
+  horaria del PC que la corre es la misma de las corridas (Chile).
