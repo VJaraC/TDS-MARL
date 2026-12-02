@@ -395,14 +395,16 @@ en `pruebas/test_llm.py` y un cambio menor en `llm/resumen_logs.py`.
   179–190 en el mediano y la 756–1.021 en el grande; para "llega al deadline"
   > 0,05, la 71–76, la 200–201 y la 781–1.044. Después, las tasas por ventana
   quedan casi en 0. La tasa sin ganador llega a 1,0 en todas las corridas.
-- **[deducido, sin verificar]** Al comenzar, todas las palas negocian a la vez
-  con todos los camiones; los camiones tienen muchos CFP superpuestos, lo que
-  favorece los DISCONFIRM (incluidos los espurios de H19b, con CFP de horas en
-  0 al inicio), y después de un DISCONFIRM la pala espera el deadline completo
-  (H21). Eso explicaría que las dos tasas suban juntas al comienzo.
+- **[deducido] HIPÓTESIS NO VERIFICADA sobre la causa.** Al comenzar, todas
+  las palas negocian a la vez con todos los camiones; los camiones tienen
+  muchos CFP superpuestos, lo que favorecería los DISCONFIRM (incluidos los
+  espurios de H19b, con CFP de horas en 0 al inicio), y después de un
+  DISCONFIRM la pala espera el deadline completo (H21). Eso explicaría que las
+  dos tasas suban juntas al comienzo. No se comprobó con instrumentación ni
+  con un análisis de los mensajes; es solo una explicación posible, coherente
+  con H19 y H21. Lo verificado es la concentración al comienzo, no su causa.
 - **Qué se hizo con esto:** nada en el código. La grilla y la elección del
-  criterio son decisiones del usuario. Se informa para la etapa 6, donde la
-  grilla podría ampliarse (calentamientos mayores, umbrales más altos).
+  criterio son decisiones del usuario (ver E8).
 
 ### Pruebas y resultados
 
@@ -424,14 +426,176 @@ en `pruebas/test_llm.py` y un cambio menor en `llm/resumen_logs.py`.
   negociación 15 con calentamiento 10; la ventana ya tenía 2 de 4 en la 10).
   Se corrigió la prueba, no el código, después de verificar la secuencia a mano.
 
+## 2026-12-01 · E8. Etapa 4 aprobada; decisiones para la grilla de la etapa 6
+
+- **[decisión]** Etapa 4 aprobada. El criterio del disparador sigue sin
+  decidirse: no se toma ninguna decisión sobre qué regla usar.
+- **[decisión]** No subir el calentamiento a 250, 500 o 1000 (lo había
+  sugerido en el informe de la etapa 4). Razón dada por el usuario: si la
+  actividad (DISCONFIRM y llega al deadline) está en las primeras ~70 / ~200 /
+  ~1000 negociaciones según el escenario, un calentamiento alto hace que las
+  reglas se evalúen cuando esa fase ya terminó. Alternativa descartada, por
+  lo tanto: la ampliación que yo propuse.
+- **[decisión]** En la etapa 6 se propondrá una grilla que explore **dentro**
+  de esa fase: calentamientos y ventanas chicos (10, 20, 30, 50), umbrales
+  altos (0,1; 0,2; 0,3; 0,5) y `cada_n` bajos (25, 50, 100), con valores
+  ajustados por escenario. Antes de correrla se muestra la grilla con lo que
+  se espera aprender de ella.
+- **[decisión]** La tabla de calibración debe indicar, por escenario y para
+  cada corrida (no solo r01 y r03), en qué negociación termina la fase de
+  DISCONFIRM / llega al deadline.
+- **[decisión]** Registrar que la causa propuesta para esa fase es una
+  hipótesis no verificada (hecho en E7).
+
+## 2026-12-01 · E9. Etapa 5: cliente LLM, LLM falso y medición del costo
+
+Archivos: `llm/cliente_llm.py`, `llm/medicion_costo.py`,
+`llm/plantillas/prompt_deadline.txt`, `llm/plantillas/reintento_deadline.txt`
+y 22 pruebas nuevas en `pruebas/test_llm.py`.
+
+### Cliente y validación
+
+- **Interfaz común** `recomendar(resumen, deadline_actual, contexto=None) ->
+  resultado`. La clase base hace todo lo común (prompt, intentos, validación,
+  respaldo, costo y registro); `ClienteOllama` y `LLMFalso` solo implementan
+  la llamada y la información del modelo. Así el LLM falso produce
+  exactamente el mismo resultado y registro que el real **[ejecutado]**
+  (prueba `test_mismo_formato_que_el_llm_falso`: mismas claves, en el mismo
+  orden).
+- **`ClienteOllama`**: `POST /api/chat` con `stream: false`, `format` = esquema
+  JSON `{deadline_ms: integer, justificacion: string}`, `options.temperature`
+  (0), `options.seed` (42), `keep_alive` ("5m"), `timeout_s` 120, modelo
+  obligatorio **[decisión, duda 19]**. Nombres de campos según la
+  documentación oficial (E2). El digest se toma de `/api/tags` y la VRAM del
+  modelo de `/api/ps`, después de la llamada y fuera de la latencia. `think`
+  no se envía salvo que se configure: **[deducido]** así se usa el
+  comportamiento por defecto del modelo, sin decidirlo por el usuario.
+- **Validación**: JSON bien formado; `deadline_ms` entero en [2001, techo];
+  techo por defecto 15000. Decisiones mías **[deducido]**: `true`/`false` y
+  `6500.0` no cuentan como enteros (el esquema pide `integer`); una respuesta
+  válida sin `justificacion` se acepta con un aviso (la justificación no
+  cambia el valor aplicado).
+- **Avisos sin rechazar**: valor sobre 8000 ms (**[leído]**
+  `ReservasDescarga.java:29`, `DURACION_RESERVA_REAL_MS = 8_000L`); techo ≥
+  17000 con el tope activo (H6). **[ejecutado]** Con el techo de 15000 el
+  segundo aviso no se activa.
+- **Tope por defecto del cliente = 90 min**, el defecto del código Java
+  (**[leído]** `ParametrosSimulador.java:212`). Decisión mía **[deducido]**:
+  ante la duda, el aviso se activa. Los pipelines deben pasar el valor de
+  `configuracion.json` (en los experimentos, `null` **[decisión, duda 3]**);
+  la línea de comandos `probar` ya lo hace.
+- **Reintentos**: 3 intentos en total **[decisión, duda 16]**. Cuando el
+  modelo respondió algo inválido (JSON inválido o fuera de rango), el
+  siguiente prompt agrega el motivo del rechazo **[decisión, duda 17]**, con
+  la plantilla `reintento_deadline.txt`, que también incluye la respuesta
+  rechazada (recortada a 500 caracteres). Los rechazos se acumulan: el tercer
+  intento ve los dos anteriores. Decisión mía **[deducido]**: cuando no hubo
+  respuesta (tiempo agotado, error HTTP o de conexión), se reenvía el mismo
+  prompt, porque no hay nada que explicarle al modelo. Se registra el prompt
+  de cada intento.
+- **Respaldo**: si los 3 intentos fallan se mantiene el deadline actual.
+  `llm_recomendacion` es el valor del modelo solo si fue válido; lo aplicado va
+  en `llm_deadline_aplicado_ms` **[decisión, duda 18]**.
+
+### Prompt (borrador)
+
+- **[leído]** Los hechos del código que el prompt menciona se verificaron:
+  - hora límite del CFP = inicio + `DEADLINE_MS` (`ShovelAgent.java:412` y `:430`);
+  - la pala decide al vencer el plazo (`:461`) o apenas recibe respuesta de
+    todos los camiones (`:216`);
+  - el camión revisa sus CFP cada 1 s (`TruckAgent.java:132`) y responde
+    cuando faltan ≤ 2000 ms (`:231`).
+- Además de lo acordado (qué es el deadline, el resumen, el intervalo y el
+  formato), agregué una frase con la definición de `pct_llega_deadline`
+  (duración ≥ deadline − 10 ms) y de `tramos`. Es una definición, no una
+  hipótesis ni una sugerencia de valor, pero **queda para revisión del
+  usuario**.
+- Las líneas que empiezan con `#` son comentarios y no se envían.
+
+### Medición del costo
+
+- **GPU**: un solo proceso `nvidia-smi ... -lms 200 -i 0` durante la llamada,
+  leído en un hilo. **[ejecutado]** En este PC (GTX 1660 Ti) entrega una
+  muestra cada ~210 ms y la primera a los ~58 ms; lanzar una consulta suelta
+  cuesta ~59 ms. Por eso se descartó lanzar un `nvidia-smi` por muestra.
+- **Energía**: integral de la potencia por la regla del trapecio entre la
+  primera y la última muestra. Es una **estimación** y mide la GPU completa
+  (escritorio incluido), no solo Ollama.
+- **Línea base en reposo**: 1 s antes de la llamada, fuera de la latencia; se
+  registra aparte (`gpu_reposo.energia_reposo_j`) y no se resta del valor
+  principal **[decisión, duda 20]**. **[ejecutado]** En este PC: 12,07 W de
+  promedio, ~1.559 MiB de VRAM y 3,4 % de uso, con 5 muestras.
+- **[ejecutado]** En una llamada de menos de un milisegundo (el LLM falso),
+  `nvidia-smi` no alcanza a entregar muestras: la GPU queda en `null` con el
+  aviso correspondiente. Con Ollama, las llamadas durarán segundos.
+- **CPU y RAM** (`psutil`): suma de los procesos cuyo nombre empieza por
+  `ollama` **[decisión, duda 21]** y el proceso Java si se entrega su PID.
+  `cpu_pct` puede pasar de 100 (100 = un núcleo).
+- **Sin `nvidia-smi` o sin `psutil`**: la parte correspondiente queda en
+  `null`, con un aviso. **[ejecutado]** Probado simulando la ausencia de ambos.
+- **`LLMFalso` no mide costo por defecto** (`medir_costo=False`). Decisión mía
+  **[deducido]**: su costo es casi nulo y la línea base agregaría 1 s por
+  llamada. Se puede activar; el registro tiene los mismos campos (en `null`).
+  **Queda para confirmación del usuario.**
+
+### Registro y agregación
+
+- Registro: un JSON `{"version": 1, "llamadas": [...]}` que se reescribe
+  completo después de cada llamada (archivo temporal + `os.replace`), para que
+  nunca quede a medias. La ruta la entrega quien llama (por ejemplo,
+  `corridas/<etiqueta>/llm_registro.json`).
+- Marcas de tiempo (epoch ms): inicio de la llamada, inicio y fin de la
+  latencia y fin de la llamada, para combinarlas después con el tiempo de cada
+  pipeline.
+- `agregar_registros()`: n, media, mediana, p95 (interpolación lineal,
+  método "inclusive") y máximo por modelo de latencia, tiempo de los intentos,
+  reintentos, tiempos de Ollama, tokens, tokens por segundo, VRAM máxima y
+  energía (bruta y de reposo). Salida CSV.
+
+### Lo que NO se pudo comprobar
+
+- **Nada se probó contra un Ollama real**: no está instalado. El cliente se
+  probó con un servidor HTTP local que imita las respuestas documentadas. Si
+  el servidor real difiere de la documentación (por ejemplo, si no informa
+  `prompt_eval_cached_count`), los campos quedan en `null`.
+
+### Problemas encontrados y resueltos
+
+- **[ejecutado]** En Windows, conectarse a un puerto cerrado tarda ~2 s en ser
+  rechazado; la prueba "sin servidor" agotaba el tiempo de espera antes del
+  rechazo. Se cambió la prueba por un servidor que acepta la conexión y la
+  corta enseguida.
+- **[ejecutado]** El proceso de `nvidia-smi` dejaba su salida abierta
+  (`ResourceWarning`); se cierra al detener el muestreo. Las pruebas corren sin
+  avisos con `-W error::ResourceWarning`.
+
+### Pruebas y resultados
+
+- **[ejecutado]** 22 pruebas nuevas (64 en `test_llm`):
+  - validación (12 casos) y plantilla;
+  - `LLMFalso`: valor fijo y función, JSON inválido con reintento, fuera de
+    rango → respaldo, tiempo agotado, avisos, registro, línea de comandos;
+  - `ClienteOllama` con el servidor falso: cuerpo del pedido, conversión de
+    ns a ms y tokens por segundo, reintento, respaldo, tiempo agotado, HTTP
+    500, sin servidor, modelo desconocido, mismo formato que el falso;
+  - costo: en `null` sin `nvidia-smi` ni `psutil`, GPU con un `nvidia-smi`
+    falso (potencia constante de 100 W → energía = 100 W × tiempo), CPU/RAM
+    con `psutil`, integral del trapecio;
+  - agregación (media 250, mediana 250, p95 385, máximo 400 para 100, 200,
+    300 y 400 ms).
+- **[ejecutado]** `python pruebas/correr_pruebas.py` con `TDS_CORRIDAS`:
+  151 pruebas (87 + 64), todas pasan (1 se salta en `test_correr_lote`).
+  `git diff --exit-code 41eedc7 -- '*.java'` vacío.
+
 ## Pendientes (se actualiza al cerrar cada etapa)
 
-- Etapas 5 (cliente LLM y LLM falso) y 6 (calibración sobre las 15 corridas
-  guardada en `resultados_llm/`, ejemplos, `LEEME.md` y la línea en
-  `COMO_CORRER.md`).
-- Grilla de calibración: con la grilla actual casi todas las reglas de tasa se
-  disparan al terminar el calentamiento (ver E7). Falta decidir si se amplía
-  antes de la etapa 6.
+- Etapa 6: proponer la grilla (E8) y mostrarla antes de correrla; tabla con
+  el fin de la fase de DISCONFIRM / llega al deadline por corrida; guardar en
+  `resultados_llm/` la calibración y los ejemplos de resumen; `llm/LEEME.md` y
+  la línea en `COMO_CORRER.md`.
+- Revisar el borrador del prompt (incluye una frase con definiciones de
+  campos, ver E9) y confirmar que `LLMFalso` no mida costo por defecto.
+- Probar `ClienteOllama` contra un Ollama real cuando esté instalado.
 - El release (`empaquetar_release.py`) no incluye `llm/`; si los pipelines se
   van a usar desde el release, hay que decidir si se agrega.
 - Llenar los campos `llm_*` de `configuracion.json` queda para los pipelines,

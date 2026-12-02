@@ -1,0 +1,598 @@
+#!/usr/bin/env python3
+"""Cliente LLM que recomienda DEADLINE_MS, con validacion, registro y costo computacional (piezas 3 y 4).
+
+Interfaz comun:  cliente.recomendar(resumen, deadline_actual, contexto=None) -> resultado (dict)
+  ClienteOllama  llamada HTTP a POST /api/chat de Ollama (urllib, sin dependencias).
+  LLMFalso       devuelve un valor fijo o calculado con una funcion(resumen, deadline_actual);
+                 puede simular latencia y errores. Usa la MISMA validacion, el mismo
+                 registro y la misma medicion que el cliente real: sirve para las
+                 pruebas y para la linea base "regla simple" en corridas reales.
+
+API de Ollama (verificada en docs.ollama.com el 2026-12-01; ver llm/BITACORA.md, E2):
+  POST /api/chat   {"model", "messages", "stream": false, "format": <esquema JSON>,
+                    "options": {"temperature", "seed"}, "keep_alive"}
+                   -> message.content, total_duration, load_duration, prompt_eval_duration,
+                      eval_duration (NANOSEGUNDOS), prompt_eval_count, eval_count,
+                      prompt_eval_cached_count (si lo informa)
+  GET /api/version -> version
+  GET /api/tags    -> models[].digest (/api/show no devuelve el digest)
+  GET /api/ps      -> models[].size_vram
+
+VALIDACION (en cada intento)
+  - JSON bien formado con "deadline_ms" entero (true/false y 6500.0 no son enteros);
+  - deadline_ms en [2001, techo]. El minimo 2001 es fijo: con 2000 ms o menos cambia
+    como elige el camion, que responde cuando faltan 2000 ms (TruckAgent.java:231, H24).
+    El techo (defecto 15000 ms) es un seguro configurable.
+  - avisos en llm_avisos, sin rechazar: valor sobre 8000 ms (la reserva provisoria de
+    descarga dura 8 s fijos, ReservasDescarga.java:29); y techo >= 17000 ms con el tope
+    de la negociacion inicial activo (las corridas pueden quedar NO VALIDAS, H6).
+  - hasta 3 intentos en total; cada reintento agrega al prompt el motivo del rechazo
+    (plantillas/reintento_deadline.txt), porque con temperatura 0 el mismo prompt
+    daria la misma respuesta. Se registra el prompt de cada intento.
+  - si los 3 fallan: respaldo = se mantiene el deadline actual y se registra el motivo.
+  llm_recomendacion = valor propuesto por el modelo si fue valido (si no, null);
+  llm_deadline_aplicado_ms = el valor que se aplica (el recomendado o el actual).
+
+LATENCIA: desde que se arma el prompt hasta que la respuesta queda validada
+  (llm_latencia_ms). La consulta de version/digest, la linea base de la GPU (1 s) y
+  la consulta de /api/ps quedan FUERA de esa medida. Las marcas de tiempo (epoch ms)
+  quedan en "marcas_tiempo" para combinarlas despues con el tiempo de cada pipeline.
+
+Uso desde la linea de comandos (en Windows: python en vez de python3):
+  python3 -m llm.cliente_llm probar --corrida corridas/<etiqueta> --modelo <modelo> [--fraccion 0.25]
+  python3 -m llm.cliente_llm probar --corrida corridas/<etiqueta> --falso 6000
+  python3 -m llm.cliente_llm agregar --salida costo.csv registro1.json registro2.json ...
+"""
+import argparse
+import csv
+import json
+import math
+import os
+import socket
+import statistics
+import string
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+
+from llm import medicion_costo as mc
+from llm import resumen_logs as rl
+
+MINIMO_MS = 2001
+TECHO_MS = 15000
+AVISO_RESERVA_MS = 8000
+TECHO_AVISO_TOPE_MS = 17000
+TOPE_DEFECTO_MIN = 90.0          # el defecto del codigo Java (ParametrosSimulador.java:212)
+INTENTOS = 3
+VERSION_REGISTRO = 1
+
+DIR_PLANTILLAS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "plantillas")
+PLANTILLA = os.path.join(DIR_PLANTILLAS, "prompt_deadline.txt")
+PLANTILLA_REINTENTO = os.path.join(DIR_PLANTILLAS, "reintento_deadline.txt")
+
+ESQUEMA_RESPUESTA = {
+    "type": "object",
+    "properties": {"deadline_ms": {"type": "integer"}, "justificacion": {"type": "string"}},
+    "required": ["deadline_ms", "justificacion"],
+}
+
+# Codigos de error de un intento.
+JSON_INVALIDO = "json_invalido"
+FORMATO_INVALIDO = "formato_invalido"
+NO_ENTERO = "no_entero"
+BAJO_MINIMO = "bajo_minimo"
+SOBRE_TECHO = "sobre_techo"
+TIEMPO_AGOTADO = "tiempo_agotado"
+ERROR_CONEXION = "error_conexion"
+RESPUESTA_SERVIDOR_INVALIDA = "respuesta_servidor_invalida"
+
+
+class ErrorLLM(Exception):
+    """Fallo de un intento antes de tener una respuesta del modelo (red, HTTP, tiempo)."""
+
+    def __init__(self, codigo, detalle=""):
+        super().__init__("%s: %s" % (codigo, detalle) if detalle else codigo)
+        self.codigo, self.detalle = codigo, detalle
+
+
+def leer_plantilla(ruta):
+    """Texto de la plantilla sin las lineas de comentario ('#' al inicio)."""
+    with open(ruta, encoding="utf-8") as f:
+        lineas = [l for l in f.read().splitlines() if not l.startswith("#")]
+    return "\n".join(lineas).strip("\n") + "\n"
+
+
+def validar(texto, techo_ms=TECHO_MS, minimo_ms=MINIMO_MS):
+    """Respuesta cruda del modelo -> (deadline_ms o None, justificacion, codigo_error o None, motivo)."""
+    try:
+        datos = json.loads(texto)
+    except (ValueError, TypeError) as e:
+        return None, None, JSON_INVALIDO, "la respuesta no es JSON valido (%s)" % e
+    if not isinstance(datos, dict) or "deadline_ms" not in datos:
+        return None, None, FORMATO_INVALIDO, 'la respuesta no es un objeto JSON con la clave "deadline_ms"'
+    v = datos["deadline_ms"]
+    just = datos.get("justificacion")
+    just = just if isinstance(just, str) else (None if just is None else json.dumps(just, ensure_ascii=False))
+    if isinstance(v, bool) or not isinstance(v, int):
+        return None, just, NO_ENTERO, "deadline_ms debe ser un numero entero de milisegundos (se recibio %r)" % (v,)
+    if v < minimo_ms:
+        return v, just, BAJO_MINIMO, "deadline_ms = %d esta bajo el minimo permitido (%d ms)" % (v, minimo_ms)
+    if v > techo_ms:
+        return v, just, SOBRE_TECHO, "deadline_ms = %d esta sobre el maximo permitido (%d ms)" % (v, techo_ms)
+    return v, just, None, None
+
+
+def _ms(ns):
+    return None if ns is None else round(ns / 1e6, 3)
+
+
+def metricas_ollama(respuesta):
+    """Tiempos (ns -> ms) y tokens que informa Ollama en la respuesta de /api/chat."""
+    if not isinstance(respuesta, dict):
+        return None
+    eval_ns, eval_n = respuesta.get("eval_duration"), respuesta.get("eval_count")
+    tps = None
+    if eval_ns and eval_n is not None:
+        tps = round(eval_n / (eval_ns / 1e9), 2)
+    return {"total_ms": _ms(respuesta.get("total_duration")), "carga_ms": _ms(respuesta.get("load_duration")),
+            "eval_prompt_ms": _ms(respuesta.get("prompt_eval_duration")),
+            "generacion_ms": _ms(eval_ns), "tokens_prompt": respuesta.get("prompt_eval_count"),
+            "tokens_generados": eval_n, "tokens_cache": respuesta.get("prompt_eval_cached_count"),
+            "tokens_por_s": tps, "done_reason": respuesta.get("done_reason")}
+
+
+def _ahora_ms():
+    return int(time.time() * 1000)
+
+
+class Registro:
+    """Archivo JSON con todas las llamadas: {"version": 1, "llamadas": [...]}.
+
+    Se reescribe completo despues de cada llamada (archivo temporal + os.replace), asi
+    nunca queda a medias si la corrida se corta.
+    """
+
+    def __init__(self, ruta):
+        self.ruta = ruta
+
+    def leer(self):
+        if not os.path.exists(self.ruta):
+            return {"version": VERSION_REGISTRO, "llamadas": []}
+        with open(self.ruta, encoding="utf-8") as f:
+            return json.load(f)
+
+    def agregar(self, llamada):
+        datos = self.leer()
+        datos["llamadas"].append(llamada)
+        carpeta = os.path.dirname(os.path.abspath(self.ruta))
+        os.makedirs(carpeta, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(prefix=".llm_registro_", suffix=".tmp", dir=carpeta)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(datos, f, ensure_ascii=False, indent=1)
+            os.replace(tmp, self.ruta)
+        except BaseException:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+            raise
+
+
+class ClienteLLM:
+    """Base: arma el prompt, intenta, valida, aplica el respaldo, mide el costo y registra.
+
+    Parametros comunes (todos configurables):
+      techo_ms              maximo aceptado (defecto 15000; el minimo 2001 es fijo)
+      tope_negociacion_min  tope de la negociacion inicial de la corrida (None = sin tope);
+                            solo se usa para el aviso de H6. Defecto 90, el del codigo Java:
+                            los pipelines deben pasar el valor de configuracion.json
+      intentos              defecto 3 (en total)
+      timeout_s             espera maxima por intento (defecto 120)
+      ruta_registro         archivo JSON del registro (None = no se escribe)
+      pid_java              PID del proceso Java de la corrida (CPU/RAM, opcional)
+      medir_costo           muestrear GPU y procesos durante la llamada (defecto True)
+      intervalo_muestreo_s  defecto 0.2
+      linea_base_s          GPU en reposo antes de la llamada (defecto 1.0; 0 = no)
+      comando_gpu, modulo_psutil   para pruebas (simular ausencia o un nvidia-smi falso)
+      plantilla, plantilla_reintento   rutas de las plantillas
+    """
+    tipo = None
+
+    def __init__(self, techo_ms=TECHO_MS, tope_negociacion_min=TOPE_DEFECTO_MIN, intentos=INTENTOS,
+                 timeout_s=120.0, ruta_registro=None, pid_java=None, medir_costo=True,
+                 intervalo_muestreo_s=0.2, linea_base_s=1.0, comando_gpu=mc.AUTO, modulo_psutil=mc.AUTO,
+                 plantilla=PLANTILLA, plantilla_reintento=PLANTILLA_REINTENTO):
+        if not isinstance(techo_ms, int) or techo_ms < MINIMO_MS:
+            raise ValueError("techo_ms debe ser un entero >= %d" % MINIMO_MS)
+        if not isinstance(intentos, int) or intentos < 1:
+            raise ValueError("intentos debe ser un entero >= 1")
+        self.techo_ms, self.tope_negociacion_min, self.intentos = techo_ms, tope_negociacion_min, intentos
+        self.timeout_s = timeout_s
+        self.registro = Registro(ruta_registro) if ruta_registro else None
+        self.pid_java, self.medir_costo = pid_java, medir_costo
+        self.intervalo_muestreo_s, self.linea_base_s = intervalo_muestreo_s, linea_base_s
+        self.comando_gpu, self.modulo_psutil = comando_gpu, modulo_psutil
+        self.texto_plantilla = leer_plantilla(plantilla)
+        self.texto_reintento = leer_plantilla(plantilla_reintento)
+        self._info = None
+
+    # -- a definir en cada cliente --
+    def _llamar(self, prompt, timeout_s, resumen, deadline_actual):
+        """-> (texto de la respuesta, respuesta completa del servidor o None). ErrorLLM si falla."""
+        raise NotImplementedError
+
+    def _info_modelo(self):
+        """-> {"llm_modelo", "llm_modelo_digest", "llm_modelo_detalles", "llm_ollama_version",
+               "llm_temperatura", "llm_semilla", "llm_keep_alive", "avisos": [...]}"""
+        raise NotImplementedError
+
+    def _vram_modelo(self):
+        """size_vram del modelo cargado (bytes), o None."""
+        return None
+
+    # -- comun --
+    def info_modelo(self):
+        if self._info is None:
+            self._info = self._info_modelo()
+        return self._info
+
+    def armar_prompt(self, resumen, deadline_actual):
+        return string.Template(self.texto_plantilla).substitute(
+            deadline_actual=deadline_actual, minimo=MINIMO_MS, techo=self.techo_ms,
+            resumen_json=rl.serializar(resumen))
+
+    def avisos_de_configuracion(self):
+        if self.techo_ms >= TECHO_AVISO_TOPE_MS and self.tope_negociacion_min is not None:
+            return ["techo_ms = %d con el tope de la negociacion inicial activo (%g min): con deadlines de unos "
+                    "17 s o mas la negociacion puede superar el tope y la corrida quedar NO VALIDA (H6)"
+                    % (self.techo_ms, self.tope_negociacion_min)]
+        return []
+
+    def recomendar(self, resumen, deadline_actual, contexto=None):
+        """Recomienda DEADLINE_MS a partir del resumen (llm/resumen_logs.py). Devuelve el resultado (dict)."""
+        marcas = {"llamada_inicio_epoch_ms": _ahora_ms()}
+        info = self.info_modelo()
+        medicion = mc.Medicion(self.medir_costo, self.intervalo_muestreo_s, self.linea_base_s, self.pid_java,
+                               self.comando_gpu, modulo_psutil=self.modulo_psutil)
+        medicion.medir_linea_base()
+        medicion.iniciar()
+        marcas["latencia_inicio_epoch_ms"] = _ahora_ms()
+        t0 = time.perf_counter()
+        prompt_base = self.armar_prompt(resumen, deadline_actual)
+        prompt = prompt_base
+        intentos, rechazos = [], {}
+        recomendado, justificacion = None, None
+        for n in range(1, self.intentos + 1):
+            inicio = _ahora_ms()
+            ti = time.perf_counter()
+            intento = {"n": n, "inicio_epoch_ms": inicio, "prompt": prompt, "respuesta_cruda": None,
+                       "valor": None, "error": None, "motivo": None, "ollama": None}
+            try:
+                texto, completa = self._llamar(prompt, self.timeout_s, resumen, deadline_actual)
+                intento["respuesta_cruda"] = texto
+                intento["ollama"] = metricas_ollama(completa)
+                valor, just, error, motivo = validar(texto, self.techo_ms)
+                intento.update(valor=valor, error=error, motivo=motivo)
+            except ErrorLLM as e:
+                intento.update(error=e.codigo, motivo=e.detalle or e.codigo)
+            intento["latencia_ms"] = round((time.perf_counter() - ti) * 1000, 3)
+            intentos.append(intento)
+            if intento["error"] is None:
+                recomendado, justificacion = intento["valor"], just
+                break
+            rechazos[intento["error"]] = rechazos.get(intento["error"], 0) + 1
+            if intento["respuesta_cruda"] is not None:          # el modelo respondio: se le dice por que no sirve
+                prompt = prompt + string.Template(self.texto_reintento).substitute(
+                    intento=n, motivo=intento["motivo"], respuesta=intento["respuesta_cruda"][:500])
+        latencia_ms = round((time.perf_counter() - t0) * 1000, 3)
+        marcas["latencia_fin_epoch_ms"] = _ahora_ms()
+        medicion.detener()
+        costo = medicion.resultado()
+        costo["vram_modelo_bytes"] = self._vram_modelo() if self.medir_costo else None
+
+        avisos = list(info.get("avisos", [])) + self.avisos_de_configuracion()
+        if recomendado is not None and recomendado > AVISO_RESERVA_MS:
+            avisos.append("deadline_ms = %d supera 8000 ms: la reserva provisoria de descarga dura 8 s fijos "
+                          "(ReservasDescarga.java:29)" % recomendado)
+        if recomendado is not None and justificacion is None:
+            avisos.append("la respuesta no trae justificacion")
+        respaldo = recomendado is None
+        aceptado = intentos[-1] if not respaldo else None
+        resultado = {
+            "llm_tipo": self.tipo,
+            "llm_modelo": info.get("llm_modelo"),
+            "llm_modelo_digest": info.get("llm_modelo_digest"),
+            "llm_modelo_detalles": info.get("llm_modelo_detalles"),
+            "llm_ollama_version": info.get("llm_ollama_version"),
+            "llm_temperatura": info.get("llm_temperatura"),
+            "llm_semilla": info.get("llm_semilla"),
+            "llm_keep_alive": info.get("llm_keep_alive"),
+            "llm_deadline_actual_ms": deadline_actual,
+            "llm_recomendacion": recomendado,
+            "llm_deadline_aplicado_ms": deadline_actual if respaldo else recomendado,
+            "llm_justificacion": justificacion,
+            "llm_uso_respaldo": respaldo,
+            "llm_motivo_respaldo": None if not respaldo else "los %d intentos fallaron: %s" % (
+                len(intentos), "; ".join("%d) %s" % (i["n"], i["motivo"]) for i in intentos)),
+            "llm_avisos": avisos,
+            "llm_limites": {"minimo_ms": MINIMO_MS, "techo_ms": self.techo_ms,
+                            "tope_negociacion_min": self.tope_negociacion_min},
+            "llm_latencia_ms": latencia_ms,
+            "llm_n_intentos": len(intentos),
+            "llm_n_reintentos": len(intentos) - 1,
+            "llm_tiempo_total_intentos_ms": round(sum(i["latencia_ms"] for i in intentos), 3),
+            "llm_rechazos_sobre_techo": rechazos.get(SOBRE_TECHO, 0),
+            "llm_rechazos_bajo_minimo": rechazos.get(BAJO_MINIMO, 0),
+            "llm_rechazos_por_motivo": rechazos,
+            "llm_ollama": aceptado["ollama"] if aceptado else None,
+            "llm_tokens_prompt_total": _suma(i["ollama"] and i["ollama"]["tokens_prompt"] for i in intentos),
+            "llm_tokens_generados_total": _suma(i["ollama"] and i["ollama"]["tokens_generados"] for i in intentos),
+            "llm_prompt": prompt_base,
+            "llm_intentos": intentos,
+            "llm_costo": costo,
+            "marcas_tiempo": marcas,
+            "contexto": contexto or {},
+        }
+        marcas["llamada_fin_epoch_ms"] = _ahora_ms()
+        if self.registro is not None:
+            self.registro.agregar(resultado)
+        return resultado
+
+
+def _suma(valores):
+    v = [x for x in valores if isinstance(x, (int, float))]
+    return sum(v) if v else None
+
+
+class ClienteOllama(ClienteLLM):
+    """Cliente de Ollama por HTTP (POST /api/chat, sin streaming, salida con esquema JSON)."""
+    tipo = "ollama"
+
+    def __init__(self, modelo, url="http://localhost:11434", semilla=42, temperatura=0, keep_alive="5m",
+                 think=None, **comunes):
+        if not modelo:
+            raise ValueError("el modelo es obligatorio (ej. el nombre que muestra 'ollama list')")
+        super().__init__(**comunes)
+        self.modelo, self.url = modelo, url.rstrip("/")
+        self.semilla, self.temperatura, self.keep_alive, self.think = semilla, temperatura, keep_alive, think
+
+    def cuerpo(self, prompt):
+        """Cuerpo JSON de POST /api/chat."""
+        c = {"model": self.modelo, "messages": [{"role": "user", "content": prompt}], "stream": False,
+             "format": ESQUEMA_RESPUESTA, "options": {"temperature": self.temperatura, "seed": self.semilla},
+             "keep_alive": self.keep_alive}
+        if self.think is not None:
+            c["think"] = self.think
+        return c
+
+    def _http(self, metodo, ruta, cuerpo=None, timeout_s=10.0):
+        datos = None if cuerpo is None else json.dumps(cuerpo).encode("utf-8")
+        pedido = urllib.request.Request(self.url + ruta, data=datos, method=metodo,
+                                        headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(pedido, timeout=timeout_s) as r:
+                texto = r.read().decode("utf-8")
+        except urllib.error.HTTPError as e:
+            try:
+                detalle = json.loads(e.read().decode("utf-8")).get("error", "")
+            except Exception:
+                detalle = ""
+            raise ErrorLLM("http_%d" % e.code, detalle or str(e.reason))
+        except (socket.timeout, TimeoutError) as e:
+            raise ErrorLLM(TIEMPO_AGOTADO, "sin respuesta en %g s" % timeout_s)
+        except urllib.error.URLError as e:
+            if isinstance(e.reason, (socket.timeout, TimeoutError)):
+                raise ErrorLLM(TIEMPO_AGOTADO, "sin respuesta en %g s" % timeout_s)
+            raise ErrorLLM(ERROR_CONEXION, str(e.reason))
+        except (ConnectionError, OSError) as e:
+            raise ErrorLLM(ERROR_CONEXION, str(e))
+        try:
+            return json.loads(texto)
+        except ValueError:
+            raise ErrorLLM(RESPUESTA_SERVIDOR_INVALIDA, "el servidor no devolvio JSON")
+
+    def _llamar(self, prompt, timeout_s, resumen, deadline_actual):
+        r = self._http("POST", "/api/chat", self.cuerpo(prompt), timeout_s)
+        msg = r.get("message") if isinstance(r, dict) else None
+        if not isinstance(msg, dict) or not isinstance(msg.get("content"), str):
+            raise ErrorLLM(RESPUESTA_SERVIDOR_INVALIDA, "la respuesta no trae message.content")
+        return msg["content"], r
+
+    def _modelo_en(self, lista):
+        nombres = {self.modelo, self.modelo + ":latest"}
+        for m in lista or []:
+            if m.get("name") in nombres or m.get("model") in nombres:
+                return m
+        return None
+
+    def _info_modelo(self):
+        avisos, version, digest, detalles = [], None, None, None
+        try:
+            version = self._http("GET", "/api/version").get("version")
+        except ErrorLLM as e:
+            avisos.append("no se pudo leer la version de Ollama (%s)" % e)
+        try:
+            m = self._modelo_en(self._http("GET", "/api/tags").get("models"))
+            if m is None:
+                avisos.append("el modelo %s no aparece en /api/tags: digest desconocido" % self.modelo)
+            else:
+                digest, detalles = m.get("digest"), m.get("details")
+        except ErrorLLM as e:
+            avisos.append("no se pudo leer /api/tags (%s)" % e)
+        return {"llm_modelo": self.modelo, "llm_modelo_digest": digest, "llm_modelo_detalles": detalles,
+                "llm_ollama_version": version, "llm_temperatura": self.temperatura, "llm_semilla": self.semilla,
+                "llm_keep_alive": self.keep_alive, "avisos": avisos}
+
+    def _vram_modelo(self):
+        try:
+            m = self._modelo_en(self._http("GET", "/api/ps").get("models"))
+        except ErrorLLM:
+            return None
+        return None if m is None else m.get("size_vram")
+
+
+class LLMFalso(ClienteLLM):
+    """LLM falso: valor fijo o funcion(resumen, deadline_actual) -> entero. Mismo resultado y registro.
+
+    latencia_s   espera simulada por intento
+    fallas       secuencia por intento de CADA llamada a recomendar (se reinicia en cada llamada):
+                 None (responde bien), "json_invalido", "bajo_minimo" (2000), "sobre_techo"
+                 (techo + 1), "tiempo_agotado" (espera min(latencia_s, timeout_s) y falla) o
+                 "error_conexion".
+    nombre       texto para llm_modelo ("falso:<nombre>"); por defecto el valor o el nombre de la funcion.
+    """
+    tipo = "falso"
+    FALLAS = (None, JSON_INVALIDO, BAJO_MINIMO, SOBRE_TECHO, TIEMPO_AGOTADO, ERROR_CONEXION)
+
+    def __init__(self, valor=None, funcion=None, latencia_s=0.0, fallas=(), nombre=None, **comunes):
+        if (valor is None) == (funcion is None):
+            raise ValueError("entregar valor o funcion (uno de los dos)")
+        for f in fallas:
+            if f not in self.FALLAS:
+                raise ValueError("falla desconocida: %r" % (f,))
+        comunes.setdefault("medir_costo", False)
+        super().__init__(**comunes)
+        self.valor, self.funcion, self.latencia_s, self.fallas = valor, funcion, latencia_s, list(fallas)
+        self.nombre = nombre or ("valor=%s" % valor if funcion is None else getattr(funcion, "__name__", "funcion"))
+        self._n = 0
+
+    def recomendar(self, resumen, deadline_actual, contexto=None):
+        self._n = 0
+        return super().recomendar(resumen, deadline_actual, contexto)
+
+    def _llamar(self, prompt, timeout_s, resumen, deadline_actual):
+        falla = self.fallas[self._n] if self._n < len(self.fallas) else None
+        self._n += 1
+        if falla == TIEMPO_AGOTADO:
+            time.sleep(min(self.latencia_s, timeout_s))
+            raise ErrorLLM(TIEMPO_AGOTADO, "sin respuesta en %g s (simulado)" % timeout_s)
+        if self.latencia_s:
+            time.sleep(self.latencia_s)
+        if falla == ERROR_CONEXION:
+            raise ErrorLLM(ERROR_CONEXION, "conexion rechazada (simulado)")
+        if falla == JSON_INVALIDO:
+            return '{"deadline_ms": 6000, "justificacion": "sin cerrar', None
+        if falla == BAJO_MINIMO:
+            v = MINIMO_MS - 1
+        elif falla == SOBRE_TECHO:
+            v = self.techo_ms + 1
+        else:
+            v = self.valor if self.funcion is None else self.funcion(resumen, deadline_actual)
+        return json.dumps({"deadline_ms": v, "justificacion": "LLM falso (%s)" % self.nombre}), None
+
+    def _info_modelo(self):
+        return {"llm_modelo": "falso:%s" % self.nombre, "llm_modelo_digest": None, "llm_modelo_detalles": None,
+                "llm_ollama_version": None, "llm_temperatura": None, "llm_semilla": None, "llm_keep_alive": None,
+                "avisos": []}
+
+
+# ── Agregacion de registros ─────────────────────────────────────────────────
+
+METRICAS_AGREGADAS = (
+    ("latencia_ms", lambda r: r.get("llm_latencia_ms")),
+    ("tiempo_total_intentos_ms", lambda r: r.get("llm_tiempo_total_intentos_ms")),
+    ("reintentos", lambda r: r.get("llm_n_reintentos")),
+    ("ollama_total_ms", lambda r: (r.get("llm_ollama") or {}).get("total_ms")),
+    ("ollama_carga_ms", lambda r: (r.get("llm_ollama") or {}).get("carga_ms")),
+    ("tokens_prompt", lambda r: (r.get("llm_ollama") or {}).get("tokens_prompt")),
+    ("tokens_generados", lambda r: (r.get("llm_ollama") or {}).get("tokens_generados")),
+    ("tokens_por_s", lambda r: (r.get("llm_ollama") or {}).get("tokens_por_s")),
+    ("vram_max_mib", lambda r: ((r.get("llm_costo") or {}).get("gpu") or {}).get("vram_max_mib")),
+    ("energia_gpu_j", lambda r: ((r.get("llm_costo") or {}).get("gpu") or {}).get("energia_j_estimada")),
+    ("energia_reposo_j", lambda r: ((r.get("llm_costo") or {}).get("gpu_reposo") or {}).get("energia_reposo_j")),
+)
+
+
+def percentil(valores, p):
+    """Percentil p (0-100) con interpolacion lineal entre los valores ordenados (metodo 'inclusive')."""
+    v = sorted(valores)
+    if not v:
+        return None
+    if len(v) == 1:
+        return v[0]
+    k = (len(v) - 1) * p / 100.0
+    i = int(math.floor(k))
+    if i + 1 >= len(v):
+        return v[-1]
+    return v[i] + (v[i + 1] - v[i]) * (k - i)
+
+
+def agregar_registros(rutas, salida_csv=None):
+    """Media, mediana, p95 y maximo de las metricas de costo de varios registros, por modelo.
+
+    Devuelve las filas (dicts); si se da salida_csv, tambien las escribe.
+    Columnas: llm_tipo, llm_modelo, metrica, n, media, mediana, p95, maximo.
+    """
+    grupos = {}
+    for ruta in rutas:
+        for r in Registro(ruta).leer()["llamadas"]:
+            grupos.setdefault((r.get("llm_tipo"), r.get("llm_modelo")), []).append(r)
+    filas = []
+    for (tipo, modelo) in sorted(grupos, key=lambda k: (str(k[0]), str(k[1]))):
+        llamadas = grupos[(tipo, modelo)]
+        for nombre, extraer in METRICAS_AGREGADAS:
+            v = [x for x in (extraer(r) for r in llamadas) if isinstance(x, (int, float)) and not isinstance(x, bool)]
+            filas.append({"llm_tipo": tipo, "llm_modelo": modelo, "metrica": nombre, "n": len(v),
+                          "media": round(statistics.mean(v), 3) if v else "",
+                          "mediana": round(statistics.median(v), 3) if v else "",
+                          "p95": round(percentil(v, 95), 3) if v else "",
+                          "maximo": max(v) if v else ""})
+    if salida_csv:
+        with open(salida_csv, "w", encoding="utf-8", newline="") as f:
+            w = csv.DictWriter(f, fieldnames=["llm_tipo", "llm_modelo", "metrica", "n", "media", "mediana", "p95",
+                                              "maximo"])
+            w.writeheader()
+            w.writerows(filas)
+    return filas
+
+
+# ── Linea de comandos ───────────────────────────────────────────────────────
+
+def main(argv=None):
+    for flujo in (sys.stdout, sys.stderr):
+        try:
+            flujo.reconfigure(errors="replace")
+        except (AttributeError, ValueError):
+            pass
+    p = argparse.ArgumentParser(description="Cliente LLM para recomendar DEADLINE_MS.")
+    sub = p.add_subparsers(dest="orden", required=True)
+    pr = sub.add_parser("probar", help="resume una corrida y pide una recomendacion")
+    pr.add_argument("--corrida", required=True, help="carpeta corridas/<etiqueta>")
+    pr.add_argument("--fraccion", type=float, help="resumir solo la primera fraccion de filas")
+    pr.add_argument("--modelo", help="modelo de Ollama")
+    pr.add_argument("--falso", type=int, help="usar el LLM falso con este valor fijo")
+    pr.add_argument("--url", default="http://localhost:11434")
+    pr.add_argument("--techo", type=int, default=TECHO_MS)
+    pr.add_argument("--timeout", type=float, default=120.0)
+    pr.add_argument("--semilla", type=int, default=42)
+    pr.add_argument("--keep-alive", default="5m")
+    pr.add_argument("--registro", help="archivo JSON donde agregar la llamada")
+    pr.add_argument("--sin-costo", action="store_true", help="no medir GPU ni procesos")
+    ag = sub.add_parser("agregar", help="estadisticas de costo de varios registros")
+    ag.add_argument("--salida", required=True, help="CSV de salida")
+    ag.add_argument("registros", nargs="+")
+    a = p.parse_args(argv)
+    if a.orden == "agregar":
+        filas = agregar_registros(a.registros, a.salida)
+        print("%d filas -> %s" % (len(filas), a.salida))
+        return 0
+    if (a.modelo is None) == (a.falso is None):
+        p.error("entregar --modelo o --falso")
+    cfg = rl.leer_configuracion(a.corrida)
+    resumen = rl.resumir_corrida(a.corrida, fraccion=a.fraccion)
+    comunes = dict(techo_ms=a.techo, tope_negociacion_min=cfg.get("tope_negociacion_min"), timeout_s=a.timeout,
+                   ruta_registro=a.registro, medir_costo=not a.sin_costo)
+    if a.falso is not None:
+        cliente = LLMFalso(valor=a.falso, **comunes)
+    else:
+        cliente = ClienteOllama(a.modelo, url=a.url, semilla=a.semilla, keep_alive=a.keep_alive, **comunes)
+    r = cliente.recomendar(resumen, cfg["deadline_ms"], contexto={"corrida": os.path.basename(a.corrida.rstrip("/\\")),
+                                                                   "fraccion": a.fraccion})
+    sin_prompt = {k: v for k, v in r.items() if k not in ("llm_prompt", "llm_intentos")}
+    print(json.dumps(sin_prompt, ensure_ascii=False, indent=1))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,6 @@
+# BORRADOR: texto que se agrega al prompt en cada reintento, uno por cada respuesta rechazada.
+# Las lineas que empiezan con '#' no se envian. Variables: $intento, $motivo, $respuesta.
+
+Tu respuesta del intento $intento fue rechazada: $motivo
+Respuesta rechazada: $respuesta
+Responde de nuevo solo con el objeto JSON pedido.

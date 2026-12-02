@@ -9,13 +9,16 @@ Uso (desde la raiz del repo):  python3 -m unittest pruebas.test_llm   (en Window
 import contextlib
 import csv
 import glob
+import http.server
 import io
 import json
 import math
 import os
 import shutil
+import socket
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from datetime import datetime, timezone
@@ -25,7 +28,9 @@ if REPO not in sys.path:
     sys.path.insert(0, REPO)
 
 from llm import calibrar_disparador as cb  # noqa: E402
+from llm import cliente_llm as cl  # noqa: E402
 from llm import disparador as dp  # noqa: E402
+from llm import medicion_costo as mc  # noqa: E402
 from llm import resumen_logs as rl  # noqa: E402
 
 ENCABEZADO_CRUDO = ("timestamp,agent,inicioNegociacion,finNegociacion,conversationId,content, duracion, "
@@ -691,6 +696,433 @@ class Calibracion(Temporal):
             dp.crear_regla(c, deadline_ms=5000)
         self.assertEqual(len({json.dumps(c, sort_keys=True) for c in g}), len(g))
         self.assertEqual(cb.describir(g[-1]), "(llega_deadline v=50 u=0.1) Y (disconfirm v=50 u=0.05) cal=30")
+
+
+# ── Piezas 3 y 4: cliente LLM, LLM falso y costo ────────────────────────────
+
+RESUMEN = rl.resumir(negociaciones_ejemplo(), 5000, escenario={"archivo": "x.owl", "palas": 3, "camiones": 15})
+SIN_COSTO = dict(medir_costo=False, linea_base_s=0)
+
+
+def respuesta_chat(contenido, **extra):
+    r = {"model": "modelo:prueba", "created_at": "2026-12-01T00:00:00Z",
+         "message": {"role": "assistant", "content": contenido}, "done": True, "done_reason": "stop",
+         "total_duration": 2500000000, "load_duration": 1000000000, "prompt_eval_count": 700,
+         "prompt_eval_duration": 500000000, "eval_count": 40, "eval_duration": 800000000,
+         "prompt_eval_cached_count": 0}
+    r.update(extra)
+    return {"cuerpo": r}
+
+
+def ok(valor, just="porque si"):
+    return respuesta_chat(json.dumps({"deadline_ms": valor, "justificacion": just}))
+
+
+class ServidorOllamaFalso:
+    """Servidor HTTP local que imita /api/chat, /api/version, /api/tags y /api/ps de Ollama.
+
+    respuestas: lista para /api/chat, en orden (la ultima se repite); cada una es
+    {"cuerpo": dict o texto, "estado": 200, "demora": segundos}.
+    """
+
+    def __init__(self, respuestas, modelos=None, cargados=None, version="0.12.6"):
+        self.respuestas = list(respuestas)
+        self.pedidos = []
+        self.version = version
+        self.modelos = modelos if modelos is not None else [
+            {"name": "modelo:prueba", "model": "modelo:prueba", "digest": "sha256:abc123",
+             "details": {"parameter_size": "3B", "quantization_level": "Q4_K_M"}}]
+        self.cargados = cargados if cargados is not None else [
+            {"name": "modelo:prueba", "model": "modelo:prueba", "digest": "sha256:abc123", "size_vram": 2147483648}]
+        servidor = self
+
+        class Manejador(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def responder(self, estado, cuerpo):
+                datos = (cuerpo if isinstance(cuerpo, str) else json.dumps(cuerpo)).encode("utf-8")
+                try:
+                    self.send_response(estado)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(datos)))
+                    self.end_headers()
+                    self.wfile.write(datos)
+                except OSError:                     # el cliente ya corto (tiempo agotado)
+                    pass
+
+            def do_GET(self):
+                cuerpos = {"/api/version": {"version": servidor.version}, "/api/tags": {"models": servidor.modelos},
+                           "/api/ps": {"models": servidor.cargados}}
+                if self.path in cuerpos:
+                    self.responder(200, cuerpos[self.path])
+                else:
+                    self.responder(404, {"error": "no existe"})
+
+            def do_POST(self):
+                largo = int(self.headers.get("Content-Length", 0))
+                servidor.pedidos.append(json.loads(self.rfile.read(largo).decode("utf-8")))
+                r = servidor.respuestas.pop(0) if len(servidor.respuestas) > 1 else servidor.respuestas[0]
+                time.sleep(r.get("demora", 0))
+                self.responder(r.get("estado", 200), r["cuerpo"])
+
+        self.http = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Manejador)
+        self.http.daemon_threads = True
+        self.url = "http://127.0.0.1:%d" % self.http.server_address[1]
+
+    def __enter__(self):
+        self.hilo = threading.Thread(target=self.http.serve_forever, daemon=True)
+        self.hilo.start()
+        return self
+
+    def __exit__(self, *exc):
+        self.http.shutdown()
+        self.http.server_close()
+
+
+class Validacion(unittest.TestCase):
+
+    def test_validar(self):
+        casos = [('{"deadline_ms": 6500, "justificacion": "x"}', (6500, "x", None)),
+                 ('{"deadline_ms": 2001}', (2001, None, None)),
+                 ('{"deadline_ms": 15000, "justificacion": "x"}', (15000, "x", None)),
+                 ('{"deadline_ms": 2000, "justificacion": "x"}', (2000, "x", cl.BAJO_MINIMO)),
+                 ('{"deadline_ms": 15001, "justificacion": "x"}', (15001, "x", cl.SOBRE_TECHO)),
+                 ('{"deadline_ms": 6500.0}', (None, None, cl.NO_ENTERO)),
+                 ('{"deadline_ms": "6500"}', (None, None, cl.NO_ENTERO)),
+                 ('{"deadline_ms": true}', (None, None, cl.NO_ENTERO)),
+                 ('{"otro": 1}', (None, None, cl.FORMATO_INVALIDO)),
+                 ('[6500]', (None, None, cl.FORMATO_INVALIDO)),
+                 ('deadline 6500', (None, None, cl.JSON_INVALIDO)),
+                 ('{"deadline_ms": 6500, "justificacion": "sin cerrar', (None, None, cl.JSON_INVALIDO))]
+        for texto, (valor, just, error) in casos:
+            with self.subTest(texto=texto):
+                v, j, e, motivo = cl.validar(texto, 15000)
+                self.assertEqual((v, j, e), (valor, just, error))
+                self.assertEqual(motivo is None, error is None)
+        self.assertEqual(cl.validar('{"deadline_ms": 15001}', 20000)[2], None)       # techo configurable
+
+    def test_plantilla_del_prompt(self):
+        c = cl.LLMFalso(valor=6000, **SIN_COSTO)
+        p = c.armar_prompt(RESUMEN, 5000)
+        self.assertNotIn("$", p)
+        self.assertFalse([l for l in p.splitlines() if l.startswith("#")])
+        self.assertIn(rl.serializar(RESUMEN), p)
+        self.assertIn("entre 2001 y 15000", p)
+        self.assertIn("5000 ms", p)
+        self.assertIn('"deadline_ms"', p)
+        with open(cl.PLANTILLA, encoding="utf-8") as f:
+            self.assertIn("BORRADOR", f.read())
+        c2 = cl.LLMFalso(valor=6000, techo_ms=12000, **SIN_COSTO)
+        self.assertIn("entre 2001 y 12000", c2.armar_prompt(RESUMEN, 5000))
+
+    def test_parametros_invalidos(self):
+        with self.assertRaises(ValueError):
+            cl.LLMFalso(valor=6000, techo_ms=2000)
+        with self.assertRaises(ValueError):
+            cl.LLMFalso(valor=6000, intentos=0)
+        with self.assertRaises(ValueError):
+            cl.LLMFalso()
+        with self.assertRaises(ValueError):
+            cl.LLMFalso(valor=6000, funcion=lambda r, d: 6000)
+        with self.assertRaises(ValueError):
+            cl.LLMFalso(valor=6000, fallas=["otra"])
+        with self.assertRaises(ValueError):
+            cl.ClienteOllama("")
+
+
+class LLMFalsoPruebas(Temporal):
+
+    def test_valor_fijo_y_funcion(self):
+        r = cl.LLMFalso(valor=6000, **SIN_COSTO).recomendar(RESUMEN, 5000)
+        self.assertEqual((r["llm_recomendacion"], r["llm_deadline_aplicado_ms"], r["llm_uso_respaldo"]),
+                         (6000, 6000, False))
+        self.assertEqual((r["llm_tipo"], r["llm_modelo"], r["llm_n_intentos"]), ("falso", "falso:valor=6000", 1))
+
+        def regla(resumen, deadline):
+            return deadline + 10 * resumen["cobertura"]["negociaciones_vistas"]
+        r = cl.LLMFalso(funcion=regla, **SIN_COSTO).recomendar(RESUMEN, 5000)
+        self.assertEqual((r["llm_recomendacion"], r["llm_modelo"]), (5120, "falso:regla"))
+
+    def test_json_invalido_y_reintento_con_el_motivo(self):
+        c = cl.LLMFalso(valor=6000, fallas=["json_invalido"], **SIN_COSTO)
+        r = c.recomendar(RESUMEN, 5000)
+        self.assertEqual((r["llm_recomendacion"], r["llm_n_intentos"], r["llm_n_reintentos"]), (6000, 2, 1))
+        i1, i2 = r["llm_intentos"]
+        self.assertEqual((i1["error"], i2["error"]), (cl.JSON_INVALIDO, None))
+        self.assertEqual(i1["prompt"], r["llm_prompt"])
+        self.assertTrue(i2["prompt"].startswith(i1["prompt"]))
+        self.assertIn("intento 1 fue rechazada", i2["prompt"])
+        self.assertIn("no es JSON valido", i2["prompt"])
+        self.assertEqual(r["llm_rechazos_por_motivo"], {cl.JSON_INVALIDO: 1})
+        # Las fallas se reinician en cada llamada a recomendar.
+        self.assertEqual(c.recomendar(RESUMEN, 5000)["llm_n_intentos"], 2)
+
+    def test_fuera_de_rango_activa_el_respaldo(self):
+        for falla, contador in (("bajo_minimo", "llm_rechazos_bajo_minimo"),
+                                ("sobre_techo", "llm_rechazos_sobre_techo")):
+            with self.subTest(falla=falla):
+                r = cl.LLMFalso(valor=6000, fallas=[falla] * 3, **SIN_COSTO).recomendar(RESUMEN, 5000)
+                self.assertEqual((r["llm_recomendacion"], r["llm_deadline_aplicado_ms"], r["llm_uso_respaldo"]),
+                                 (None, 5000, True))
+                self.assertEqual(r[contador], 3)
+                self.assertIn("los 3 intentos fallaron", r["llm_motivo_respaldo"])
+                self.assertEqual([i["valor"] for i in r["llm_intentos"]],
+                                 [2000] * 3 if falla == "bajo_minimo" else [15001] * 3)
+        r = cl.LLMFalso(valor=6000, fallas=["sobre_techo", "bajo_minimo"], **SIN_COSTO).recomendar(RESUMEN, 5000)
+        self.assertEqual((r["llm_recomendacion"], r["llm_rechazos_sobre_techo"], r["llm_rechazos_bajo_minimo"]),
+                         (6000, 1, 1))
+
+    def test_tiempo_agotado_y_latencia(self):
+        c = cl.LLMFalso(valor=6000, latencia_s=0.5, fallas=["tiempo_agotado"], timeout_s=0.1, **SIN_COSTO)
+        r = c.recomendar(RESUMEN, 5000)
+        self.assertEqual([i["error"] for i in r["llm_intentos"]], [cl.TIEMPO_AGOTADO, None])
+        self.assertEqual(r["llm_intentos"][1]["prompt"], r["llm_prompt"])     # sin respuesta: mismo prompt
+        self.assertGreaterEqual(r["llm_intentos"][0]["latencia_ms"], 90)
+        self.assertGreaterEqual(r["llm_intentos"][1]["latencia_ms"], 490)
+        self.assertGreaterEqual(r["llm_latencia_ms"], r["llm_tiempo_total_intentos_ms"])
+        self.assertAlmostEqual(r["llm_tiempo_total_intentos_ms"],
+                               sum(i["latencia_ms"] for i in r["llm_intentos"]), places=2)
+        r = cl.LLMFalso(valor=6000, fallas=["tiempo_agotado", "error_conexion", "tiempo_agotado"],
+                        **SIN_COSTO).recomendar(RESUMEN, 7000)
+        self.assertEqual((r["llm_uso_respaldo"], r["llm_deadline_aplicado_ms"]), (True, 7000))
+
+    def test_avisos(self):
+        r = cl.LLMFalso(valor=9000, **SIN_COSTO).recomendar(RESUMEN, 5000)
+        self.assertEqual(r["llm_recomendacion"], 9000)
+        self.assertTrue(any("8000" in a for a in r["llm_avisos"]))
+        self.assertEqual(cl.LLMFalso(valor=8000, **SIN_COSTO).recomendar(RESUMEN, 5000)["llm_avisos"], [])
+        r = cl.LLMFalso(valor=6000, techo_ms=17000, tope_negociacion_min=90, **SIN_COSTO).recomendar(RESUMEN, 5000)
+        self.assertTrue(any("H6" in a for a in r["llm_avisos"]))
+        r = cl.LLMFalso(valor=6000, techo_ms=17000, tope_negociacion_min=None, **SIN_COSTO).recomendar(RESUMEN, 5000)
+        self.assertEqual(r["llm_avisos"], [])
+        r = cl.LLMFalso(valor=6000, **SIN_COSTO).recomendar(RESUMEN, 5000)     # techo 15000: no se activa
+        self.assertEqual(r["llm_avisos"], [])
+
+    def test_registro(self):
+        ruta = self.ruta("sub", "llm_registro.json")
+        c = cl.LLMFalso(valor=6000, ruta_registro=ruta, **SIN_COSTO)
+        c.recomendar(RESUMEN, 5000, contexto={"pipeline": "P2", "n_vistas": 12})
+        c.recomendar(RESUMEN, 6000)
+        datos = leer_json(ruta)
+        self.assertEqual(datos["version"], 1)
+        self.assertEqual(len(datos["llamadas"]), 2)
+        self.assertEqual(datos["llamadas"][0]["contexto"], {"pipeline": "P2", "n_vistas": 12})
+        self.assertEqual(datos["llamadas"][1]["llm_deadline_actual_ms"], 6000)
+        self.assertEqual(os.listdir(self.ruta("sub")), ["llm_registro.json"])          # sin temporales
+        m = datos["llamadas"][0]["marcas_tiempo"]
+        self.assertLessEqual(m["llamada_inicio_epoch_ms"], m["latencia_inicio_epoch_ms"])
+        self.assertLessEqual(m["latencia_inicio_epoch_ms"], m["latencia_fin_epoch_ms"])
+        self.assertLessEqual(m["latencia_fin_epoch_ms"], m["llamada_fin_epoch_ms"])
+
+    def test_linea_de_comandos(self):
+        armar_corrida(self.ruta("corrida"), negociaciones_ejemplo())
+        salida = io.StringIO()
+        with contextlib.redirect_stdout(salida):
+            cl.main(["probar", "--corrida", self.ruta("corrida"), "--falso", "6500", "--sin-costo",
+                     "--registro", self.ruta("reg.json"), "--fraccion", "0.5"])
+        r = json.loads(salida.getvalue())
+        self.assertEqual((r["llm_recomendacion"], r["contexto"]["fraccion"]), (6500, 0.5))
+        self.assertIsNone(r["llm_limites"]["tope_negociacion_min"])        # de configuracion.json
+        with contextlib.redirect_stdout(io.StringIO()):
+            cl.main(["agregar", "--salida", self.ruta("costo.csv"), self.ruta("reg.json")])
+        with open(self.ruta("costo.csv"), encoding="utf-8") as f:
+            self.assertEqual(next(csv.reader(f)), ["llm_tipo", "llm_modelo", "metrica", "n", "media", "mediana",
+                                                   "p95", "maximo"])
+
+
+class ClienteOllamaPruebas(unittest.TestCase):
+
+    def cliente(self, srv, **kw):
+        base = dict(SIN_COSTO, timeout_s=5)
+        base.update(kw)
+        return cl.ClienteOllama("modelo:prueba", url=srv.url, **base)
+
+    def test_respuesta_valida(self):
+        with ServidorOllamaFalso([ok(6500)]) as srv:
+            r = self.cliente(srv, semilla=7, keep_alive="10m", medir_costo=True, comando_gpu=None,
+                             modulo_psutil=None).recomendar(RESUMEN, 5000)
+        pedido = srv.pedidos[0]
+        self.assertEqual(pedido["model"], "modelo:prueba")
+        self.assertIs(pedido["stream"], False)
+        self.assertEqual(pedido["format"], cl.ESQUEMA_RESPUESTA)
+        self.assertEqual(pedido["options"], {"temperature": 0, "seed": 7})
+        self.assertEqual(pedido["keep_alive"], "10m")
+        self.assertNotIn("think", pedido)
+        self.assertEqual(pedido["messages"], [{"role": "user", "content": r["llm_prompt"]}])
+        self.assertEqual((r["llm_recomendacion"], r["llm_deadline_aplicado_ms"], r["llm_justificacion"]),
+                         (6500, 6500, "porque si"))
+        self.assertEqual((r["llm_modelo_digest"], r["llm_ollama_version"], r["llm_temperatura"], r["llm_semilla"]),
+                         ("sha256:abc123", "0.12.6", 0, 7))
+        self.assertEqual(r["llm_modelo_detalles"]["parameter_size"], "3B")
+        self.assertEqual(r["llm_ollama"], {"total_ms": 2500.0, "carga_ms": 1000.0, "eval_prompt_ms": 500.0,
+                                           "generacion_ms": 800.0, "tokens_prompt": 700, "tokens_generados": 40,
+                                           "tokens_cache": 0, "tokens_por_s": 50.0, "done_reason": "stop"})
+        self.assertEqual((r["llm_tokens_prompt_total"], r["llm_tokens_generados_total"]), (700, 40))
+        self.assertEqual(r["llm_costo"]["vram_modelo_bytes"], 2147483648)
+        self.assertEqual(r["llm_intentos"][0]["respuesta_cruda"], json.dumps({"deadline_ms": 6500,
+                                                                               "justificacion": "porque si"}))
+
+    def test_json_invalido_y_reintento_exitoso(self):
+        with ServidorOllamaFalso([respuesta_chat("6500 ms"), ok(7000)]) as srv:
+            r = self.cliente(srv).recomendar(RESUMEN, 5000)
+        self.assertEqual((r["llm_recomendacion"], r["llm_n_intentos"]), (7000, 2))
+        self.assertEqual(len(srv.pedidos), 2)
+        p2 = srv.pedidos[1]["messages"][0]["content"]
+        self.assertIn("no es JSON valido", p2)
+        self.assertIn("Respuesta rechazada: 6500 ms", p2)
+        self.assertEqual(r["llm_tokens_prompt_total"], 1400)
+
+    def test_fuera_de_rango_activa_el_respaldo(self):
+        with ServidorOllamaFalso([ok(2000)]) as srv:
+            r = self.cliente(srv).recomendar(RESUMEN, 5000)
+        self.assertEqual(len(srv.pedidos), 3)
+        self.assertEqual((r["llm_uso_respaldo"], r["llm_deadline_aplicado_ms"], r["llm_recomendacion"]),
+                         (True, 5000, None))
+        self.assertEqual(r["llm_rechazos_bajo_minimo"], 3)
+        self.assertIsNone(r["llm_ollama"])
+        with ServidorOllamaFalso([ok(20000), ok(14000)]) as srv:
+            r = self.cliente(srv).recomendar(RESUMEN, 5000)
+        self.assertEqual((r["llm_recomendacion"], r["llm_rechazos_sobre_techo"]), (14000, 1))
+        self.assertIn("sobre el maximo permitido", srv.pedidos[1]["messages"][0]["content"])
+
+    def test_tiempo_agotado(self):
+        lenta = dict(ok(6000), demora=1.5)
+        with ServidorOllamaFalso([lenta, ok(6100)]) as srv:
+            r = self.cliente(srv, timeout_s=0.3).recomendar(RESUMEN, 5000)
+        self.assertEqual([i["error"] for i in r["llm_intentos"]], [cl.TIEMPO_AGOTADO, None])
+        self.assertEqual(r["llm_recomendacion"], 6100)
+        self.assertEqual(srv.pedidos[0], srv.pedidos[1])                      # mismo prompt: no hubo respuesta
+
+    def test_error_http_y_sin_servidor(self):
+        with ServidorOllamaFalso([{"cuerpo": {"error": "el modelo fallo"}, "estado": 500}]) as srv:
+            r = self.cliente(srv).recomendar(RESUMEN, 5000)
+        self.assertEqual([i["error"] for i in r["llm_intentos"]], ["http_500"] * 3)
+        self.assertIn("el modelo fallo", r["llm_motivo_respaldo"])
+        # Servidor que acepta la conexion y la corta sin responder. (Un puerto cerrado no sirve:
+        # en Windows el rechazo tarda ~2 s y el cliente agota antes su tiempo de espera.)
+        s = socket.socket()
+        s.bind(("127.0.0.1", 0))
+        s.listen(8)
+        puerto = s.getsockname()[1]
+
+        def cortar():
+            while True:
+                try:
+                    conexion, _ = s.accept()
+                except OSError:
+                    return
+                conexion.close()
+        threading.Thread(target=cortar, daemon=True).start()
+        try:
+            c = cl.ClienteOllama("modelo:prueba", url="http://127.0.0.1:%d" % puerto, timeout_s=2, **SIN_COSTO)
+            r = c.recomendar(RESUMEN, 5000)
+        finally:
+            s.close()
+        self.assertEqual((r["llm_uso_respaldo"], r["llm_deadline_aplicado_ms"]), (True, 5000))
+        self.assertEqual({i["error"] for i in r["llm_intentos"]}, {cl.ERROR_CONEXION})
+        self.assertTrue(any("version" in a for a in r["llm_avisos"]))
+
+    def test_modelo_desconocido_y_think(self):
+        with ServidorOllamaFalso([ok(6000)], modelos=[{"name": "otro:1b", "digest": "sha256:zzz"}]) as srv:
+            r = cl.ClienteOllama("modelo:prueba", url=srv.url, think=False, **SIN_COSTO).recomendar(RESUMEN, 5000)
+        self.assertIsNone(r["llm_modelo_digest"])
+        self.assertTrue(any("no aparece en /api/tags" in a for a in r["llm_avisos"]))
+        self.assertIs(srv.pedidos[0]["think"], False)
+        with ServidorOllamaFalso([ok(6000)], modelos=[{"name": "modelo:latest", "digest": "sha256:lat"}]) as srv:
+            r = cl.ClienteOllama("modelo", url=srv.url, **SIN_COSTO).recomendar(RESUMEN, 5000)
+        self.assertEqual(r["llm_modelo_digest"], "sha256:lat")
+
+    def test_mismo_formato_que_el_llm_falso(self):
+        with ServidorOllamaFalso([ok(6500)]) as srv:
+            real = self.cliente(srv).recomendar(RESUMEN, 5000)
+        falso = cl.LLMFalso(valor=6500, **SIN_COSTO).recomendar(RESUMEN, 5000)
+        self.assertEqual(list(real), list(falso))
+        self.assertEqual(set(real["llm_intentos"][0]), set(falso["llm_intentos"][0]))
+        self.assertEqual(set(real["llm_costo"]), set(falso["llm_costo"]))
+
+
+NVIDIA_FALSO = """import sys, time
+while True:
+    print("1500, 40, 100.0", flush=True)
+    time.sleep(0.05)
+"""
+
+
+class Costo(Temporal):
+
+    def test_sin_nvidia_smi_ni_psutil_quedan_en_null(self):
+        r = cl.LLMFalso(valor=6000, medir_costo=True, linea_base_s=1.0, comando_gpu=None,
+                        modulo_psutil=None).recomendar(RESUMEN, 5000)
+        c = r["llm_costo"]
+        self.assertEqual((c["gpu"], c["gpu_reposo"], c["cpu_ram"]), (None, None, None))
+        self.assertTrue(any("nvidia-smi no disponible" in a for a in c["avisos"]))
+        self.assertTrue(any("psutil no disponible" in a for a in c["avisos"]))
+        self.assertLess(r["marcas_tiempo"]["latencia_inicio_epoch_ms"] - r["marcas_tiempo"]["llamada_inicio_epoch_ms"],
+                        900)                                               # sin GPU no hay linea base
+        r = cl.LLMFalso(valor=6000, **SIN_COSTO).recomendar(RESUMEN, 5000)
+        self.assertEqual(r["llm_costo"]["avisos"], ["medicion de costo desactivada"])
+
+    def test_gpu_con_nvidia_smi_falso(self):
+        guion = self.ruta("nvidia_smi_falso.py")
+        with open(guion, "w", encoding="utf-8") as f:
+            f.write(NVIDIA_FALSO)
+        c = cl.LLMFalso(valor=6000, latencia_s=0.8, medir_costo=True, linea_base_s=0.6, intervalo_muestreo_s=0.05,
+                        comando_gpu=[sys.executable, guion], modulo_psutil=None)
+        r = c.recomendar(RESUMEN, 5000)
+        g, reposo = r["llm_costo"]["gpu"], r["llm_costo"]["gpu_reposo"]
+        self.assertGreaterEqual(g["muestras"], 3)
+        self.assertEqual((g["vram_max_mib"], g["uso_prom_pct"], g["potencia_max_w"], g["potencia_prom_w"]),
+                         (1500.0, 40.0, 100.0, 100.0))
+        # Potencia constante: la integral es 100 W x el tiempo entre la primera y la ultima muestra.
+        self.assertAlmostEqual(g["energia_j_estimada"], 100.0 * g["duracion_entre_muestras_s"], delta=0.5)
+        self.assertGreaterEqual(reposo["muestras"], 1)
+        self.assertAlmostEqual(reposo["energia_reposo_j"], 100.0 * reposo["segundos"], delta=0.5)
+        # La linea base queda fuera de la latencia.
+        self.assertLess(r["llm_latencia_ms"], 1300)
+        self.assertGreaterEqual(r["marcas_tiempo"]["latencia_inicio_epoch_ms"]
+                                - r["marcas_tiempo"]["llamada_inicio_epoch_ms"], 550)
+
+    @unittest.skipUnless(mc.psutil is not None, "psutil no esta instalado")
+    def test_cpu_y_ram_con_psutil(self):
+        c = cl.LLMFalso(valor=6000, latencia_s=0.6, medir_costo=True, linea_base_s=0, comando_gpu=None,
+                        intervalo_muestreo_s=0.1, pid_java=os.getpid())       # este proceso hace de "Java"
+        cpu = c.recomendar(RESUMEN, 5000)["llm_costo"]["cpu_ram"]
+        self.assertGreaterEqual(cpu["java"]["muestras"], 3)
+        self.assertGreater(cpu["java"]["rss_max_mib"], 1)
+        self.assertGreaterEqual(cpu["nucleos"], 1)
+        m = mc.MuestreadorProcesos(0.05, prefijo="python")
+        m.iniciar()
+        time.sleep(0.3)
+        m.detener()
+        self.assertGreaterEqual(m.resultado()["ollama"]["procesos_max"], 1)
+
+    def test_integral_trapecio(self):
+        self.assertAlmostEqual(mc.integral_trapecio([0, 1, 2, 4], [10, 20, 20, None]), 15 + 20)
+        self.assertEqual(mc.integral_trapecio([0], [5]), 0)
+
+
+class Agregacion(Temporal):
+
+    def test_media_mediana_p95_maximo(self):
+        def llamada(lat, tokens, modelo="m1"):
+            return {"llm_tipo": "ollama", "llm_modelo": modelo, "llm_latencia_ms": lat, "llm_n_reintentos": 0,
+                    "llm_ollama": {"tokens_prompt": tokens, "tokens_generados": 10},
+                    "llm_costo": {"gpu": None, "gpu_reposo": None}}
+        with open(self.ruta("a.json"), "w", encoding="utf-8") as f:
+            json.dump({"version": 1, "llamadas": [llamada(100, 700), llamada(200, 710)]}, f)
+        with open(self.ruta("b.json"), "w", encoding="utf-8") as f:
+            json.dump({"version": 1, "llamadas": [llamada(300, 720), llamada(400, 730), llamada(50, 1, "m2")]}, f)
+        filas = cl.agregar_registros([self.ruta("a.json"), self.ruta("b.json")], self.ruta("costo.csv"))
+        lat = [f for f in filas if f["llm_modelo"] == "m1" and f["metrica"] == "latencia_ms"][0]
+        self.assertEqual((lat["n"], lat["media"], lat["mediana"], lat["p95"], lat["maximo"]), (4, 250, 250, 385, 400))
+        vram = [f for f in filas if f["llm_modelo"] == "m1" and f["metrica"] == "vram_max_mib"][0]
+        self.assertEqual((vram["n"], vram["media"]), (0, ""))
+        self.assertEqual(len([f for f in filas if f["llm_modelo"] == "m2"]), len(cl.METRICAS_AGREGADAS))
+        with open(self.ruta("costo.csv"), encoding="utf-8") as f:
+            self.assertEqual(len(list(csv.DictReader(f))), 2 * len(cl.METRICAS_AGREGADAS))
+        self.assertEqual(cl.percentil([5], 95), 5)
+        self.assertIsNone(cl.percentil([], 95))
 
 
 # ── Corridas reales (solo si TDS_CORRIDAS apunta a la carpeta) ──────────────

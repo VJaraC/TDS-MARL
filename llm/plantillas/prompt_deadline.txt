@@ -1,0 +1,21 @@
+# BORRADOR: plantilla del prompt para recomendar DEADLINE_MS. Se puede editar sin tocar el codigo.
+# Las lineas que empiezan con '#' son comentarios y NO se envian al modelo.
+# Variables (string.Template): $deadline_actual, $minimo, $techo, $resumen_json.
+# Contenido acordado: que es el deadline segun el codigo, el resumen en JSON, el
+# intervalo permitido y el formato de respuesta. Sin sugerir un valor y sin
+# hipotesis sobre que valor conviene.
+Debes recomendar un valor para el parametro DEADLINE_MS de un sistema multiagente que genera el plan inicial de una mina a cielo abierto. Palas y camiones negocian las cargas con el protocolo Contract Net.
+
+Que es DEADLINE_MS, segun el codigo del sistema:
+- Cada negociacion la inicia una pala: envia una convocatoria (CFP) a los camiones con una hora limite igual a la hora de inicio mas DEADLINE_MS (en milisegundos).
+- La pala decide apenas recibe respuesta de todos los camiones o, si no, cuando se cumple la hora limite.
+- Cada camion revisa sus convocatorias una vez por segundo y responde una convocatoria cuando faltan 2000 ms o menos para su hora limite.
+- El valor vigente es $deadline_actual ms.
+
+Resumen de los registros de la negociacion (JSON). Los porcentajes se calculan sobre las negociaciones vistas; "pct_llega_deadline" cuenta las negociaciones cuya duracion fue mayor o igual que deadline_ms menos 10 ms; "tramos" divide las negociaciones vistas, en el orden en que terminaron, en partes de igual tamano:
+$resumen_json
+
+Intervalo permitido: un numero entero de milisegundos entre $minimo y $techo, ambos incluidos.
+
+Responde solo con un objeto JSON con esta forma, sin texto adicional:
+{"deadline_ms": <entero>, "justificacion": "<texto breve>"}
