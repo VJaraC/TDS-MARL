@@ -1368,8 +1368,26 @@ Sus recomendaciones no se apoyan en el resumen (justificaciones genéricas).
   - El archivo se escribe de forma atómica, así que el commit tiene un JSON
     válido con menos llamadas.
   - Como dos registros ya están en el historial, **[deducido]** lo más
-    coherente es versionar los cuatro completos en el próximo commit (+3,3 MB)
-    o sacar `registros/` del seguimiento. Lo decide el usuario.
+    coherente era versionar los cuatro completos en el próximo commit (+3,3 MB)
+    o sacar `registros/` del seguimiento. Lo decidía el usuario.
+  - **[decisión]** El usuario eligió **sacar `registros/` del seguimiento**.
+    **[ejecutado]** Commit `cd5d3a5` ("Comparacion de modelos: resultados y
+    bitacora E16-E17"), subido a `origin`; HEAD local = `origin/llm-piezas-comunes`.
+    - Versiona las tablas, los CSV y `parametros.json` de la comparación.
+    - Saca del seguimiento los dos registros.
+    - Los cuatro registros completos (~1,6 MB cada uno) siguen **solo en el
+      PC**, en `resultados_llm/comparacion_modelos/registros/`, y aparecen como
+      archivos sin seguimiento.
+    - Las versiones de `560c7a4` (`qwen2.5` completo y `llama3.2` a medias)
+      siguen en el historial de git.
+  - **[decisión] Cambio posterior:** el usuario prefirió **versionar todo**.
+    Los cuatro registros completos vuelven al seguimiento (6,6 MB, opción A)
+    en el commit siguiente, junto con esta actualización de la bitácora.
+    - **[ejecutado]** Antes se revisó qué quedaba fuera de git en la carpeta
+      del repo: solo `registros/` y la bitácora. No había archivos ignorados
+      por `.gitignore`.
+    - Las corridas base crudas siguen fuera del repositorio, en otra carpeta,
+      según la decisión de la etapa 1.
 - **Estado del PC:** al terminar, los modelos se descargan solos de la memoria
   después de 5 minutos (`keep_alive`). El usuario puede volver a abrir sus
   aplicaciones.
@@ -1381,8 +1399,6 @@ Sus recomendaciones no se apoyan en el resumen (justificaciones genéricas).
 - **Qué LLM usar**: comparación hecha (E17). Los finalistas son `qwen3:4b-instruct-2507-q4_K_M`
   (primero) y `phi4-mini:3.8b`. La elección final, después de la ronda corta
   con el prompt nuevo.
-- **Qué hacer con `resultados_llm/comparacion_modelos/registros/`** (6,6 MB):
-  versionarlo o no (E17).
 - **Criterio del disparador**: qué regla y con qué parámetros, con los datos
   de `resultados_llm/calibracion/`. No he tomado ninguna decisión.
 - **Regla simple de la línea base** (la función de `LLMFalso`): hoy solo
@@ -1397,7 +1413,9 @@ Sus recomendaciones no se apoyan en el resumen (justificaciones genéricas).
   (**[leído]** `empaquetar_release.py:54`).
 - **Cómo llenar los campos `llm_*` de `configuracion.json`**: queda para los
   pipelines, sin tocar Java **[decisión, duda 25]**.
-- **Hacer el commit y el push** de la etapa 6 y de E13–E17 (regla de E11).
+- **Hacer el commit y el push** de los cuatro registros completos y de esta
+  actualización de la bitácora (lo demás quedó subido en `560c7a4` y `cd5d3a5`;
+  regla de E11).
 
 ### Hago yo
 
