@@ -1,0 +1,26 @@
+{
+ "modelos": [
+  "qwen2.5:3b",
+  "llama3.2:3b",
+  "qwen3:4b-instruct-2507-q4_K_M",
+  "phi4-mini:3.8b"
+ ],
+ "corridas": 15,
+ "fracciones": [
+  1.0,
+  0.25,
+  0.05
+ ],
+ "repeticiones": 3,
+ "num_ctx": 4096,
+ "semilla": 42,
+ "temperatura": 0,
+ "keep_alive": "5m",
+ "techo_ms": 15000,
+ "timeout_s": 120.0,
+ "linea_base_s": 1.0,
+ "medir_costo": true,
+ "ollama_version": "0.40.21",
+ "falso": null,
+ "fecha": "2026-12-07 15:43:43"
+}

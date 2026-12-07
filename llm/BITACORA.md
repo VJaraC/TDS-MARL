@@ -1202,21 +1202,194 @@ Tokens = caracteres / 3,5, solo una estimación.
 - **Duración estimada [deducido]:** 60 a 75 minutos.
 - Los resultados van en la entrada siguiente.
 
+## 2026-12-07 · E17. Comparación de modelos: método, resultados y finalistas
+
+### Cómo se probaron (para repetirlo)
+
+- **Comando [ejecutado]:**
+  `python -m llm.comparar_modelos --corridas "<carpeta con las 15 corridas base>" --salida resultados_llm/comparacion_modelos`.
+  El script y sus valores por defecto están descritos en E14 y E15.
+- **Modelos** (Ollama 0.40.21, digests en E16): `qwen2.5:3b`, `llama3.2:3b`,
+  `qwen3:4b-instruct-2507-q4_K_M` y `phi4-mini:3.8b`.
+- **Entradas:** 45 resúmenes = las 15 corridas base (`DEADLINE_MS` = 5000) ×
+  3 cortes (corrida completa, 25 % y 5 % de las negociaciones), hechos con
+  `llm/resumen_logs.py`.
+- **Prompt:** la plantilla borrador de `llm/plantillas/prompt_deadline.txt`,
+  **sin objetivo de "buen plan"** (pendiente del usuario).
+- **Parámetros:** temperatura 0, semilla 42, `num_ctx` 4096, `keep_alive`
+  "5m", techo 15000 ms, hasta 3 intentos.
+- **Repeticiones:** 3 vueltas completas sobre los 45 resúmenes por modelo, sin
+  repetir el mismo prompt seguido. En total 540 llamadas.
+- **Orden:** un modelo tras otro; antes de cada uno se descargaron de memoria
+  los modelos cargados.
+- **Equipo:** el PC con las aplicaciones del usuario cerradas (E16), GPU GTX
+  1660 Ti de 6 GB y sin ninguna corrida de JADE en paralelo.
+- **Mediciones:** en cada llamada, 1 s de línea base de la GPU en reposo
+  (fuera de la latencia); durante la llamada, muestreo cada 200 ms de la GPU
+  (`nvidia-smi`) y de CPU y RAM de Ollama (`psutil`).
+- **Duración [ejecutado]:** 4.923 s (82 minutos), sin errores.
+- **Salidas:** `resultados_llm/comparacion_modelos/` contiene
+  `comparacion_tabla.md`, `resumen_modelos.csv`, `respuestas.csv` (una fila
+  por llamada, con la justificación), `costo.csv`, `parametros.json` y
+  `registros/`, con el registro completo de cada llamada (4 archivos de
+  ~1,6 MB).
+
+### Qué significa cada métrica
+
+- **% válido al primer intento:** respuestas que fueron un JSON con un entero
+  entre 2001 y 15000 sin necesitar reintento. Mide si el modelo sigue el
+  formato.
+- **% determinista:** de los 45 resúmenes, en cuántos las 3 repeticiones
+  dieron el mismo valor. Mide si se puede reproducir un experimento.
+- **Sensibilidad:** cuántos valores distintos propone y si cambian según el
+  escenario o el corte. Un modelo que responde siempre lo mismo no está
+  leyendo el resumen.
+- **Uso de los datos:** si la justificación cita cifras del resumen. Se contó
+  con una búsqueda de porcentajes o decimales: es aproximado.
+- **Latencia p50 / p95:** tiempo típico y casi el peor por consulta, sin la
+  primera llamada de cada modelo.
+- **VRAM y energía:** cuánto ocupa el modelo en la GPU y cuánta energía
+  consume la GPU completa por llamada (estimación).
+
+### Resultados (**[ejecutado]**)
+
+| Modelo | % válido 1er intento | % determinista | Valores propuestos (veces) | Justificaciones que citan cifras | Latencia p50 / p95 | VRAM del modelo | Energía por llamada |
+|---|---|---|---|---|---|---|---|
+| `qwen3:4b-instruct-2507` | 100 | **100** | 4000 (123), 6000 (12) | **129 de 135 (96 %)** | 7,8 / 8,7 s | 3,03 GB | 461 J |
+| `phi4-mini:3.8b` | 100 | 95,6 | 6001 (93), 3000 (31), 6000 (11) | 32 de 135 (24 %) | **5,3 / 6,0 s** | 2,96 GB | **219 J** |
+| `qwen2.5:3b` | 100 | 80,0 | 7500 (57), 4000 (38), 5001 (22), 5000 (18) | 2 de 135 (1 %) | 5,5 / 6,6 s | **2,06 GB** | 274 J |
+| `llama3.2:3b` | 100 | 88,9 | 4000 (104), 3000 (31) | 3 de 135 (2 %) | 5,5 / 6,3 s | 2,44 GB | 245 J |
+
+- **Robustez:** los cuatro respondieron JSON válido dentro del intervalo
+  **en las 540 llamadas, al primer intento**. Ninguno necesitó reintentos ni
+  usó el respaldo.
+- **Determinismo:** con temperatura 0 y semilla fija, solo `qwen3` repitió
+  siempre el mismo valor.
+  - En los otros, las diferencias se concentran en los resúmenes cortados
+    del mediano y el grande.
+  - **[deducido] Causa probable, no verificada:** diferencias numéricas de la
+    GPU y del caché del prompt entre llamadas.
+- **Sensibilidad.** Ningún modelo usa valores "finos": todos eligen entre 2 y
+  4 valores redondos o pegados al actual (3000, 4000, 5000/5001, 6000/6001,
+  7500). Además **no coinciden en la dirección**:
+  - `llama3.2` y `qwen3` casi siempre bajan el deadline (4000);
+  - `phi4-mini` lo sube (6001) salvo en el grande (3000);
+  - `qwen2.5` lo sube en la corrida completa del pequeño y del grande (7500)
+    y lo baja en los cortes del pequeño (4000).
+- **Uso de los datos:**
+  - Solo `qwen3` justifica casi siempre con cifras del resumen, y su
+    respuesta cambia con ellas. Con "llega al deadline" bajo (~5 %) propone
+    4000; con alto (~59 %, el corte al 5 % del mediano y el grande) propone
+    6000.
+  - `qwen2.5` y `llama3.2` dan justificaciones genéricas ("un buen equilibrio
+    entre…") que no citan el resumen.
+  - `phi4-mini` cita a veces una cifra, en una frase corta.
+- **Hallazgo sobre el prompt [ejecutado]:** varios modelos leen "llega al
+  deadline" como "**excede** el tiempo". Por ejemplo, `qwen3`: "un porcentaje
+  bajo de negociaciones que llegan al deadline (5.0 %), lo que indica que
+  muchas negociaciones exceden el tiempo". La definición del prompt
+  ("duración mayor o igual que deadline_ms menos 10 ms") no se entiende como
+  "esperó hasta el final". **[deducido]** Hay que redactarla mejor en la
+  versión del prompt con objetivo.
+- **Costo:**
+  - **Latencia y energía:** `phi4-mini` es el más rápido y el que menos
+    energía usa; `qwen3`, el más lento (+2,5 s) y el que más energía usa
+    (~2 veces). Todos responden en menos de 9 s (p95).
+  - **VRAM:** todos caben con holgura en el PC "limpio", con un máximo de
+    3,8 GB ocupados en la GPU (`qwen3`). **[deducido]** Con las aplicaciones
+    habituales abiertas (+1,3 GB, E16), `qwen3` llegaría a ~5,1 de 6 GB:
+    cabe, pero justo.
+- **Carga en frío:** 2,1 s (`qwen2.5`), 32,6 s (`llama3.2`), 3,9 s (`qwen3`) y
+  4,3 s (`phi4-mini`).
+  - **[deducido]** No es comparable entre modelos: depende de si el archivo
+    ya estaba en el caché del disco. `qwen2.5` se había usado en la prueba de
+    humo; `llama3.2` se cargó por primera vez.
+- **Contención con JADE:** no se midió, porque no había ninguna corrida en
+  paralelo. Queda pendiente.
+- **Descarga entre modelos [ejecutado]:** el log muestra que antes de cada
+  modelo se descargó el anterior, y la VRAM en reposo medida antes de la
+  primera llamada de cada uno fue 596, 627, 651 y 649 MiB. Cada modelo se
+  midió solo.
+- **Primera llamada de cada modelo [ejecutado]** (carga más respuesta):
+  9,5 s (`qwen2.5`), 54,4 s (`llama3.2`), 14,1 s (`qwen3`) y 26,4 s
+  (`phi4-mini`).
+
+### Cuál ganó y por qué
+
+**Primer lugar: `qwen3:4b-instruct-2507-q4_K_M`.** Es el único que cumple las
+tres cosas que esta prueba puede medir:
+1. es **reproducible** (100 % determinista);
+2. **usa el resumen para decidir** (cita las cifras en el 96 % de las
+   respuestas, y su valor cambia cuando los datos cambian);
+3. es **viable** (100 % válido, menos de 9 s, cabe en la GPU).
+
+Su costo es el más alto de los cuatro: ~2,5 s más por consulta y el doble de
+energía. Frente a una negociación de ~25 minutos es poco.
+
+**Segundo lugar: `phi4-mini:3.8b`.**
+- A favor: el más barato y rápido, 95,6 % determinista, y distingue el
+  escenario grande del resto.
+- En contra: justifica poco con datos (24 %) y propone valores raros, como
+  6001.
+
+**`qwen2.5:3b` y `llama3.2:3b` quedan descartados para la ronda siguiente.**
+Sus recomendaciones no se apoyan en el resumen (justificaciones genéricas).
+`qwen2.5` es el menos determinista (80 %), y `llama3.2` casi no varía (4000 o
+3000).
+
+### Cómo se entiende (y qué no dice)
+
+- **Esta prueba no dice qué modelo mejora el plan.** Dice qué modelo responde
+  bien, de forma estable, barata y conectada con los datos. Si 4000 o 6000 es
+  mejor solo se sabrá corriendo los pipelines con un objetivo definido.
+- **Que los modelos no coincidan en la dirección** (unos bajan el deadline y
+  otros lo suben) **es la evidencia de que falta el objetivo en el prompt.**
+  Sin saber qué es un buen plan, cada modelo adivina un criterio distinto.
+- **Por eso la elección no es definitiva.** Los dos finalistas (`qwen3` y
+  `phi4-mini`) deben volver a compararse con el prompt nuevo (objetivo y la
+  definición de "llega al deadline" mejor redactada) en una ronda corta. El
+  resultado puede cambiar.
+- **[decisión pendiente]** El modelo lo elige el usuario. Lo anterior es la
+  lectura de los datos, no una decisión.
+
+### Otros
+
+- **Tamaño de los resultados:** `resultados_llm/comparacion_modelos/` pesa
+  ~6,9 MB, de los cuales los registros son 6,6 MB. **[deducido]** Por la
+  regla de "solo archivos pequeños" (duda 23), conviene versionar las tablas
+  y los CSV y dejar `registros/` fuera del commit, o decidir otra cosa. Queda
+  para el usuario.
+- **Commit durante la comparación [ejecutado]:** el usuario hizo el commit
+  `560c7a4` ("Documentación", 16:20) y lo subió mientras la comparación
+  corría. Incluye la etapa 6 y E13–E15, y además dos registros de la
+  comparación: `qwen2.5_3b.json`, completo, y `llama3.2_3b.json`, **a medias**
+  (en ese momento tenía 111 de 135 llamadas; el modelo terminó a
+  las 16:23).
+  - El archivo se escribe de forma atómica, así que el commit tiene un JSON
+    válido con menos llamadas.
+  - Como dos registros ya están en el historial, **[deducido]** lo más
+    coherente es versionar los cuatro completos en el próximo commit (+3,3 MB)
+    o sacar `registros/` del seguimiento. Lo decide el usuario.
+- **Estado del PC:** al terminar, los modelos se descargan solos de la memoria
+  después de 5 minutos (`keep_alive`). El usuario puede volver a abrir sus
+  aplicaciones.
+
 ## Pendientes y decisiones abiertas (al 2026-12-07)
 
 ### Decide el usuario
 
-- **Qué LLM usar**: modelo, tamaño y cuantización. Método y lista corta en
-  E14. Primero hay que descargar los candidatos y correr
-  `llm/comparar_modelos.py`. **[ejecutado]** La GPU tiene 6.144 MiB de VRAM,
-  con ~4,4 GB libres en reposo.
+- **Qué LLM usar**: comparación hecha (E17). Los finalistas son `qwen3:4b-instruct-2507-q4_K_M`
+  (primero) y `phi4-mini:3.8b`. La elección final, después de la ronda corta
+  con el prompt nuevo.
+- **Qué hacer con `resultados_llm/comparacion_modelos/registros/`** (6,6 MB):
+  versionarlo o no (E17).
 - **Criterio del disparador**: qué regla y con qué parámetros, con los datos
   de `resultados_llm/calibracion/`. No he tomado ninguna decisión.
 - **Regla simple de la línea base** (la función de `LLMFalso`): hoy solo
   existe el mecanismo `funcion=` **[decisión, duda 22]**.
-- **Objetivo del prompt**: qué debe considerar el LLM como un buen plan. La
-  comparación de robustez y costo no lo necesita; la elección definitiva del
-  modelo y los pipelines sí.
+- **Objetivo del prompt**: qué debe considerar el LLM como un buen plan. Es
+  lo siguiente: la comparación (E17) mostró que, sin objetivo, los modelos no
+  coinciden ni en la dirección del cambio.
 - **Confirmar que la frase con definiciones queda en el prompt** (ya con la
   tolerancia como variable).
 - **Confirmar que `LLMFalso` no mida costo por defecto** (E9).
@@ -1224,30 +1397,22 @@ Tokens = caracteres / 3,5, solo una estimación.
   (**[leído]** `empaquetar_release.py:54`).
 - **Cómo llenar los campos `llm_*` de `configuracion.json`**: queda para los
   pipelines, sin tocar Java **[decisión, duda 25]**.
-- **Hacer el commit y el push** de la etapa 6 y de E13–E15 (regla de E11).
+- **Hacer el commit y el push** de la etapa 6 y de E13–E17 (regla de E11).
 
 ### Hago yo
 
-- **Correr la comparación de modelos** (`llm/comparar_modelos.py`, cortes 1,
-  0,25 y 0,05; 540 llamadas) cuando el usuario tenga Ollama funcionando y
-  los modelos descargados, con la capturadora y los juegos cerrados.
-- **Probar `ClienteOllama` contra un Ollama real** cuando esté instalado. La
-  comparación cubre casi todo esto; falta además comprobar la descarga con
-  `keep_alive` 0:
-  - versión y digest;
-  - que los campos coincidan con la documentación;
-  - `prompt_eval_cached_count` y el comportamiento con `think`;
-  - tiempos y tokens reales;
-  - el tamaño real del prompt (`prompt_eval_count`) frente a la estimación
-    caracteres / 3,5.
+- **Ronda corta con los finalistas** (`qwen3` y `phi4-mini`) cuando el prompt
+  tenga objetivo. Al redactarlo, aclarar que "llega al deadline" significa
+  "esperó hasta el final" (E17).
+- **Medir la contención con JADE**: el modelo elegido respondiendo mientras
+  corre una negociación (`pid_java`).
+- **Cliente contra Ollama real: hecho** (E16 y E17). Versión, digest,
+  tiempos, tokens y `num_ctx` funcionan; la descarga con `keep_alive` 0
+  funcionó entre modelos. Lo único sin probar es `think`, porque ningún
+  finalista lo usa.
 
 **No probado todavía** (**[deducido]** que funciona, sin comprobarlo):
 
-- `ClienteOllama` contra un servidor real: solo con un servidor HTTP falso
-  que imita la documentación.
-- Las métricas de GPU durante una llamada real a un LLM: solo con un
-  `nvidia-smi` falso y con la línea base en reposo de la GPU real.
-- CPU y RAM de procesos de Ollama reales: solo con procesos de Python.
 - El monitor en vivo durante una corrida real de JADE: solo reproduciendo
   archivos ya escritos, en trozos.
 - La lectura del CSV mientras Java lo escribe en Windows. **[deducido]** Java

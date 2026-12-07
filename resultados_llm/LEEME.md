@@ -49,3 +49,33 @@ real la dará Ollama con `prompt_eval_count`).
 
 "Prompt completo" es el texto de `llm/plantillas/prompt_deadline.txt` (borrador)
 con el resumen, sin contar los reintentos.
+
+## `comparacion_modelos/`: comparación de modelos LLM
+
+Generado con:
+
+```
+python3 -m llm.comparar_modelos --corridas "<carpeta con base_*>" --salida resultados_llm/comparacion_modelos
+```
+
+**Qué se corrió:** 4 modelos (`qwen2.5:3b`, `llama3.2:3b`,
+`qwen3:4b-instruct-2507-q4_K_M`, `phi4-mini:3.8b`) × 45 resúmenes (15 corridas
+× corrida completa, 25 % y 5 %) × 3 repeticiones = 540 llamadas, con Ollama
+0.40.21, temperatura 0, semilla 42 y `num_ctx` 4096. El prompt es el borrador,
+**sin objetivo de "buen plan"**. Duró 82 minutos.
+
+| Archivo | Contenido |
+|---|---|
+| `comparacion_tabla.md` | Tablas de robustez, determinismo, sensibilidad y costo. |
+| `resumen_modelos.csv` | Una fila por modelo. |
+| `respuestas.csv` | Una fila por llamada, con el valor propuesto y la justificación. |
+| `costo.csv` | Media, mediana, p95 y máximo de cada métrica de costo. |
+| `parametros.json` | Los parámetros del ensayo. |
+| `registros/` | El registro completo de cada llamada (prompt, respuesta cruda, tiempos, costo). Son ~6,6 MB: está por decidir si se versiona. |
+
+**Resultado en una línea:** los cuatro son viables (100 % de respuestas
+válidas). Solo `qwen3:4b-instruct-2507` es 100 % determinista y basa su
+respuesta en los datos del resumen, y por eso queda primero. `phi4-mini:3.8b`
+queda segundo: es el más rápido y barato. Esto **no** dice qué modelo mejora
+el plan. El análisis completo y cómo leerlo están en `llm/BITACORA.md`
+(entrada E17).
