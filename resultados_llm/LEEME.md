@@ -35,20 +35,27 @@ python3 -m llm.resumen_logs "<carpeta>/base_pequeno_r01" --fraccion 0.25 --taman
 
 (lo mismo para `mediano` y `grande`). Los JSON están con sangría para leerlos;
 el tamaño de `tamanos.csv` se mide sobre el JSON compacto, que es el que se
-envía al modelo. Tokens estimados = caracteres / 3,5 (estimación; la cifra
-real la dará Ollama con `prompt_eval_count`).
+envía al modelo. Tokens estimados = caracteres / 3,5. Es una estimación que
+**se queda corta en ~25–30 %**: con los modelos reales, el prompt midió
+~1.230–1.410 tokens (`llm/BITACORA.md`, E16).
 
-| Corrida | Corte | Caracteres | Tokens estimados | Prompt completo: caracteres / tokens estimados |
+**Versión 2 del resumen (2026-12-07).** Se regeneró con el bloque `plan`,
+que copia de `resumen_plan.json` cuatro cifras del plan terminado. Solo está
+en la corrida completa (P1); en los cortes vale `null`.
+
+| Corrida | Corte | Caracteres | Tokens estimados | Prompt v2 completo: caracteres / tokens estimados |
 |---|---|---|---|---|
-| base_pequeno_r01 | completo | 2.196 | 628 | 3.434 / 982 |
-| base_pequeno_r01 | 25 % | 2.179 | 623 | 3.417 / 977 |
-| base_mediano_r01 | completo | 2.576 | 736 | 3.814 / 1.090 |
-| base_mediano_r01 | 25 % | 2.570 | 735 | 3.808 / 1.088 |
-| base_grande_r01 | completo | 2.981 | 852 | 4.219 / 1.206 |
-| base_grande_r01 | 25 % | 2.971 | 849 | 4.209 / 1.203 |
+| base_pequeno_r01 | completo | 2.318 | 663 | 3.921 / 1.121 |
+| base_pequeno_r01 | 25 % | 2.191 | 626 | 3.794 / 1.084 |
+| base_mediano_r01 | completo | 2.699 | 772 | 4.302 / 1.230 |
+| base_mediano_r01 | 25 % | 2.582 | 738 | 4.185 / 1.196 |
+| base_grande_r01 | completo | 3.105 | 888 | 4.708 / 1.346 |
+| base_grande_r01 | 25 % | 2.983 | 853 | 4.586 / 1.311 |
 
-"Prompt completo" es el texto de `llm/plantillas/prompt_deadline.txt` (borrador)
-con el resumen, sin contar los reintentos.
+"Prompt v2 completo" es el texto de `llm/plantillas/prompt_deadline.txt`
+(BORRADOR v2: objetivo y definiciones nuevas) con el resumen, sin contar los
+reintentos. La comparación de modelos de `comparacion_modelos/` se hizo con la
+v1 de la plantilla y la versión 1 del resumen.
 
 ## `comparacion_modelos/`: comparación de modelos LLM
 

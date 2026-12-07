@@ -88,11 +88,12 @@ Las claves, en este orden:
 
 | Clave | Contenido |
 |---|---|
-| `version_resumen`, `fuente` | Versión del formato y fuente (`crudo` o `inicial`). |
+| `version_resumen`, `fuente` | Versión del formato (hoy 2) y fuente (`crudo` o `inicial`). |
 | `deadline_ms` | Deadline vigente. |
 | `escenario` | Archivo, palas y camiones. |
 | `parametros_negociacion` | Los 9 parámetros y su `origen` (`null` en vivo). |
 | `motivo_fin_negociacion` | El de `resumen_plan.json`, o `"en_curso"`. |
+| `plan` | Versión 2. Copia, sin calcular nada, cuatro cifras del plan terminado de `resumen_plan.json`: `toneladas_descargadas_en_turno` (la métrica principal de la tesis), `ciclos_planificados_en_turno`, `solapes_total` y `corrida_valida`. Solo con el registro completo (P1); en vivo (P2/P3) y en los cortes vale `null`. Se pasa con `resumir(..., plan=rl.bloque_plan(resumen_plan))`. |
 | `cobertura` | Negociaciones vistas y minutos transcurridos. |
 | `totales` | Los indicadores de la tabla siguiente, más `por_motivo` (conteos). |
 | `tramos` | T tramos de igual tamaño en el orden del archivo, con 7 indicadores. |
@@ -265,6 +266,7 @@ completo después de cada llamada. Cada llamada guarda:
 | Resultado | `llm_recomendacion` (lo propuesto, si fue válido), `llm_deadline_aplicado_ms`, `llm_justificacion` |
 | Tiempos | `llm_latencia_ms`: desde que se arma el prompt hasta que la respuesta queda validada |
 | Intentos | `llm_intentos`: prompt, respuesta cruda, error y métricas de Ollama de cada uno |
+| Plantilla | `llm_plantilla_version`: versión que declara la primera línea de la plantilla (`# BORRADOR v2 …` → `"v2"`), o `null` si no declara ninguna; `llm_prompt` guarda el texto completo |
 | Costo | `llm_costo`: GPU, GPU en reposo, CPU y RAM |
 | Marcas | `marcas_tiempo` en epoch ms, para combinarlas con el tiempo de cada pipeline |
 
@@ -347,19 +349,32 @@ python3 -m llm.comparar_modelos --corridas "<carpeta>" --salida <otra carpeta> -
 | `registros/<modelo>.json` | El registro completo de cada llamada. |
 
 La comparación dice qué modelo es **viable, estable y barato**. **No dice cuál
-mejora el plan**: para eso hacen falta el objetivo del prompt y los
-pipelines.
+mejora el plan**: para eso hacen falta los pipelines. La primera comparación
+se hizo con la v1 de la plantilla, que no tenía objetivo.
 
 ## Plantillas del prompt (`llm/plantillas/`)
 
-- **`prompt_deadline.txt`** (borrador). Las líneas que empiezan con `#` no se
-  envían. Variables: `$deadline_actual`, `$minimo`, `$techo`,
-  `$tolerancia_ms` y `$resumen_json`. `$tolerancia_ms` debe coincidir con la
-  del resumen (`ClienteLLM(tolerancia_ms=...)`, por defecto 10).
+- **`prompt_deadline.txt`** (BORRADOR v2, 2026-12-07). Una sola plantilla,
+  igual para P1, P2 y P3. Las líneas que empiezan con `#` no se envían.
+  Variables: `$deadline_actual`, `$minimo`, `$techo`, `$tolerancia_ms` y
+  `$resumen_json`. `$tolerancia_ms` debe coincidir con la del resumen
+  (`ClienteLLM(tolerancia_ms=...)`, por defecto 10).
 - **`reintento_deadline.txt`**: el texto que se agrega en cada reintento.
-- **El prompt no le dice al modelo qué es un buen plan:** no define el
-  objetivo (toneladas, ciclos, uso de palas, duración de la negociación u
-  otro). Definirlo es una decisión pendiente.
+- **Objetivo** (definido por el usuario el 2026-12-07). Va en un párrafo
+  propio: "Objetivo: un mejor plan es el que transporta mas toneladas a
+  destino dentro del turno de 6 horas. Un plan en que una pala tiene dos
+  cargas superpuestas no es valido." La métrica es
+  `toneladas_descargadas_en_turno`; los solapes son condición de validez, no
+  objetivo.
+- **Cambios de la v2 respecto de la v1:**
+  - el objetivo;
+  - una definición nueva de `pct_llega_deadline` ("la pala espero hasta su
+    hora limite porque no recibio respuesta de todos los camiones antes"),
+    porque con la v1 varios modelos la leían como "se excedió";
+  - la explicación del bloque `plan`.
+
+  El resto del texto es igual. La v1 no tenía objetivo; con ella se hizo la
+  comparación de modelos (`llm/BITACORA.md`, E17).
 
 ## Pruebas
 

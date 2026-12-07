@@ -48,6 +48,7 @@ import csv
 import json
 import math
 import os
+import re
 import socket
 import statistics
 import string
@@ -96,6 +97,22 @@ class ErrorLLM(Exception):
     def __init__(self, codigo, detalle=""):
         super().__init__("%s: %s" % (codigo, detalle) if detalle else codigo)
         self.codigo, self.detalle = codigo, detalle
+
+
+def leer_version_plantilla(ruta):
+    """Version de la plantilla segun su primera linea de comentario ("# BORRADOR v2 (...)" -> "v2").
+
+    None si la plantilla no declara version. Se guarda en el registro (llm_plantilla_version)
+    para saber con que prompt se hizo cada llamada.
+    """
+    with open(ruta, encoding="utf-8") as f:
+        for linea in f:
+            if not linea.startswith("#"):
+                break
+            m = re.search(r"\bv(\d+)\b", linea)
+            if m:
+                return "v" + m.group(1)
+    return None
 
 
 def leer_plantilla(ruta):
@@ -221,6 +238,7 @@ class ClienteLLM:
         self.intervalo_muestreo_s, self.linea_base_s = intervalo_muestreo_s, linea_base_s
         self.comando_gpu, self.modulo_psutil = comando_gpu, modulo_psutil
         self.texto_plantilla = leer_plantilla(plantilla)
+        self.version_plantilla = leer_version_plantilla(plantilla)
         self.texto_reintento = leer_plantilla(plantilla_reintento)
         self._info = None
 
@@ -336,6 +354,7 @@ class ClienteLLM:
             "llm_ollama": aceptado["ollama"] if aceptado else None,
             "llm_tokens_prompt_total": _suma(i["ollama"] and i["ollama"]["tokens_prompt"] for i in intentos),
             "llm_tokens_generados_total": _suma(i["ollama"] and i["ollama"]["tokens_generados"] for i in intentos),
+            "llm_plantilla_version": self.version_plantilla,
             "llm_prompt": prompt_base,
             "llm_intentos": intentos,
             "llm_costo": costo,

@@ -1,7 +1,7 @@
 corrida,corte,caracteres,tokens_estimados
-base_pequeno_r01,completo,2196,628
-base_pequeno_r01,25,2179,623
-base_mediano_r01,completo,2576,736
-base_mediano_r01,25,2570,735
-base_grande_r01,completo,2981,852
-base_grande_r01,25,2971,849
+base_pequeno_r01,completo,2318,663
+base_pequeno_r01,25,2191,626
+base_mediano_r01,completo,2699,772
+base_mediano_r01,25,2582,738
+base_grande_r01,completo,3105,888
+base_grande_r01,25,2983,853

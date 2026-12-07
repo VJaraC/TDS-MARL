@@ -1,5 +1,5 @@
 {
-  "version_resumen": 1,
+  "version_resumen": 2,
   "fuente": "crudo",
   "deadline_ms": 5000,
   "escenario": {
@@ -30,6 +30,7 @@
     }
   },
   "motivo_fin_negociacion": "en_curso",
+  "plan": null,
   "cobertura": {
     "negociaciones_vistas": 373,
     "minutos_transcurridos": 5.1

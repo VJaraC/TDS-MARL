@@ -271,9 +271,11 @@ class Resumen(unittest.TestCase):
     def test_formato_y_tamano(self):
         r = self.r
         self.assertEqual(list(r), ["version_resumen", "fuente", "deadline_ms", "escenario", "parametros_negociacion",
-                                   "motivo_fin_negociacion", "cobertura", "totales", "tramos", "por_pala",
+                                   "motivo_fin_negociacion", "plan", "cobertura", "totales", "tramos", "por_pala",
                                    "mensajes", "ultimas_filas"])
+        self.assertEqual(r["version_resumen"], 2)
         self.assertEqual(r["motivo_fin_negociacion"], "en_curso")
+        self.assertIsNone(r["plan"])                       # en vivo (sin plan) vale null
         self.assertIsNone(r["mensajes"])
         texto = rl.serializar(r)
         self.assertEqual(json.loads(texto), r)
@@ -313,9 +315,11 @@ def armar_corrida(carpeta, negs, extra_crudo=(), escenario="datosShovelTrucksPeq
            "paso_reoferta_ms": 60000, "umbral_confirmacion_ms": 60000, "prob_disconfirm": 0.5,
            "tope_negociacion_min": None, "origen_parametros": {"deadline_ms": "codigo"}, "git_commit": "abc"}
     captura = max(n.fin_ms for n in negs) + 1
-    plan = {"motivo_fin_negociacion": "negociacion_completa", "captura_plan": fecha_local(captura),
+    plan = {"motivo_fin_negociacion": "negociacion_completa", "corrida_valida": True,
+            "captura_plan": fecha_local(captura),
             "inicio_primera_negociacion": fecha_local(min(n.inicio_ms for n in negs)),
-            "negociaciones_total": len(negs)}
+            "negociaciones_total": len(negs), "toneladas_descargadas_en_turno": 25752,
+            "toneladas_planificadas_en_turno": 27625, "ciclos_planificados_en_turno": 86, "solapes_total": 0}
     with open(os.path.join(carpeta, "configuracion.json"), "w", encoding="utf-8") as f:
         json.dump(cfg, f)
     with open(os.path.join(carpeta, "resumen_plan.json"), "w", encoding="utf-8") as f:
@@ -373,6 +377,22 @@ class Corrida(Temporal):
         self.assertEqual(r["mensajes"], {"envios_por_performative": {"CFP": 2}, "envios_total": 2})
         completo = rl.resumir_corrida(self.dir, mensajes=True)
         self.assertEqual(completo["mensajes"]["envios_total"], 12)
+
+    def test_bloque_plan_copiado_de_resumen_plan(self):
+        self.armar(negociaciones_ejemplo())
+        completo = rl.resumir_corrida(self.dir)
+        # Solo los cuatro campos, copiados tal cual (toneladas_planificadas_en_turno no entra).
+        self.assertEqual(completo["plan"], {"toneladas_descargadas_en_turno": 25752, "ciclos_planificados_en_turno": 86,
+                                            "solapes_total": 0, "corrida_valida": True})
+        self.assertEqual(list(completo)[6], "plan")             # despues de motivo_fin_negociacion
+        self.assertIsNone(rl.resumir_corrida(self.dir, fraccion=0.25)["plan"])      # en curso: null
+        self.assertIsNone(rl.resumir_corrida(self.dir, fraccion=0.05)["plan"])
+        self.assertEqual(rl.resumir_corrida(self.dir, formato=rl.FORMATO_INICIAL)["plan"], completo["plan"])
+        # Corrida antigua sin esos campos: quedan en null; nada se calcula.
+        self.assertEqual(rl.bloque_plan({"corrida_valida": False}),
+                         {"toneladas_descargadas_en_turno": None, "ciclos_planificados_en_turno": None,
+                          "solapes_total": None, "corrida_valida": False})
+        self.assertEqual(rl.resumir([], 5000, plan={"x": 1})["plan"], {"x": 1})
 
     def test_linea_de_comandos(self):
         self.armar(negociaciones_ejemplo())
@@ -882,17 +902,56 @@ class Validacion(unittest.TestCase):
         self.assertIn("5000 ms", p)
         self.assertIn('"deadline_ms"', p)
         with open(cl.PLANTILLA, encoding="utf-8") as f:
-            self.assertIn("BORRADOR", f.read())
+            self.assertIn("BORRADOR v2", f.read())
         c2 = cl.LLMFalso(valor=6000, techo_ms=12000, **SIN_COSTO)
         self.assertIn("entre 2001 y 12000", c2.armar_prompt(RESUMEN, 5000))
 
-    def test_tolerancia_en_el_prompt(self):
-        self.assertIn("deadline_ms menos 10 ms", cl.LLMFalso(valor=6000, **SIN_COSTO).armar_prompt(RESUMEN, 5000))
-        c = cl.LLMFalso(valor=6000, tolerancia_ms=25, **SIN_COSTO)
-        self.assertIn("deadline_ms menos 25 ms", c.armar_prompt(RESUMEN, 5000))
-        self.assertEqual(c.recomendar(RESUMEN, 5000)["llm_limites"]["tolerancia_ms"], 25)
+    def test_plantilla_v2_objetivo_y_definiciones(self):
+        p = cl.LLMFalso(valor=6000, **SIN_COSTO).armar_prompt(RESUMEN, 5000)
+        parrafos = p.split("\n\n")
+        # El objetivo es el segundo parrafo, propio, despues de todo el primero.
+        self.assertTrue(parrafos[0].startswith("Debes recomendar"))
+        self.assertTrue(parrafos[0].endswith("protocolo Contract Net."))
+        self.assertEqual(parrafos[1], "Objetivo: un mejor plan es el que transporta mas toneladas a destino dentro "
+                                      "del turno de 6 horas. Un plan en que una pala tiene dos cargas superpuestas "
+                                      "no es valido.")
+        self.assertEqual(p.count("Objetivo:"), 1)
+        self.assertIn("pct_llega_deadline: porcentaje de negociaciones en que la pala espero hasta su hora limite "
+                      "porque no recibio respuesta de todos los camiones antes (duracion >= deadline_ms - 10 ms)", p)
+        self.assertIn('El bloque "plan" trae cifras del plan terminado, copiadas del sistema, y vale null mientras '
+                      'la negociacion sigue en curso', p)
+        self.assertNotIn("cuenta las negociaciones cuya duracion", p)              # definicion v1, ya no
+        for marca in ("P1", "P2", "P3", "pipeline"):                                # igual para los tres pipelines
+            self.assertNotIn(marca, p)
         with open(cl.PLANTILLA, encoding="utf-8") as f:
-            self.assertIn("NO le dice al modelo que es un buen plan", f.read())
+            texto = f.read()
+        self.assertIn("OBJETIVO: definido por el usuario el 2026-12-07", texto)
+        self.assertNotIn("NO le dice al modelo que es un buen plan", texto)
+
+    def test_version_de_plantilla_en_el_registro(self):
+        r = cl.LLMFalso(valor=6000, **SIN_COSTO).recomendar(RESUMEN, 5000)
+        self.assertEqual(r["llm_plantilla_version"], "v2")
+        self.assertEqual(cl.leer_version_plantilla(cl.PLANTILLA), "v2")
+        self.assertIsNone(cl.leer_version_plantilla(cl.PLANTILLA_REINTENTO))      # no declara version
+        d = tempfile.mkdtemp(prefix="test_llm_")
+        try:
+            ruta = os.path.join(d, "p.txt")
+            with open(ruta, "w", encoding="utf-8") as f:
+                f.write("# plantilla propia sin version\nDeadline $deadline_actual, $minimo-$techo, "
+                        "$tolerancia_ms: $resumen_json\n")
+            otra = cl.LLMFalso(valor=6000, plantilla=ruta, **SIN_COSTO)
+            self.assertIsNone(otra.recomendar(RESUMEN, 5000)["llm_plantilla_version"])
+            with open(ruta, "w", encoding="utf-8") as f:
+                f.write("# BORRADOR v13 (2027-01-01)\n# otra linea v99\n$resumen_json $deadline_actual\n")
+            self.assertEqual(cl.leer_version_plantilla(ruta), "v13")
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+
+    def test_tolerancia_en_el_prompt(self):
+        self.assertIn("deadline_ms - 10 ms", cl.LLMFalso(valor=6000, **SIN_COSTO).armar_prompt(RESUMEN, 5000))
+        c = cl.LLMFalso(valor=6000, tolerancia_ms=25, **SIN_COSTO)
+        self.assertIn("deadline_ms - 25 ms", c.armar_prompt(RESUMEN, 5000))
+        self.assertEqual(c.recomendar(RESUMEN, 5000)["llm_limites"]["tolerancia_ms"], 25)
         for malo in (-1, 2.5, True):
             with self.assertRaises(ValueError):
                 cl.LLMFalso(valor=6000, tolerancia_ms=malo)
@@ -1377,6 +1436,15 @@ class CorridasReales(unittest.TestCase):
                 # resumen_plan usa contains (EstadisticasPlanInicial.java:357): suma los dos motivos.
                 self.assertEqual(t.get(SP, 0) + t.get(CD, 0), plan["negociaciones_sin_propuestas"])
                 self.assertEqual(a["motivo_fin_negociacion"], plan["motivo_fin_negociacion"])
+
+    def test_bloque_plan_igual_a_resumen_plan(self):
+        for d in self.corridas():
+            with self.subTest(corrida=os.path.basename(d)):
+                plan = leer_json(os.path.join(d, "resumen_plan.json"))
+                r = rl.resumir_corrida(d)
+                self.assertEqual(r["version_resumen"], 2)
+                self.assertEqual(r["plan"], {k: plan[k] for k in rl.CAMPOS_PLAN})
+                self.assertIsNone(rl.resumir_corrida(d, fraccion=0.05)["plan"])
 
     def test_mensajes_igual_a_envios_por_tipo(self):
         for d in self.corridas():

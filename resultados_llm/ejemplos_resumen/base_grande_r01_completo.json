@@ -1,5 +1,5 @@
 {
-  "version_resumen": 1,
+  "version_resumen": 2,
   "fuente": "crudo",
   "deadline_ms": 5000,
   "escenario": {
@@ -30,6 +30,12 @@
     }
   },
   "motivo_fin_negociacion": "negociacion_completa",
+  "plan": {
+    "toneladas_descargadas_en_turno": 165588,
+    "ciclos_planificados_en_turno": 559,
+    "solapes_total": 0,
+    "corrida_valida": true
+  },
   "cobertura": {
     "negociaciones_vistas": 4299,
     "minutos_transcurridos": 27.1

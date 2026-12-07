@@ -47,6 +47,12 @@ DEFINICIONES (sobre las negociaciones vistas; porcentajes con 1 decimal)
   propuestas_promedio      columna proposesRecibidas (2 decimales)
   La duracion depende casi solo del deadline (H30): no es el indicador central.
 
+PLAN (version 2 del resumen)
+  El bloque "plan" COPIA, sin calcular nada, cuatro campos de resumen_plan.json:
+  toneladas_descargadas_en_turno (la metrica principal de la tesis), ciclos_planificados_en_turno,
+  solapes_total y corrida_valida. Solo existe con el registro completo (P1, resumir_corrida sin
+  fraccion); en vivo (P2/P3) y en los cortes vale null. No se lee schedules.csv.
+
 MENSAJES (opcional, apagado por defecto)
   Filas SEND de <prefijo>messages.csv por performative, con t_sim_ms = -1: es el
   mismo conteo que envios_por_tipo de resumen_plan.json. Con el registro
@@ -71,7 +77,7 @@ import statistics
 import sys
 from datetime import datetime
 
-VERSION_RESUMEN = 1
+VERSION_RESUMEN = 2   # 2 (2026-12-07): agrega el bloque "plan" (ver bloque_plan)
 
 MOTIVO_GANADOR = "recibi inform. ganador acepto"
 MOTIVO_SIN_PROPUESTAS = "No hubieron propuestas"
@@ -391,22 +397,35 @@ def leer_corrida(dir_corrida, formato=FORMATO_CRUDO):
     return {"negociaciones": negs, "configuracion": cfg, "resumen_plan": plan, "captura_ms": captura}
 
 
+CAMPOS_PLAN = ("toneladas_descargadas_en_turno", "ciclos_planificados_en_turno", "solapes_total", "corrida_valida")
+
+
+def bloque_plan(resumen_plan):
+    """Bloque "plan" del resumen: copia estos campos de resumen_plan.json, sin calcular nada.
+
+    Un campo que no este en el archivo (corridas antiguas) queda en None.
+    """
+    return {k: resumen_plan.get(k) for k in CAMPOS_PLAN}
+
+
 def resumir_corrida(dir_corrida, fraccion=None, formato=FORMATO_CRUDO, mensajes=False, **opciones):
     """Resumen de una corrida terminada (corridas/<etiqueta>/), como lo usara P1.
 
     formato: ver leer_corrida.
     fraccion: si se da (0 < f < 1), resume solo las primeras round(f * n) negociaciones
               en el orden del archivo, como si la corrida siguiera en curso
-              (motivo_fin_negociacion = "en_curso").
+              (motivo_fin_negociacion = "en_curso"); entonces el bloque "plan" vale null.
     mensajes: True para agregar la carga de comunicacion (messages.csv).
     opciones: tramos, tolerancia_ms, ultimas_k (ver resumir).
     """
     datos = leer_corrida(dir_corrida, formato)
     cfg, plan, negs = datos["configuracion"], datos["resumen_plan"], datos["negociaciones"]
     motivo = plan.get("motivo_fin_negociacion")
+    bloque = bloque_plan(plan)
     if fraccion is not None and 0 < fraccion < 1:
         negs = negs[:int(round(fraccion * len(negs)))]
         motivo = "en_curso"
+        bloque = None                  # la negociacion "sigue": el plan todavia no existe
     conteo = None
     if mensajes:
         ruta_m = _archivo_registro(dir_corrida, "messages.csv")
@@ -419,7 +438,7 @@ def resumir_corrida(dir_corrida, fraccion=None, formato=FORMATO_CRUDO, mensajes=
             hasta = plan.get("captura_plan")
         conteo = LectorMensajes(ruta_m).contar(hasta)
     return resumir(negs, cfg["deadline_ms"], escenario=cfg["escenario"], parametros=cfg["parametros"],
-                   motivo_fin=motivo, fuente=formato, mensajes=conteo, **opciones)
+                   motivo_fin=motivo, fuente=formato, mensajes=conteo, plan=bloque, **opciones)
 
 
 # ── Resumen ─────────────────────────────────────────────────────────────────
@@ -461,7 +480,8 @@ CLAVES_TRAMOS = ("pct_con_ganador", "pct_sin_propuestas", "pct_llega_deadline", 
 
 
 def resumir(negs, deadline_ms, escenario=None, parametros=None, motivo_fin="en_curso",
-            fuente=FORMATO_CRUDO, tramos=TRAMOS, tolerancia_ms=TOLERANCIA_MS, ultimas_k=0, mensajes=None):
+            fuente=FORMATO_CRUDO, tramos=TRAMOS, tolerancia_ms=TOLERANCIA_MS, ultimas_k=0, mensajes=None,
+            plan=None):
     """Resumen de las negociaciones vistas (en el orden del archivo) -> dict serializable a JSON.
 
     negs        lista de Negociacion (ya filtradas a la fase inicial)
@@ -470,6 +490,7 @@ def resumir(negs, deadline_ms, escenario=None, parametros=None, motivo_fin="en_c
     parametros  los nueve parametros de negociacion (leer_configuracion()["parametros"]);
                 None en vivo, donde configuracion.json todavia no existe
     motivo_fin  motivo_fin_negociacion de resumen_plan.json, o "en_curso" en vivo
+    plan        bloque_plan(resumen_plan) con el registro completo (P1); None en vivo (P2/P3)
     tramos      T tramos por orden del archivo: tramo i = filas [floor(i*n/T), floor((i+1)*n/T))
     ultimas_k   las ultimas K negociaciones (normalizadas); 0 = ninguna. Usar el mismo K en P1, P2 y P3
     mensajes    resultado de LectorMensajes.contar(), o None (apagado)
@@ -516,6 +537,7 @@ def resumir(negs, deadline_ms, escenario=None, parametros=None, motivo_fin="en_c
         "escenario": escenario,
         "parametros_negociacion": parametros,
         "motivo_fin_negociacion": motivo_fin,
+        "plan": plan,
         "cobertura": {"negociaciones_vistas": n, "minutos_transcurridos": minutos},
         "totales": totales,
         "tramos": lista_tramos,

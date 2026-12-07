@@ -1277,10 +1277,15 @@ Tokens = caracteres / 3,5, solo una estimación.
   - `qwen2.5` lo sube en la corrida completa del pequeño y del grande (7500)
     y lo baja en los cortes del pequeño (4000).
 - **Uso de los datos:**
-  - Solo `qwen3` justifica casi siempre con cifras del resumen, y su
-    respuesta cambia con ellas. Con "llega al deadline" bajo (~5 %) propone
-    4000; con alto (~59 %, el corte al 5 % del mediano y el grande) propone
-    6000.
+  - Solo `qwen3` justifica casi siempre con cifras del resumen. Casi siempre
+    propone 4000; los 12 casos de 6000 están todos en resúmenes con muchas
+    negociaciones que llegan al deadline: 9 de 15 en el corte al 5 % del
+    mediano y 3 de 15 en el del grande, donde "llega al deadline" está entre
+    ~48 % y ~61 %.
+    - **Corrección [ejecutado], 2026-12-07:** antes se escribió aquí "con
+      alto propone 6000", que exageraba. En esos mismos resúmenes también
+      propone 4000 la mayoría de las veces (6 de 15 en el mediano y 12 de 15
+      en el grande). Se revisó al preparar la página para la compañera.
   - `qwen2.5` y `llama3.2` dan justificaciones genéricas ("un buen equilibrio
     entre…") que no citan el resumen.
   - `phi4-mini` cita a veces una cifra, en una frase corta.
@@ -1319,8 +1324,10 @@ Tokens = caracteres / 3,5, solo una estimación.
 **Primer lugar: `qwen3:4b-instruct-2507-q4_K_M`.** Es el único que cumple las
 tres cosas que esta prueba puede medir:
 1. es **reproducible** (100 % determinista);
-2. **usa el resumen para decidir** (cita las cifras en el 96 % de las
-   respuestas, y su valor cambia cuando los datos cambian);
+2. **usa el resumen para decidir**: cita las cifras en el 96 % de las
+   respuestas, y solo sube a 6000 en resúmenes con muchas negociaciones que
+   llegan al deadline. Lo hace en parte de esos casos, no en todos (ver
+   arriba);
 3. es **viable** (100 % válido, menos de 9 s, cabe en la GPU).
 
 Su costo es el más alto de los cuatro: ~2,5 s más por consulta y el doble de
@@ -1392,36 +1399,269 @@ Sus recomendaciones no se apoyan en el resumen (justificaciones genéricas).
   después de 5 minutos (`keep_alive`). El usuario puede volver a abrir sus
   aplicaciones.
 
-## Pendientes y decisiones abiertas (al 2026-12-07)
+## 2026-12-07 · E18. Página de resultados para la compañera de tesis
+
+- **[decisión]** El usuario pidió los resultados para explicárselos a su
+  compañera.
+- Se publicó la página **"Comparación de modelos LLM"** (artifact privado de
+  claude.ai, fuera del repo): https://claude.ai/artifact/DjgYcZGNv444zt7Qk8GaVb.
+  Contiene:
+  - el hallazgo en una frase;
+  - las cifras clave;
+  - un gráfico de los valores que propuso cada modelo, a escala, contra el
+    deadline actual;
+  - la tabla de resultados, con cómo leer cada columna;
+  - el ranking con citas reales de las justificaciones;
+  - cómo se probó, y lo que la prueba no dice.
+
+  El archivo fuente quedó en el scratchpad de la sesión.
+- **[ejecutado]** Todas las cifras salen de
+  `resultados_llm/comparacion_modelos/` (`resumen_modelos.csv` y
+  `respuestas.csv`). Las citas son textuales, recortadas con […].
+- **[ejecutado]** Se comprobó que las justificaciones están bien guardadas en
+  UTF-8 (0 caracteres de reemplazo y 924 letras con tilde en
+  `respuestas.csv`). Los "�" que se veían eran solo de la consola de Windows.
+- **[ejecutado] Corrección** al revisar cada afirmación contra los datos: en
+  E17 se había escrito que `qwen3` "con 'llega al deadline' alto propone
+  6000", y eso exageraba. Los 12 casos de 6000 están en resúmenes con muchas
+  negociaciones que llegan al deadline, pero en esos mismos resúmenes
+  propone 4000 la mayoría de las veces. Se corrigió en E17 y en la página.
+
+## 2026-12-07 · E19. Objetivo del prompt (plantilla v2) y bloque "plan" del resumen (versión 2)
+
+### Comprobaciones previas (**[ejecutado]**)
+
+- Rama `llm-piezas-comunes` y `git log -1` = `25cac00`.
+  `git diff --exit-code 41eedc7 -- '*.java'` vacío.
+- `python3 pruebas/correr_pruebas.py` no corre: en este PC `python3` es el
+  acceso directo de Microsoft Store (código 49, E0). Con `python` y
+  `TDS_CORRIDAS`: 162 pruebas, todas pasan.
+- Sin commit desde antes: la corrección de E17 y la entrada E18 en esta
+  bitácora.
+- **[leído]** `toneladas_descargadas_en_turno` suma las tareas `DESCARGA` de
+  camión con `fin <= TURNO_MS` (`EstadisticasPlanInicial.java:214-215`) y se
+  escribe en `:225`. El turno es de 6 h (`ParametrosConfiguracion.java:24`).
+
+### Decisiones del usuario (**[decisión]**, 2026-12-07)
+
+1. **Objetivo del prompt: la producción del plan.** La métrica principal de
+   la tesis es `toneladas_descargadas_en_turno`. Los solapes por pala son
+   condición de validez, no objetivo.
+2. **Una sola plantilla, igual para P1, P2 y P3**, sin frases que dependan
+   del pipeline, con la marca de BORRADOR y la versión subida.
+   - El objetivo va en un párrafo propio, después de todo el primer párrafo
+     (respuesta a la duda 1).
+   - Se agrega la explicación del bloque `plan` y la definición nueva de
+     `pct_llega_deadline`, con el texto exacto del usuario.
+   - No se cambia nada más del texto que recibe el modelo. Los comentarios
+     `#`, que no se envían, sí se actualizan (duda 2).
+3. **Bloque `plan` en el resumen:** copia, sin calcular, cuatro campos de
+   `resumen_plan.json`; con el registro completo se llena y en vivo vale
+   `null`. Se pasa con un parámetro `plan=None` en `resumir()` y va después
+   de `motivo_fin_negociacion` (duda 3). `version_resumen` sube a 2. No se
+   lee `schedules.csv`.
+4. **`corrida_valida` se copia tal cual.** Qué hacer en P1 con una corrida
+   no válida queda como decisión pendiente de los pipelines; no se implementa
+   (duda 4).
+5. **Nuevo campo `llm_plantilla_version` en el registro del cliente**, con
+   sus pruebas (duda 5).
+6. **Una sola llamada real** a `qwen3:4b-instruct-2507-q4_K_M` con el prompt
+   de P1, para medir `prompt_eval_count` y la latencia. No es la ronda corta
+   (duda 6).
+7. **P3 (todavía no se construye):** si el LLM devuelve **exactamente** el
+   mismo deadline vigente, no se reinicia. La negociación sigue y se
+   registra como `"sin_reinicio"`. Solo se anota aquí; no se implementa.
+8. **El commit y el push de la etapa 6 y de E13–E17 ya están hechos**
+   (`560c7a4`, `cd5d3a5`, `25cac00`).
+
+### Qué se hizo
+
+- **`llm/plantillas/prompt_deadline.txt`, BORRADOR v2.**
+  - La primera línea declara `v2 (2026-12-07)`.
+  - Los comentarios dicen que el objetivo se definió el 2026-12-07 (opción
+    A: toneladas descargadas en el turno) y que la v1 no tenía objetivo.
+  - **Cambios en lo que recibe el modelo**, verificados con
+    `git diff --word-diff`:
+    1. un párrafo nuevo, "Objetivo: un mejor plan es el que transporta mas
+       toneladas a destino dentro del turno de 6 horas. Un plan en que una
+       pala tiene dos cargas superpuestas no es valido.";
+    2. la definición nueva de `pct_llega_deadline`, que reemplaza a "cuenta
+       las negociaciones cuya duracion fue mayor o igual que…";
+    3. la frase "El bloque "plan" trae cifras del plan terminado, copiadas del
+       sistema, y vale null mientras la negociacion sigue en curso".
+
+    Nada más cambió.
+- **`llm/resumen_logs.py`:**
+  - `VERSION_RESUMEN = 2`;
+  - `CAMPOS_PLAN` y `bloque_plan(resumen_plan)`, que copia
+    `toneladas_descargadas_en_turno`, `ciclos_planificados_en_turno`,
+    `solapes_total` y `corrida_valida` (un campo ausente queda en `null`);
+  - `resumir(..., plan=None)`;
+  - `resumir_corrida()` pasa el bloque solo con el registro completo; con
+    `fraccion` < 1 pasa `None`;
+  - sección "PLAN" en el docstring del módulo.
+- **`llm/cliente_llm.py`:**
+  - `leer_version_plantilla(ruta)` busca `v<número>` en las líneas de
+    comentario del inicio de la plantilla;
+  - el resultado y el registro llevan `llm_plantilla_version` (`"v2"`, o
+    `null` si la plantilla no declara versión), justo antes de `llm_prompt`.
+  - **Incidente [ejecutado]:** al escribir la expresión regular desde un
+    script, `\b` quedó convertido en caracteres de retroceso (0x08). Se
+    detectó porque la función devolvía `None`, se corrigió y se comprobó que
+    no queda ningún 0x08 en `llm/`, `pruebas/` ni en la bitácora.
+- **`pruebas/test_llm.py`** (79 pruebas, 4 más):
+  - el orden de claves incluye `plan`, con `version_resumen` 2;
+  - `armar_corrida` escribe los cuatro campos en el `resumen_plan.json`
+    sintético;
+  - pruebas nuevas:
+    - `test_bloque_plan_copiado_de_resumen_plan`: copia exacta, sin
+      `toneladas_planificadas_en_turno`, después de `motivo_fin`, `null` al
+      25 % y al 5 %, campos ausentes en `null`;
+    - `test_plantilla_v2_objetivo_y_definiciones`: el objetivo es el
+      segundo párrafo, aparece una sola vez, están la definición y la
+      explicación del plan, no queda la definición de la v1 y no aparecen
+      "P1", "P2", "P3" ni "pipeline";
+    - `test_version_de_plantilla_en_el_registro`;
+    - con corridas reales, `test_bloque_plan_igual_a_resumen_plan`;
+  - se adaptó la prueba de la tolerancia, que ahora busca
+    `deadline_ms - 10 ms`.
+- **`resultados_llm/ejemplos_resumen/`:** los 6 ejemplos y `tamanos.csv` se
+  regeneraron con la línea de comandos documentada. La corrida completa
+  ahora trae `plan`; los cortes, `null`.
+- **`resultados_llm/LEEME.md` y `llm/LEEME.md`:** tamaños nuevos, el bloque
+  `plan`, `llm_plantilla_version`, la plantilla v2 y su objetivo.
+
+### Tamaño del prompt v2 y llamada real (**[ejecutado]**)
+
+- **Tamaño estimado** (caracteres / 3,5) del prompt completo, corrida
+  completa / al 25 %:
+
+  | Escenario | Completa | Al 25 % |
+  |---|---|---|
+  | Pequeño | 1.121 | 1.084 |
+  | Mediano | 1.230 | 1.196 |
+  | Grande | 1.346 | 1.311 |
+
+- **Llamada única** a `qwen3:4b-instruct-2507-q4_K_M` (digest
+  `0edcdef34593…`, `num_ctx` 4096) con el prompt de P1 de
+  `base_mediano_r01` completa. El modelo no estaba cargado y la GPU tenía
+  667 MiB ocupados.
+  - **`prompt_eval_count` = 1.522 tokens**, contra 1.230 estimados: la
+    estimación se queda corta en **~24 %**, igual que en E16.
+  - **Latencia de reloj: 15,0 s**, con carga en frío. Ollama informa 12,9 s:
+    carga 4,4 s, evaluación del prompt 5,9 s y generación 2,6 s (166 tokens,
+    64 tokens/s).
+    - **[deducido]** Con el modelo ya cargado sería del orden de los 7,8 s de
+      la comparación (E17) más algo por el prompt más largo.
+  - 1 intento, sin respaldo. Recomendación: **4000 ms**. VRAM máxima de la
+    GPU: 3.771 MiB. Energía: 763 J (incluye la carga).
+  - **Justificación (resumida):** cita el 3,3 % que llega al deadline y que
+    los tramos 2 y 3 son casi 100 % sin propuestas, y concluye que el plazo
+    "es demasiado largo". Habla de "evitar superposiciones" y "mejorar el plan
+    de transporte". **No menciona las toneladas del bloque `plan`** y sigue
+    leyendo el 3,3 % como "muchas no reciben respuestas".
+  - **[deducido]** Es una sola llamada: no permite concluir nada. Es una
+    señal para la ronda corta: hay que medir si los modelos usan el bloque
+    `plan` y si la nueva definición cambia cómo leen `pct_llega_deadline`.
+
+### Consulta: tiempo de viaje de la flota (punto 6)
+
+- **[leído/ejecutado]** **No existe como métrica registrada.**
+  - No está en `resumen_plan.json`: solo trae `tiempo_ocupado_min` y
+    `tiempo_ocioso_min` por pala, y sus promedios.
+  - No está en `resumen_corridas.csv`: `peso_viaje_vacio` y
+    `peso_viaje_cargado` son pesos de la pala, no tiempos.
+- **Sí existe tarea por tarea:**
+  - **`plan_inicial.csv`:** cabecera
+    `agente,tipo,contraparte,operacion,ubicacion,inicio_ms,fin_ms,material`
+    (`PlanInicialFijo.java:51`), con filas `CAMION` `VIAJE_VACIO` y
+    `VIAJE_CARGADO`. En el pequeño r01 hay 88 de cada una.
+  - **`<prefijo>schedules.csv`:** columna `duracionActividad` por operación.
+- **[decisión] Plan aprobado, no implementado: un script de evaluación
+  aparte**, que no toque el resumen del LLM y calcule desde
+  `plan_inicial.csv`:
+  - **tiempo de viaje de la flota** = Σ (`fin_ms` − `inicio_ms`) de las filas
+    `VIAJE_VACIO` y `VIAJE_CARGADO`, contando solo los viajes con
+    `fin_ms <= 6 h` e **incluyendo** el primer `VIAJE_VACIO` de cada camión
+    (que empieza en 0);
+  - **t/h** = `toneladas_descargadas_en_turno` / (tiempo de viaje de la flota
+    en horas), como define Icarte et al., *Appl. Sci.* 2026, 16, 7595,
+    sección 3.4.2. **No** se divide por 6 h.
+  - **[deducido]** Las toneladas salen de `resumen_plan.json` de la misma
+    corrida. Serán métricas secundarias de la evaluación de los pipelines.
+
+### Propuesta de ronda corta (no ejecutada en este encargo)
+
+- **Modelos:** `qwen3:4b-instruct-2507-q4_K_M` y `phi4-mini:3.8b`, con la
+  plantilla v2 y el resumen v2.
+- **Entradas:** los mismos 45 resúmenes (15 corridas × cortes 1, 0,25 y
+  0,05) × 3 repeticiones = 270 llamadas, unos 40 minutos.
+- **Comando:**
+  `python -m llm.comparar_modelos --corridas <corridas base> --salida resultados_llm/comparacion_modelos_v2 --modelos qwen3:4b-instruct-2507-q4_K_M,phi4-mini:3.8b`.
+- **Qué comparar con la ronda 1:**
+  - si coinciden en la dirección;
+  - si las justificaciones citan las toneladas o el bloque `plan`;
+  - si desaparece la lectura de "llega al deadline" como "se excedió"
+    (contar "exced", "super", "pas" en las justificaciones);
+  - el determinismo;
+  - los tokens y la latencia.
+- **Deadline vigente distinto de 5000** (las 15 corridas base son de 5000):
+  - **(a) Real, el correcto:** corridas nuevas con `DEADLINE_MS` = 3000 y
+    8000, al menos una por escenario (6 corridas, unas 3 a 4 horas, de a una
+    por el puerto de JADE). Mide si la recomendación cambia con la situación
+    real y da las primeras cifras del bloque `plan` con otro deadline.
+  - **(b) Sonda barata, solo para ver anclaje:** el mismo resumen de 5000
+    cambiando solo `deadline_ms` (en el resumen, `parametros_negociacion` y
+    `$deadline_actual`) a 3000 y 8000. Detecta si el modelo solo repite "el
+    vigente menos X". Los datos quedan inconsistentes, porque las duraciones
+    reflejan 5000, así que no sirve para concluir nada sobre calidad.
+    Necesita una opción nueva en `comparar_modelos.py` (por ejemplo
+    `--deadline-ficticio`), marcada como sonda en las salidas.
+  - **Recomendación [deducido]:** (b) dentro de la ronda corta y (a) cuando se
+    lancen corridas con otros deadlines.
+
+### Pruebas finales (**[ejecutado]**)
+
+- `python pruebas/correr_pruebas.py` con `TDS_CORRIDAS`: **166 pruebas (30 +
+  38 + 19 + 79), todas pasan** (1 se salta en `test_correr_lote`).
+- `git diff --exit-code 41eedc7 -- '*.java'`: vacío (código 0).
+- **Sin commit** (regla de E11). Archivos modificados: `llm/BITACORA.md`,
+  `llm/LEEME.md`, `llm/cliente_llm.py`, `llm/plantillas/prompt_deadline.txt`,
+  `llm/resumen_logs.py`, `pruebas/test_llm.py`, `resultados_llm/LEEME.md` y
+  los 7 archivos de `resultados_llm/ejemplos_resumen/`.
+
+## Pendientes y decisiones abiertas (al 2026-12-07, después de E19)
 
 ### Decide el usuario
 
 - **Qué LLM usar**: comparación hecha (E17). Los finalistas son `qwen3:4b-instruct-2507-q4_K_M`
   (primero) y `phi4-mini:3.8b`. La elección final, después de la ronda corta
-  con el prompt nuevo.
+  con la plantilla v2 y el resumen v2 (propuesta en E19).
+- **Cómo probar un deadline vigente distinto de 5000** en la ronda corta: con
+  corridas reales (a), con la sonda (b) o con las dos (E19).
+- **P1 con una corrida no válida** (`corrida_valida` = false): ¿se llama al
+  LLM o no? Decisión de los pipelines (E19).
 - **Criterio del disparador**: qué regla y con qué parámetros, con los datos
   de `resultados_llm/calibracion/`. No he tomado ninguna decisión.
 - **Regla simple de la línea base** (la función de `LLMFalso`): hoy solo
   existe el mecanismo `funcion=` **[decisión, duda 22]**.
-- **Objetivo del prompt**: qué debe considerar el LLM como un buen plan. Es
-  lo siguiente: la comparación (E17) mostró que, sin objetivo, los modelos no
-  coinciden ni en la dirección del cambio.
-- **Confirmar que la frase con definiciones queda en el prompt** (ya con la
-  tolerancia como variable).
 - **Confirmar que `LLMFalso` no mida costo por defecto** (E9).
 - **Si el release** (`empaquetar_release.py`) debe incluir `llm/`
   (**[leído]** `empaquetar_release.py:54`).
 - **Cómo llenar los campos `llm_*` de `configuracion.json`**: queda para los
   pipelines, sin tocar Java **[decisión, duda 25]**.
-- **Hacer el commit y el push** de los cuatro registros completos y de esta
-  actualización de la bitácora (lo demás quedó subido en `560c7a4` y `cd5d3a5`;
-  regla de E11).
+- **Hacer el commit y el push** de E17 corregida, E18 y E19 (la plantilla v2,
+  el resumen v2, `llm_plantilla_version`, las pruebas, los ejemplos y los
+  manuales). Lo demás quedó subido hasta `25cac00`; regla de E11.
 
 ### Hago yo
 
-- **Ronda corta con los finalistas** (`qwen3` y `phi4-mini`) cuando el prompt
-  tenga objetivo. Al redactarlo, aclarar que "llega al deadline" significa
-  "esperó hasta el final" (E17).
+- **Ronda corta con los finalistas** (`qwen3` y `phi4-mini`) con la plantilla
+  v2 y el resumen v2, cuando el usuario la apruebe (propuesta en E19).
+- **Script de evaluación de tiempo de viaje de la flota y t/h** desde
+  `plan_inicial.csv` (definición aprobada en E19; no implementado).
+- **Al construir P3:** si el LLM devuelve exactamente el deadline vigente, no
+  se reinicia; se registra `"sin_reinicio"` (decisión de E19).
 - **Medir la contención con JADE**: el modelo elegido respondiendo mientras
   corre una negociación (`pid_java`).
 - **Cliente contra Ollama real: hecho** (E16 y E17). Versión, digest,
