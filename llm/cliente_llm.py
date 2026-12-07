@@ -10,7 +10,7 @@ Interfaz comun:  cliente.recomendar(resumen, deadline_actual, contexto=None) -> 
 
 API de Ollama (verificada en docs.ollama.com el 2026-12-01; ver llm/BITACORA.md, E2):
   POST /api/chat   {"model", "messages", "stream": false, "format": <esquema JSON>,
-                    "options": {"temperature", "seed"}, "keep_alive"}
+                    "options": {"temperature", "seed", "num_ctx"}, "keep_alive"}
                    -> message.content, total_duration, load_duration, prompt_eval_duration,
                       eval_duration (NANOSEGUNDOS), prompt_eval_count, eval_count,
                       prompt_eval_cached_count (si lo informa)
@@ -66,6 +66,7 @@ AVISO_RESERVA_MS = 8000
 TECHO_AVISO_TOPE_MS = 17000
 TOPE_DEFECTO_MIN = 90.0          # el defecto del codigo Java (ParametrosSimulador.java:212)
 INTENTOS = 3
+NUM_CTX = 4096                   # options.num_ctx por defecto (ver ClienteOllama)
 VERSION_REGISTRO = 1
 
 DIR_PLANTILLAS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "plantillas")
@@ -196,17 +197,23 @@ class ClienteLLM:
       linea_base_s          GPU en reposo antes de la llamada (defecto 1.0; 0 = no)
       comando_gpu, modulo_psutil   para pruebas (simular ausencia o un nvidia-smi falso)
       plantilla, plantilla_reintento   rutas de las plantillas
+      tolerancia_ms         tolerancia de "llega al deadline" con que se hizo el resumen
+                            (defecto 10, el de resumen_logs); va en el prompt ($tolerancia_ms).
+                            Debe ser la misma que se uso en resumir().
     """
     tipo = None
 
     def __init__(self, techo_ms=TECHO_MS, tope_negociacion_min=TOPE_DEFECTO_MIN, intentos=INTENTOS,
                  timeout_s=120.0, ruta_registro=None, pid_java=None, medir_costo=True,
                  intervalo_muestreo_s=0.2, linea_base_s=1.0, comando_gpu=mc.AUTO, modulo_psutil=mc.AUTO,
-                 plantilla=PLANTILLA, plantilla_reintento=PLANTILLA_REINTENTO):
+                 plantilla=PLANTILLA, plantilla_reintento=PLANTILLA_REINTENTO, tolerancia_ms=rl.TOLERANCIA_MS):
         if not isinstance(techo_ms, int) or techo_ms < MINIMO_MS:
             raise ValueError("techo_ms debe ser un entero >= %d" % MINIMO_MS)
         if not isinstance(intentos, int) or intentos < 1:
             raise ValueError("intentos debe ser un entero >= 1")
+        if isinstance(tolerancia_ms, bool) or not isinstance(tolerancia_ms, int) or tolerancia_ms < 0:
+            raise ValueError("tolerancia_ms debe ser un entero >= 0")
+        self.tolerancia_ms = tolerancia_ms
         self.techo_ms, self.tope_negociacion_min, self.intentos = techo_ms, tope_negociacion_min, intentos
         self.timeout_s = timeout_s
         self.registro = Registro(ruta_registro) if ruta_registro else None
@@ -240,7 +247,7 @@ class ClienteLLM:
     def armar_prompt(self, resumen, deadline_actual):
         return string.Template(self.texto_plantilla).substitute(
             deadline_actual=deadline_actual, minimo=MINIMO_MS, techo=self.techo_ms,
-            resumen_json=rl.serializar(resumen))
+            tolerancia_ms=self.tolerancia_ms, resumen_json=rl.serializar(resumen))
 
     def avisos_de_configuracion(self):
         if self.techo_ms >= TECHO_AVISO_TOPE_MS and self.tope_negociacion_min is not None:
@@ -308,6 +315,7 @@ class ClienteLLM:
             "llm_temperatura": info.get("llm_temperatura"),
             "llm_semilla": info.get("llm_semilla"),
             "llm_keep_alive": info.get("llm_keep_alive"),
+            "llm_num_ctx": info.get("llm_num_ctx"),
             "llm_deadline_actual_ms": deadline_actual,
             "llm_recomendacion": recomendado,
             "llm_deadline_aplicado_ms": deadline_actual if respaldo else recomendado,
@@ -316,7 +324,7 @@ class ClienteLLM:
             "llm_motivo_respaldo": None if not respaldo else "los %d intentos fallaron: %s" % (
                 len(intentos), "; ".join("%d) %s" % (i["n"], i["motivo"]) for i in intentos)),
             "llm_avisos": avisos,
-            "llm_limites": {"minimo_ms": MINIMO_MS, "techo_ms": self.techo_ms,
+            "llm_limites": {"minimo_ms": MINIMO_MS, "techo_ms": self.techo_ms, "tolerancia_ms": self.tolerancia_ms,
                             "tope_negociacion_min": self.tope_negociacion_min},
             "llm_latencia_ms": latencia_ms,
             "llm_n_intentos": len(intentos),
@@ -346,22 +354,34 @@ def _suma(valores):
 
 
 class ClienteOllama(ClienteLLM):
-    """Cliente de Ollama por HTTP (POST /api/chat, sin streaming, salida con esquema JSON)."""
+    """Cliente de Ollama por HTTP (POST /api/chat, sin streaming, salida con esquema JSON).
+
+    num_ctx: ventana de contexto en tokens (options.num_ctx), fija para que no dependa del
+    valor por defecto del servidor (la documentacion de Ollama da 4096 en el FAQ y, en la
+    pagina de contexto, un valor que depende de la VRAM). El prompt con el resumen ocupa
+    ~1.000-1.200 tokens estimados y puede llegar a ~3.000 con dos reintentos. None = no
+    se envia (usa el del servidor).
+    """
     tipo = "ollama"
 
     def __init__(self, modelo, url="http://localhost:11434", semilla=42, temperatura=0, keep_alive="5m",
-                 think=None, **comunes):
+                 think=None, num_ctx=NUM_CTX, **comunes):
         if not modelo:
             raise ValueError("el modelo es obligatorio (ej. el nombre que muestra 'ollama list')")
+        if num_ctx is not None and (isinstance(num_ctx, bool) or not isinstance(num_ctx, int) or num_ctx < 512):
+            raise ValueError("num_ctx debe ser un entero >= 512 o None")
         super().__init__(**comunes)
         self.modelo, self.url = modelo, url.rstrip("/")
         self.semilla, self.temperatura, self.keep_alive, self.think = semilla, temperatura, keep_alive, think
+        self.num_ctx = num_ctx
 
     def cuerpo(self, prompt):
         """Cuerpo JSON de POST /api/chat."""
+        opciones = {"temperature": self.temperatura, "seed": self.semilla}
+        if self.num_ctx is not None:
+            opciones["num_ctx"] = self.num_ctx
         c = {"model": self.modelo, "messages": [{"role": "user", "content": prompt}], "stream": False,
-             "format": ESQUEMA_RESPUESTA, "options": {"temperature": self.temperatura, "seed": self.semilla},
-             "keep_alive": self.keep_alive}
+             "format": ESQUEMA_RESPUESTA, "options": opciones, "keep_alive": self.keep_alive}
         if self.think is not None:
             c["think"] = self.think
         return c
@@ -422,7 +442,7 @@ class ClienteOllama(ClienteLLM):
             avisos.append("no se pudo leer /api/tags (%s)" % e)
         return {"llm_modelo": self.modelo, "llm_modelo_digest": digest, "llm_modelo_detalles": detalles,
                 "llm_ollama_version": version, "llm_temperatura": self.temperatura, "llm_semilla": self.semilla,
-                "llm_keep_alive": self.keep_alive, "avisos": avisos}
+                "llm_keep_alive": self.keep_alive, "llm_num_ctx": self.num_ctx, "avisos": avisos}
 
     def _vram_modelo(self):
         try:
@@ -484,6 +504,7 @@ class LLMFalso(ClienteLLM):
     def _info_modelo(self):
         return {"llm_modelo": "falso:%s" % self.nombre, "llm_modelo_digest": None, "llm_modelo_detalles": None,
                 "llm_ollama_version": None, "llm_temperatura": None, "llm_semilla": None, "llm_keep_alive": None,
+                "llm_num_ctx": None,
                 "avisos": []}
 
 
@@ -567,6 +588,7 @@ def main(argv=None):
     pr.add_argument("--timeout", type=float, default=120.0)
     pr.add_argument("--semilla", type=int, default=42)
     pr.add_argument("--keep-alive", default="5m")
+    pr.add_argument("--num-ctx", type=int, default=NUM_CTX, help="ventana de contexto (options.num_ctx)")
     pr.add_argument("--registro", help="archivo JSON donde agregar la llamada")
     pr.add_argument("--sin-costo", action="store_true", help="no medir GPU ni procesos")
     ag = sub.add_parser("agregar", help="estadisticas de costo de varios registros")
@@ -586,7 +608,8 @@ def main(argv=None):
     if a.falso is not None:
         cliente = LLMFalso(valor=a.falso, **comunes)
     else:
-        cliente = ClienteOllama(a.modelo, url=a.url, semilla=a.semilla, keep_alive=a.keep_alive, **comunes)
+        cliente = ClienteOllama(a.modelo, url=a.url, semilla=a.semilla, keep_alive=a.keep_alive,
+                                num_ctx=a.num_ctx, **comunes)
     r = cliente.recomendar(resumen, cfg["deadline_ms"], contexto={"corrida": os.path.basename(a.corrida.rstrip("/\\")),
                                                                    "fraccion": a.fraccion})
     sin_prompt = {k: v for k, v in r.items() if k not in ("llm_prompt", "llm_intentos")}

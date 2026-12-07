@@ -1,0 +1,391 @@
+# Piezas comunes del componente LLM: manual de uso
+
+Este paquete tiene las piezas que usarán los tres pipelines que recomiendan
+`DEADLINE_MS` con un LLM: **P1** post-hoc, **P2** ajuste en curso y **P3**
+reinicio. Los pipelines **no** están aquí.
+
+| Pieza | Archivo | Para qué |
+|---|---|---|
+| 1. Resumen de logs | `llm/resumen_logs.py` | Resumir el registro de negociaciones (completo o en vivo) en un JSON chico para el LLM. |
+| 2. Disparador | `llm/disparador.py`, `llm/calibrar_disparador.py` | Reglas que deciden cuándo consultar al LLM, monitor en vivo y calibración sobre corridas hechas. |
+| 3. Cliente LLM | `llm/cliente_llm.py`, `llm/medicion_costo.py` | Pedir la recomendación a Ollama, validarla, registrarla y medir su costo computacional. |
+| 4. LLM falso | `llm/cliente_llm.py` (`LLMFalso`) | Mismo resultado y registro que el cliente real, sin modelo: para pruebas y para la línea base "regla simple". |
+| Plantillas | `llm/plantillas/` | Texto del prompt y del reintento (borradores), editables sin tocar el código. |
+| Comparar modelos | `llm/comparar_modelos.py` | Correr varios modelos candidatos sobre los resúmenes de corridas hechas, para elegir cuál usar. |
+
+El porqué de cada decisión está en `llm/BITACORA.md`. Los resultados de la
+calibración y los ejemplos del resumen están en `resultados_llm/`.
+
+## Requisitos
+
+- Python 3 con la biblioteca estándar, como el resto del repositorio. En
+  Windows el comando es `python`; en este manual se escribe `python3`.
+- `psutil`, opcional: mide CPU y RAM. Sin él esas métricas quedan en `null`.
+- `nvidia-smi`, opcional: mide la GPU. Sin él esas métricas quedan en `null`.
+- Ollama, solo para el cliente real. Todo lo demás, incluidas las pruebas,
+  funciona sin Ollama.
+- Los comandos se corren desde la raíz del repositorio.
+
+---
+
+## 1. Resumen de logs (`llm/resumen_logs.py`)
+
+### Línea de comandos
+
+```
+python3 -m llm.resumen_logs corridas/<etiqueta>                 # corrida terminada (como P1)
+python3 -m llm.resumen_logs corridas/<etiqueta> --fraccion 0.25 # solo el primer 25 % de las negociaciones
+python3 -m llm.resumen_logs <prefijo>negotiations.csv --deadline 5000   # un CSV suelto (por ejemplo, en vivo)
+```
+
+| Opción | Efecto |
+|---|---|
+| `--tramos T` | Número de tramos (por defecto 3). |
+| `--tolerancia MS` | Tolerancia de "llega al deadline" (por defecto 10). |
+| `--ultimas K` | Agrega las últimas K negociaciones (por defecto 0). |
+| `--mensajes [RUTA]` | Agrega la carga de comunicación. |
+| `--compacto` | JSON en una línea. |
+| `--tamano` | Imprime en stderr los caracteres y los tokens estimados. |
+
+### Desde Python
+
+```python
+from llm import resumen_logs as rl
+
+# Corrida terminada (P1): lee registros_negociacion/<prefijo>negotiations.csv con el filtro de fase inicial.
+resumen = rl.resumir_corrida("corridas/mi_corrida")
+
+# En vivo (P2/P3): lectura incremental del CSV crudo de la raiz del repo.
+lector = rl.LectorIncremental("datosShovelTrucksPequenoSinRLnegotiations.csv")
+vistas = []
+vistas += lector.leer_nuevas()          # llamar cada cierto tiempo; retoma desde el ultimo byte
+resumen = rl.resumir(vistas, deadline_ms=5000,
+                     escenario={"archivo": "datosShovelTrucksPequeno.owl", "palas": 5, "camiones": 15})
+
+rl.tamano_resumen(resumen)              # {"caracteres": ..., "tokens_estimados": ...}
+```
+
+### Cómo lee los archivos
+
+- **Fuente:** el CSV crudo `<prefijo>negotiations.csv`, en vivo en la raíz o
+  su copia en `corridas/<etiqueta>/registros_negociacion/`. Tiene las horas en
+  epoch ms, así que no depende de la zona horaria.
+- **Filtro:** el mismo de `EstadisticasPlanInicial`: `t_sim_ms = -1` y fin ≤
+  captura del plan. La captura se calcula sin depender de la zona horaria.
+- **Formato inicial:** `negociacion_inicial.csv` también se puede leer, pero
+  solo para validar: asume la zona horaria del PC.
+- **Lectura incremental:** retoma desde el último byte leído e ignora una
+  última línea incompleta. Si el archivo se achica, porque empezó otra
+  corrida, vuelve al inicio y lo anota en `avisos`.
+- **Orden:** el del archivo, que es el orden de cierre; no se reordena.
+  `finNegociacion` puede tener inversiones de hasta 3 ms. Por eso
+  `fin_ultima_ms()` es el fin de la última fila, y los minutos son máximo fin
+  − mínimo inicio.
+
+### Formato del resumen
+
+Las claves, en este orden:
+
+| Clave | Contenido |
+|---|---|
+| `version_resumen`, `fuente` | Versión del formato y fuente (`crudo` o `inicial`). |
+| `deadline_ms` | Deadline vigente. |
+| `escenario` | Archivo, palas y camiones. |
+| `parametros_negociacion` | Los 9 parámetros y su `origen` (`null` en vivo). |
+| `motivo_fin_negociacion` | El de `resumen_plan.json`, o `"en_curso"`. |
+| `cobertura` | Negociaciones vistas y minutos transcurridos. |
+| `totales` | Los indicadores de la tabla siguiente, más `por_motivo` (conteos). |
+| `tramos` | T tramos de igual tamaño en el orden del archivo, con 7 indicadores. |
+| `por_pala` | Negociaciones, % con ganador y % que llega al deadline. |
+| `mensajes` | Filas SEND por performative (`null` si está apagado). |
+| `ultimas_filas` | Las últimas K negociaciones. |
+
+Indicadores, sobre las negociaciones vistas, con porcentajes de 1 decimal:
+
+| Indicador | Definición |
+|---|---|
+| `pct_con_ganador` | Motivo `recibi inform. ganador acepto`. |
+| `pct_sin_propuestas` | Motivo exacto `No hubieron propuestas` (barrido normal, no un fallo). |
+| `pct_cierre_deadline` | Motivo `deadline cumplido. No hubieron propuestas`. |
+| `pct_llega_deadline` | Duración ≥ `deadline_ms` − tolerancia. |
+| `pct_disconfirm` | Motivo `recibi Disconfirm`. **Incluye DISCONFIRM espurios del código original** (el camión se compara consigo mismo o con CFPs que aún no procesó; hallazgo H19, verificado: cerca de la mitad en el escenario pequeño). |
+| `pct_refuse_tras_request`, `pct_sin_compatibles` | Los otros dos motivos de cierre. |
+| `duracion_mediana_ms`, `duracion_maxima_ms` | Columna `duracion`. No es el indicador central: depende casi solo del deadline (H30). |
+| `propuestas_promedio` | Columna `proposesRecibidas`. |
+
+`resumen_plan.json` cuenta en `negociaciones_sin_propuestas` la suma de "sin
+propuestas" y "cerradas por deadline", porque usa `contains`.
+
+Mensajes: con `--mensajes`, o con `LectorMensajes`. Cuenta las filas SEND de
+`messages.csv` por performative, igual que `envios_por_tipo`. En el
+escenario grande tarda ~1,4 s.
+
+---
+
+## 2. Disparador (`llm/disparador.py`)
+
+Las reglas usan solo el contenido de los registros; **ninguna usa el reloj**.
+Se evalúan después de **cada** negociación, así que el momento del disparo no
+depende de cada cuánto se lea el archivo.
+
+| Regla | Parámetros | Se cumple cuando |
+|---|---|---|
+| `cada_n` | `n` | Se vieron n, 2n, 3n… negociaciones (control). |
+| `tasa_llega_deadline` | `ventana`, `umbral`, `deadline_ms`, `tolerancia_ms` = 10 | La fracción de las últimas `ventana` negociaciones que llegan al deadline es > `umbral`. |
+| `tasa_cierre_deadline` | `ventana`, `umbral` | Ídem, con cierres por deadline. |
+| `tasa_sin_ganador` | `ventana`, `umbral` | Ídem, con negociaciones sin ganador. |
+| `tasa_disconfirm` | `ventana`, `umbral` | Ídem, con DISCONFIRM (incluye los espurios de H19). |
+| `combinacion` | `operador` (`"y"` / `"o"`), `reglas` | Se cumplen todas o alguna de las reglas internas. |
+
+- **Umbral:** se escribe como fracción (0.10 = 10 %) y la comparación es
+  estricta (`>`). Las reglas de ventana se evalúan solo con la ventana llena.
+- **Parámetros comunes:**
+  - `calentamiento` (K): no se evalúa antes de ver K negociaciones; la
+    primera evaluación es en la negociación `max(calentamiento, ventana)`;
+  - `max_disparos`: por defecto 1; `null` = sin límite;
+  - `espera`: negociaciones mínimas entre disparos.
+- **En una `combinacion`:** los parámetros comunes van en la combinación, no
+  en las reglas internas.
+
+```python
+from llm import disparador as dp
+
+regla = dp.crear_regla({"regla": "tasa_llega_deadline", "ventana": 50, "umbral": 0.10,
+                        "calentamiento": 30, "max_disparos": 1}, deadline_ms=5000)   # o el texto JSON
+disparos = dp.reproducir(regla, negociaciones)   # sobre una lista ya leida
+# cada disparo: {"regla", "numero", "n_vistas", "fin_ultima_ms", "motivo", "valores"}
+```
+
+**Regla nueva:** se hace una subclase de `dp.ReglaVentana` (definir
+`es_evento(neg)`) o de `dp.Regla` (definir `_observar` y `condicion`), y se
+registra con `dp.registrar_regla("nombre", Clase)`.
+
+### Monitor en vivo
+
+```python
+m = dp.MonitorEnVivo("datosShovelTrucksPequenoSinRLnegotiations.csv", regla, intervalo_s=5,
+                     al_disparar=lambda d: print(d["n_vistas"], d["motivo"]))
+m.iniciar()      # hilo aparte; m.detener() para terminar. m.revisar() hace una sola lectura.
+```
+
+Cada disparo trae además:
+- `negociaciones`: las vistas hasta la fila que disparó;
+- `negociaciones_leidas` y `filas_leidas`: lo leído al detectarlo;
+- `hora_deteccion_ms`: hora del PC, solo informativa.
+
+El monitor **no detiene ni modifica la corrida**. Desde la línea de comandos:
+
+```
+python3 -m llm.disparador datosShovelTrucksPequenoSinRLnegotiations.csv --regla "{\"regla\": \"cada_n\", \"n\": 100}" --deadline 5000
+```
+
+(`--intervalo S`, `--hasta S`; `--regla` también acepta la ruta de un `.json`.)
+
+### Calibración (`llm/calibrar_disparador.py`)
+
+Reproduce las corridas hechas como si fueran en vivo y prueba una grilla de
+reglas:
+
+```
+python3 -m llm.calibrar_disparador --corridas "<carpeta con base_*>" --salida resultados_llm/calibracion [--grilla grilla.json]
+```
+
+- **La grilla** es una lista de configuraciones de `crear_regla`. Cada una
+  puede llevar la clave opcional `"escenarios": ["pequeno"]` para aplicarse
+  solo a esos escenarios.
+- **La grilla por defecto** (`grilla_por_defecto()`) explora la fase inicial
+  de cada escenario con 379 combinaciones. Ver su docstring y la bitácora.
+- **Salidas:**
+  - `calibracion.csv`;
+  - `calibracion_detalle.csv`;
+  - `fase_inicial.csv`: dónde termina la fase de DISCONFIRM y de "llega al
+    deadline" en cada corrida;
+  - `calibracion_tabla.md`;
+  - `grilla.json`.
+
+**La calibración no elige el criterio:** solo muestra cuándo se dispararía
+cada regla.
+
+---
+
+## 3 y 4. Cliente LLM y LLM falso (`llm/cliente_llm.py`)
+
+```python
+from llm import cliente_llm as cl
+
+cliente = cl.ClienteOllama("nombre-del-modelo", url="http://localhost:11434", semilla=42, keep_alive="5m",
+                           timeout_s=120, techo_ms=15000, tope_negociacion_min=None,  # el de configuracion.json
+                           ruta_registro="corridas/mi_corrida/llm_registro.json", pid_java=None)
+r = cliente.recomendar(resumen, deadline_actual=5000, contexto={"pipeline": "P2", "n_vistas": 120})
+r["llm_deadline_aplicado_ms"]     # el valor a usar (el recomendado o, si fallo, el actual)
+
+falso = cl.LLMFalso(valor=6000)                                   # valor fijo
+falso = cl.LLMFalso(funcion=lambda resumen, deadline: deadline)   # o calculado (regla simple: por definir)
+falso = cl.LLMFalso(valor=6000, latencia_s=0.5, fallas=["json_invalido", None])   # simular errores
+```
+
+### Pedido a Ollama
+
+`POST /api/chat` con estos campos (verificados en docs.ollama.com):
+
+| Campo | Valor |
+|---|---|
+| `stream` | `false` |
+| `format` | Esquema JSON `{deadline_ms: integer, justificacion: string}` |
+| `options.temperature` | 0 |
+| `options.seed` | Configurable (por defecto 42) |
+| `keep_alive` | Configurable (por defecto `"5m"`) |
+| `options.num_ctx` | Configurable (por defecto 4096; `num_ctx=None` no lo envía). Se fija para no depender del valor por defecto del servidor. |
+
+La versión del servidor sale de `/api/version`, el digest del modelo de
+`/api/tags` y la VRAM del modelo de `/api/ps`. Estas consultas quedan fuera de
+la latencia medida.
+
+### Validación
+
+- `deadline_ms` debe ser un **entero** en **[2001, techo]**. El mínimo es fijo:
+  con 2000 ms o menos cambia cómo elige el camión (H24). El techo es
+  configurable y vale 15000 por defecto.
+- Si la respuesta es JSON inválido o queda fuera del intervalo, se reintenta
+  agregando al prompt el motivo del rechazo. Son **3 intentos en total**.
+- Si los 3 fallan se usa el **respaldo**: se mantiene el deadline actual
+  (`llm_uso_respaldo`, `llm_motivo_respaldo`).
+- Avisos que no rechazan el valor (`llm_avisos`):
+  - valor sobre 8000 ms, porque la reserva de descarga dura 8 s;
+  - techo ≥ 17000 con el tope de la negociación activo (H6).
+
+### Registro
+
+`llm_registro.json` es `{"version": 1, "llamadas": [...]}` y se reescribe
+completo después de cada llamada. Cada llamada guarda:
+
+| Grupo | Campos |
+|---|---|
+| Modelo | `llm_modelo`, `llm_modelo_digest`, `llm_ollama_version`, `llm_temperatura`, `llm_semilla` |
+| Resultado | `llm_recomendacion` (lo propuesto, si fue válido), `llm_deadline_aplicado_ms`, `llm_justificacion` |
+| Tiempos | `llm_latencia_ms`: desde que se arma el prompt hasta que la respuesta queda validada |
+| Intentos | `llm_intentos`: prompt, respuesta cruda, error y métricas de Ollama de cada uno |
+| Costo | `llm_costo`: GPU, GPU en reposo, CPU y RAM |
+| Marcas | `marcas_tiempo` en epoch ms, para combinarlas con el tiempo de cada pipeline |
+
+Los nombres `llm_modelo`, `llm_recomendacion` y `llm_latencia_ms` son los que
+ya reserva `configuracion.json`.
+
+### Costo computacional (`llm/medicion_costo.py`)
+
+- **GPU:** un proceso `nvidia-smi -lms 200` durante la llamada. Registra VRAM,
+  uso y potencia (máximo y promedio) y una **estimación** de la energía de la
+  GPU completa (integral por la regla del trapecio). Antes de la llamada mide
+  1 s en reposo; ese valor se registra aparte y no se resta.
+- **CPU y RAM:** con `psutil`, suma los procesos cuyo nombre empieza por
+  `ollama`; también mide el proceso Java si se entrega `pid_java`.
+- **`LLMFalso` no mide costo por defecto** (`medir_costo=False`); se puede
+  activar.
+
+### Línea de comandos
+
+```
+python3 -m llm.cliente_llm probar --corrida corridas/<etiqueta> --modelo <modelo> [--fraccion 0.25] [--registro r.json]
+python3 -m llm.cliente_llm probar --corrida corridas/<etiqueta> --falso 6000 --sin-costo
+python3 -m llm.cliente_llm agregar --salida costo.csv r1.json r2.json ...
+```
+
+`agregar` entrega n, media, mediana, p95 y máximo por modelo de la latencia,
+los tokens, la VRAM, la energía y los reintentos.
+
+---
+
+## Comparar modelos (`llm/comparar_modelos.py`)
+
+Sirve para elegir el modelo. Corre cada modelo candidato sobre los resúmenes
+de las corridas (completas y cortadas al 25 % y al 5 %), con varias
+repeticiones, y guarda el registro de cada llamada. El corte al 5 % se parece
+a lo que el LLM verá en P2 y P3, porque las reglas calibradas se disparan
+entre el 0,7 % y el 7,5 % de la corrida.
+
+**Antes de correrlo:**
+1. Descarga los modelos: `ollama pull <modelo>`.
+2. Cierra lo que use la GPU (juegos, capturadora, navegador con video): se
+   mide la VRAM y la energía de la GPU completa.
+
+```
+python3 -m llm.comparar_modelos --corridas "<carpeta con base_*>" --salida resultados_llm/comparacion_modelos
+python3 -m llm.comparar_modelos --corridas "<carpeta>" --salida <otra carpeta> --falso 6000 --repeticiones 1   # ensayo sin Ollama
+```
+
+**Opciones:**
+
+| Opción | Por defecto |
+|---|---|
+| `--modelos a,b,c` | La lista corta: `qwen2.5:3b`, `llama3.2:3b`, `qwen3:4b-instruct-2507-q4_K_M`, `phi4-mini:3.8b` |
+| `--repeticiones` | 3 |
+| `--fracciones` | `1,0.25,0.05` (1 = corrida completa) |
+| `--num-ctx` | 4096 |
+| `--semilla` | 42 |
+| `--linea-base` | 1 s de GPU en reposo antes de cada llamada |
+| `--sin-costo` | Desactiva la medición de costo |
+| `--url` | `http://localhost:11434` |
+
+**Comportamiento:**
+- Comprueba que Ollama responda y que los modelos estén descargados.
+- Antes de cada modelo saca de la memoria los que estén cargados, para que la
+  VRAM medida sea solo la de ese modelo y la primera llamada mida la carga en
+  frío.
+- Se niega a escribir en una carpeta de salida que no esté vacía.
+- Con la línea base de 1 s, cada llamada dura al menos 1 s.
+- Con 4 modelos, 45 resúmenes (15 corridas × 3 cortes) y 3 repeticiones son
+  540 llamadas: unos 25 a 60 minutos, según el modelo (estimación).
+
+**Salidas:**
+
+| Archivo | Contenido |
+|---|---|
+| `respuestas.csv` | Una fila por llamada. |
+| `resumen_modelos.csv` y `comparacion_tabla.md` | Por modelo: % válido al primer intento, reintentos, % de respaldo, % determinista, valores propuestos (distintos, rango, mediana por escenario y por corte, cambio entre la corrida completa y los cortes), latencia p50 y p95, carga en frío, tokens, tokens/s, VRAM y energía. |
+| `costo.csv` | La agregación de `agregar_registros()`. |
+| `parametros.json` | Los parámetros del ensayo. |
+| `registros/<modelo>.json` | El registro completo de cada llamada. |
+
+La comparación dice qué modelo es **viable, estable y barato**. **No dice cuál
+mejora el plan**: para eso hacen falta el objetivo del prompt y los
+pipelines.
+
+## Plantillas del prompt (`llm/plantillas/`)
+
+- **`prompt_deadline.txt`** (borrador). Las líneas que empiezan con `#` no se
+  envían. Variables: `$deadline_actual`, `$minimo`, `$techo`,
+  `$tolerancia_ms` y `$resumen_json`. `$tolerancia_ms` debe coincidir con la
+  del resumen (`ClienteLLM(tolerancia_ms=...)`, por defecto 10).
+- **`reintento_deadline.txt`**: el texto que se agrega en cada reintento.
+- **El prompt no le dice al modelo qué es un buen plan:** no define el
+  objetivo (toneladas, ciclos, uso de palas, duración de la negociación u
+  otro). Definirlo es una decisión pendiente.
+
+## Pruebas
+
+```
+python3 pruebas/correr_pruebas.py
+```
+
+Las pruebas de estas piezas están en `pruebas/test_llm.py` (paso 5) y no
+necesitan Ollama. Las que usan corridas reales se activan con la variable de
+entorno `TDS_CORRIDAS`, apuntando a la carpeta de las corridas base. En
+PowerShell:
+
+```
+$env:TDS_CORRIDAS = "C:\ruta\a\Corridas TDS-MARL"
+python pruebas/correr_pruebas.py
+```
+
+## Limitaciones conocidas
+
+- **No probado contra un Ollama real.** Solo con un servidor HTTP falso que
+  imita la documentación.
+- **No probado durante una corrida real de JADE.** El monitor y la lectura en
+  vivo se probaron reproduciendo archivos escritos en trozos.
+- **No probado con carga real.** Las métricas de GPU solo se probaron con un
+  `nvidia-smi` falso y con la línea base en reposo; las de CPU/RAM, con
+  procesos de Python.
+- **El release no incluye `llm/`** (`empaquetar_release.py` copia una lista
+  fija de archivos). `correr_pruebas.py` omite el paso 5 cuando falta
+  `pruebas/test_llm.py`.

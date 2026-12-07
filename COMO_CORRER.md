@@ -6,6 +6,8 @@ Cada corrida del sistema negocia el plan inicial, deja sus resultados en
 corridas con distintos parámetros **sin editar el código ni recompilar**, se
 describe el lote en un archivo JSON y se lanza con `correr_lote.py`.
 
+Piezas del componente LLM (resumen de logs, disparador, cliente Ollama y LLM falso): ver [llm/LEEME.md](llm/LEEME.md).
+
 ## 1. Requisitos
 
 - Java (JDK) con `javac` y `java` en el `PATH`. El código se compila con

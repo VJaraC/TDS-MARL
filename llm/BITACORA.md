@@ -737,57 +737,528 @@ Estas tres cosas se acordaron en el mensaje de cierre del usuario
   negociación u otro). Hay que dejarlo anotado en la plantilla y en
   `LEEME.md`. Definir ese objetivo es decisión del usuario (ver abajo).
 
-## Pendientes y decisiones abiertas (al cierre del 2026-12-01)
+## 2026-12-07 · E12. Etapa 6: calibración, ejemplos y documentación
+
+### Contexto y decisiones previas
+
+- **[ejecutado]** Al retomar: el usuario ya había hecho el commit de cierre
+  (`a377270`) y el push de la rama a `origin`. Había una carpeta sin
+  seguimiento, `.ua/` (4,6 MB, creada el 2-dic por el plugin
+  Understand-Anything, no por este trabajo); **[decisión]** el usuario pidió
+  borrarla y se borró. Nunca estuvo en un commit.
+- **[decisión]** Ante la pregunta de por qué el resumen tiene esos
+  indicadores y no otros, se explicó la razón de cada uno (casi todos vienen
+  de la especificación original) y las alternativas: rechazos promedio, más
+  indicadores por pala, avance desde `schedules.csv`, métricas del plan solo
+  en P1. **No se cambió el resumen.**
+- **[decisión]** El usuario aceptó la recomendación de terminar la etapa 6
+  antes de elegir el modelo. Mientras tanto puede instalar Ollama, y conviene
+  definir el objetivo del prompt antes de comparar modelos.
+- **[decisión]** El usuario pidió hacer la etapa 6 completa. La grilla ya
+  estaba aprobada (E11, con el umbral 0,7), así que se corrió sin una pausa
+  intermedia.
+- **Sigue vigente la regla de E11: no hago commits.** Todo lo de esta etapa
+  queda **sin commit** para que el usuario lo haga.
+
+### Qué se hizo
+
+1. **Clave `"escenarios"`** en `llm/calibrar_disparador.py`
+   (`separar_escenarios()`): una combinación con esa clave solo se aplica a
+   las corridas de esos escenarios. La clave se quita antes de crear la
+   regla. Una lista vacía o que no sea de textos da `ValueError`.
+2. **Grilla ajustada** en `grilla_por_defecto()`; reemplaza la de 91
+   combinaciones de E7, cuya definición queda documentada allí. Valores como
+   en E11: 379 combinaciones (89 pequeño, 145 mediano, 145 grande), umbral
+   0,7 incluido en "llega al deadline" y DISCONFIRM, y solo pares con
+   calentamiento ≥ ventana (`pares_ventana_calentamiento()`).
+3. **Fase inicial por corrida** (`fase_inicial()`, `fases()`): total de
+   eventos, negociación en que ya ocurrió al menos el 90 % (el evento número
+   ⌈0,9 × total⌉) y negociación del último. Se escribe en `fase_inicial.csv`
+   y en la tabla.
+   - **Diferencia con E10 [ejecutado]:** la tabla de E10 tomaba el evento
+     número ⌊0,9 × total⌋, que con pocos eventos queda antes. Con la nueva
+     definición, el 90 % de los DISCONFIRM del pequeño queda en 22–27 (no
+     17–22), y en el pequeño r03 cae en la 153: tiene solo 9 DISCONFIRM y el
+     noveno es tardío.
+4. **La tabla de calibración** ahora tiene una sección por escenario, con la
+   fase inicial de cada corrida y una fila por combinación. Las notas dicen
+   que la causa de la concentración al comienzo **no está verificada**.
+5. **Prompt:**
+   - La tolerancia es la variable `$tolerancia_ms`. El valor viene de
+     `ClienteLLM(tolerancia_ms=...)`, por defecto 10, y se registra en
+     `llm_limites.tolerancia_ms`.
+   - Se agregó, como comentario (no se envía), la **nota de que el prompt no
+     le dice al modelo qué es un buen plan**.
+   - **[deducido]** La frase con definiciones se mantuvo; falta tu
+     confirmación.
+6. **`resultados_llm/`** (401 KB):
+   - `calibracion/` con los 5 archivos de salida;
+   - `ejemplos_resumen/` con el resumen de r01 de cada escenario, completo y
+     al 25 %, más `tamanos.csv`;
+   - un `LEEME.md` que dice cómo se generó cada archivo.
+
+   Los ejemplos se generaron con la misma línea de comandos que documenta el
+   manual.
+7. **`llm/LEEME.md`** (manual de uso) y **una línea en `COMO_CORRER.md`** con
+   el enlace **[decisión, duda 24]**.
+
+### Resultados de la calibración (**[ejecutado]**, descriptivos)
+
+379 combinaciones × 15 corridas en 5,2 s. **No se elige ningún criterio**: lo
+que sigue es lo que muestran los datos.
+
+**Fase inicial** (`fase_inicial.csv`): negociación en que ya ocurrió el 90 %
+y la del último evento:
+
+| Escenario | DISCONFIRM 90 % | DISCONFIRM último | "Llega" 90 % | "Llega" último |
+|---|---|---|---|---|
+| Pequeño | 22–27 (r03: 153) | 22–31 (r03: 153) | 26–35 | 29–39 (r03: 159) |
+| Mediano | 124–133 | 329–1.037 | 133–146 | 345–1.047 |
+| Grande | 306–384 | 514–1.547 | 320–400 | 533–1.567 |
+
+**Umbrales bajos (0,1 a 0,3) en "llega" y DISCONFIRM.** Hay 147
+combinaciones que se disparan en las 5 corridas de su escenario. En 129 de
+ellas, las 5 corridas se disparan **exactamente en la primera evaluación**,
+la negociación `max(calentamiento, ventana)`. Con esos umbrales, el momento
+del disparo lo fijan la ventana y el calentamiento, no el umbral (lo que se
+esperaba en E10).
+
+**Umbrales 0,5 y 0,7** (cuántos pares se disparan en 5 de 5 / en algunas /
+en ninguna corrida):
+
+| | Pequeño (6 pares) | Mediano (10 pares) | Grande (10 pares) |
+|---|---|---|---|
+| "Llega" 0,5 | 0 / 6 / 0 | 8 / 2 / 0 | 10 / 0 / 0 |
+| "Llega" 0,7 | 0 / 2 / 4 | 5 / 4 / 1 | 4 / 6 / 0 |
+| DISCONFIRM 0,5 | 0 / 2 / 4 | 5 / 1 / 4 | 0 / 6 / 4 |
+| DISCONFIRM 0,7 | 0 / 0 / 6 | 0 / 2 / 8 | 0 / 0 / 10 |
+
+**Momento del disparo.** En las reglas de "llega" y DISCONFIRM, la mediana
+de la fracción vista al dispararse queda entre 0,7 % y 7,5 % de la
+negociación según el escenario y el par: todas se disparan muy al comienzo.
+
+**Sin ganador.**
+- Con 0,5 se dispara en las 5 corridas, en la primera evaluación.
+- Con 0,9 también en las 5, pero más tarde (mediana de la negociación del
+  disparo): 37–56 en el pequeño, 168–302 en el mediano y 2.104–2.375 en el
+  grande (47–54 % de la corrida).
+
+**Cierre por deadline.** Nunca se dispara en las 5 corridas de un escenario;
+con 0,2 no se dispara en ninguna corrida del mediano.
+
+**Combinaciones.** Las dos de cada escenario se disparan en las 5 corridas,
+en su primera evaluación (negociación 20 / 50 / 100). Hay una excepción: la
+combinación "O" del mediano (R233) se dispara en la 54 en una corrida.
+**[deducido]** Con esos valores no aportan información distinta de sus
+reglas por separado.
+
+**[deducido]** Si se quiere un disparo que no esté fijado por la ventana y
+el calentamiento, los datos apuntan a umbrales de 0,5 o más en "llega al
+deadline" (mediano y grande) o a "sin ganador" con 0,9. Es una lectura de los
+datos, **no una recomendación de criterio**: el criterio lo decide el
+usuario.
+
+### Ejemplos del resumen (**[ejecutado]**)
+
+| Corrida | Completo: caracteres / tokens est. | Al 25 % | Prompt completo (con el resumen) |
+|---|---|---|---|
+| base_pequeno_r01 | 2.196 / 628 | 2.179 / 623 | ~980 tokens est. |
+| base_mediano_r01 | 2.576 / 736 | 2.570 / 735 | ~1.090 tokens est. |
+| base_grande_r01 | 2.981 / 852 | 2.971 / 849 | ~1.200 tokens est. |
+
+Tokens = caracteres / 3,5, solo una estimación.
+
+### Pruebas y resultados (**[ejecutado]**)
+
+- `pruebas/test_llm.py`: 68 pruebas (4 más que en la etapa 5). Son nuevas:
+  - la clave `"escenarios"`;
+  - `fase_inicial()` con resultado conocido;
+  - la tolerancia en el prompt y la nota del objetivo;
+  - con corridas reales, que la fase inicial cuadre con `resumen_plan.json`
+    (total de DISCONFIRM y negociaciones) y con `pct_llega_deadline` del
+    resumen.
+
+  También se reescribieron la prueba de la grilla (379; por escenario 89,
+  145 y 145; calentamiento ≥ ventana; primera evaluación dentro de 30, 150 y
+  300) y la de las salidas del calibrador (agrega `fase_inicial.csv` y la
+  nueva tabla).
+- `python pruebas/correr_pruebas.py` con `TDS_CORRIDAS`: **155 pruebas (87 +
+  68), todas pasan** (1 se salta en `test_correr_lote`). Además, `test_llm`
+  corrió sin avisos con `-W error::ResourceWarning` cuando tenía 67 pruebas,
+  sin `TDS_CORRIDAS` (antes de agregar la prueba de la fase inicial con
+  corridas reales).
+- `git diff --exit-code 41eedc7 -- '*.java'` vacío.
+
+### Archivos de la etapa (sin commit)
+
+- Modificados: `llm/calibrar_disparador.py`, `llm/cliente_llm.py`,
+  `llm/plantillas/prompt_deadline.txt`, `pruebas/test_llm.py`,
+  `COMO_CORRER.md` y `llm/BITACORA.md`.
+- Nuevos: `llm/LEEME.md` y `resultados_llm/` (`LEEME.md`, `calibracion/`,
+  `ejemplos_resumen/`).
+
+## 2026-12-07 · E13. Material de estudio fuera del repositorio
+
+- **[decisión]** El usuario pidió material para entender el sistema
+  completo y eligió una página explicativa; después pidió una versión en
+  pizarra para poder rayarla.
+- **Página "Mapa de TDS-MARL"** (artifact privado de claude.ai, no está en el
+  repo): https://claude.ai/artifact/U19CWdMRRUcqf2cR8XGk6e. Contiene:
+  - el plano del sistema (experimentos → JADE → registros → piezas LLM →
+    pipelines);
+  - una negociación en una línea de tiempo de 0 a 5000 ms;
+  - qué deja cada corrida;
+  - las cuatro piezas;
+  - los tres pipelines;
+  - la fase inicial a escala;
+  - el estado por etapa, un glosario y el orden de lectura.
+
+  **[ejecutado]** Las cifras salen de las 15 corridas base y de
+  `resultados_llm/`. Al revisar el texto se corrigió una afirmación:
+  "código original sin cambios" pasó a "esta rama no lo toca", porque ramas
+  anteriores sí modificaron archivos Java autorizados. El archivo fuente
+  quedó en el scratchpad de la sesión.
+- **Pizarra "Pizarra TDS-MARL"** (artifact de tipo Whiteboard, privado):
+  https://claude.ai/artifact/MUb89rUwGAvWRuYDGxS8cf. Tiene el mismo plano en
+  bloques movibles, los pipelines con contorno rojo, las cuatro decisiones
+  pendientes en amarillo y un enlace a la página.
+- Se explicó qué es un DISCONFIRM (respuesta en el chat, sin cambios en el
+  repo): **[leído]** `TruckAgent.java:477` y hallazgos H19, H20 y H21.
+
+## 2026-12-07 · E14. Elección del modelo LLM: método, `num_ctx` y script de comparación
+
+### Datos del equipo (**[ejecutado]**)
+
+- `nvidia-smi`: GTX 1660 Ti con **6.144 MiB** de VRAM total y 1.679 MiB
+  ocupados en reposo, así que quedan **~4,4 GB libres**. Con esto se confirma
+  el supuesto de 6 GB de E12.
+- La captura de llmfit que mandó el usuario muestra Ryzen 5 5500 (12 hilos),
+  15,9 GB de RAM y "Ollama ✓ (0 installed)". Pero desde la terminal de esta
+  sesión `ollama --version` no se reconoce. **[deducido]** Puede estar
+  instalado fuera del PATH de esta terminal; el usuario lo va a confirmar.
+
+### Lo que dice la documentación de Ollama (**[leído]**, docs.ollama.com y ollama.com, 2026-12-07)
+
+- Tamaños de descarga (Q4_K_M):
+  - `qwen2.5:3b` 1,9 GB; `qwen2.5:7b` 4,7 GB;
+  - `llama3.2:3b` 2,0 GB;
+  - `qwen3:4b-instruct-2507-q4_K_M` 2,5 GB (variante sin "thinking");
+  - `phi4-mini:3.8b` 2,5 GB;
+  - `gemma3:4b` 3,4 GB (multimodal);
+  - `granite4:micro` 2,1 GB.
+- Contexto por defecto: el FAQ dice 4.096 tokens, y la página de contexto
+  dice que con menos de 24 GiB de VRAM es 4k. Se fija por pedido con
+  `options.num_ctx`.
+- La página de importación solo cubre GGUF y Safetensors. AWQ y GPTQ no
+  aparecen.
+
+### Método propuesto para elegir el modelo (aceptado por el usuario)
+
+- **Fase A, condiciones obligatorias.** Descartan la mayoría de la lista de
+  llmfit, cuyo "Score" no sirve para esto.
+  - Que sea GGUF de la biblioteca oficial de Ollama: reproducible por digest.
+  - Que quepa entero en ~4 GB de VRAM junto con el contexto: así no se
+    reparte con la CPU y no compite con JADE.
+  - Que sea instruct general, sin fine-tunes de terceros.
+  - Sin "thinking", o con forma de desactivarlo.
+  - Contexto de 4.096 tokens o más.
+- **Lista corta:** `qwen2.5:3b`, `llama3.2:3b`,
+  `qwen3:4b-instruct-2507-q4_K_M` y `phi4-mini:3.8b`; opcional,
+  `granite4:micro`. Descartados: `qwen2.5:7b` (no cabe entero) y
+  `gemma3:4b` (multimodal y más grande).
+- **Fase B, medición** con las herramientas propias: robustez,
+  determinismo, sensibilidad y costo, sobre los resúmenes de las 15
+  corridas (completas y al 25 %) con 3 repeticiones.
+- **Límite del método [deducido]:** esta comparación decide qué modelo es
+  viable, estable y barato, no cuál mejora el plan. Para eso hacen falta el
+  objetivo del prompt y los pipelines. Llevar dos modelos a los experimentos
+  queda como opción del usuario.
+- **[decisión]** El usuario descarga los modelos (`ollama pull`) mientras yo
+  preparo el script. Las descargas las hace él.
+
+### Cambio en el cliente: `num_ctx` explícito
+
+- `ClienteOllama(num_ctx=4096)` envía `options.num_ctx` y lo registra en
+  `llm_num_ctx`; `num_ctx=None` no lo envía. `LLMFalso` registra `null`. La
+  línea de comandos `probar` acepta `--num-ctx`.
+- Por qué: el valor por defecto del servidor depende de la versión y de la
+  VRAM. Sin fijarlo, los experimentos no serían reproducibles y un prompt
+  largo podría cortarse sin aviso.
+- Alternativa descartada: confiar en el defecto del servidor.
+- **[ejecutado]** Se actualizó la prueba del cuerpo del pedido y se agregó
+  `test_num_ctx` (valor propio, `None`, valores inválidos y `null` en el
+  falso).
+
+### Script de comparación: `llm/comparar_modelos.py`
+
+- Por cada modelo, corrida, corte y repetición, pide una recomendación con
+  el cliente de siempre y guarda el registro completo.
+- Las repeticiones van por fuera (todas las corridas, luego otra vuelta), para
+  no repetir el mismo prompt seguido.
+- Antes de cada modelo descarga de memoria los modelos cargados
+  (`POST /api/generate` con `keep_alive` 0), para que la VRAM medida sea solo
+  la de ese modelo y la primera llamada mida la carga en frío. **[deducido]**
+  Esa forma de descargar un modelo es la del FAQ de Ollama; no se ha probado
+  contra un servidor real.
+- Comprueba antes de empezar que Ollama responde y que los modelos están
+  descargados; si falta alguno, dice qué `ollama pull` correr.
+- **Métricas por modelo** (`resumen_modelos.csv` y `comparacion_tabla.md`):
+  - % válido al primer intento, reintentos y % de respaldo;
+  - % determinista: (corrida, corte) con todas las repeticiones iguales;
+  - valores distintos, mínimo, mediana y máximo; mediana por escenario;
+    cambio entre la corrida completa y la cortada;
+  - latencia p50 y p95 sin la primera llamada, carga en frío, tokens del
+    prompt, tokens/s, VRAM del modelo y de la GPU, energía.
+- Se niega a escribir en una carpeta de salida que no esté vacía, para no
+  mezclar ensayos. Con `--falso VALOR` funciona sin Ollama.
+
+### Pruebas y ensayo (**[ejecutado]**)
+
+- **Pruebas nuevas en `pruebas/test_llm.py`:**
+  - `test_num_ctx`;
+  - la clase `ComparacionModelos`, con 5 pruebas: preparar y comparar con dos
+    LLM falsos, determinismo y respaldo, verificar y descargar modelos con el
+    servidor falso, y la línea de comandos con el falso y con el servidor
+    falso;
+  - con corridas reales, que salgan 30 resúmenes de menos de 1.000 tokens
+    estimados cada uno.
+- **Ajustes al servidor falso de Ollama:** ahora responde a
+  `POST /api/generate` (la descarga de un modelo) y lo anota aparte.
+- **Corrección durante las pruebas:** las medianas enteras salían como
+  `6500.0`; ahora quedan como enteros, igual que en el resumen de logs.
+- **Corrección después del ensayo:** la tabla mostraba "None" en la carga en
+  frío y en la versión de Ollama cuando se usa el LLM falso.
+- **Ensayo sobre las 15 corridas reales** con el LLM falso, un modelo, una
+  repetición y la medición de costo activada, con la salida en el scratchpad
+  (no en el repo):
+  - 30 llamadas en 31 s, casi todo por la línea base de 1 s por llamada;
+  - la GPU quedó en `null` en cada llamada, con aviso, porque la llamada falsa
+    dura menos de 1 ms.
+- **Duración estimada de la comparación real [deducido]:** 4 modelos × 30
+  resúmenes × 3 repeticiones = 360 llamadas, de al menos 1 s cada una más la
+  latencia del modelo. Unos 15 a 40 minutos, según el modelo.
+- **Suite completa** (`python pruebas/correr_pruebas.py` con `TDS_CORRIDAS`):
+  **162 pruebas (87 + 75), todas pasan** (1 se salta en `test_correr_lote`).
+  `git diff --exit-code 41eedc7 -- '*.java'` vacío.
+- **Documentación:** `llm/LEEME.md` tiene una sección "Comparar modelos" y
+  la fila de `options.num_ctx` en la tabla del pedido a Ollama.
+
+### Preguntas del usuario durante esta etapa
+
+- **¿Puede usar la capturadora y jugar mientras tanto?** Sí, mientras solo
+  se escribe código y se corren pruebas con el LLM falso. **No** durante la
+  comparación real: la captura usa GPU, VRAM y CPU y contaminaría la VRAM
+  libre, la energía (se mide la GPU completa) y la latencia. El manual lo
+  anota en "Antes de correrlo".
+- **¿Hay que definir el disparador para comparar modelos?** No. La
+  comparación usa resúmenes en puntos fijos (corrida completa y cortada al
+  25 %), y lo que mide depende del modelo y del resumen, no del momento de la
+  consulta. El disparador hará falta para P2 y P3.
+  - **Opción [deducido], aplicada después en E15:** las reglas calibradas se disparan
+    entre el 0,7 % y el 7,5 % de la corrida (E12). Un tercer corte cerca de
+    ese punto (`--fracciones 1,0.25,0.05`) haría que los resúmenes se
+    parezcan más a los que el LLM verá en P2/P3. Lo decide el usuario.
+- **Ninguno de estos cambios tiene commit todavía**, igual que la etapa 6
+  (regla de E11).
+
+## 2026-12-07 · E15. Tercer corte (5 %) en la comparación de modelos
+
+- **[decisión]** El usuario delegó la decisión: "si tú crees que el tercer
+  corte es mejor para probar el rendimiento, hagámoslo". Lo recomendé y se
+  aplicó.
+- **Por qué:** en P2 y P3 el LLM se consultará muy temprano, porque las
+  reglas calibradas se disparan entre el 0,7 % y el 7,5 % de la corrida (E12).
+  Un resumen al 5 % se parece más a lo que el modelo verá de verdad que uno
+  al 25 % o el de la corrida completa.
+- **Alternativas descartadas:**
+  - Reemplazar el 25 % por el 5 %: se perdería un punto intermedio.
+  - No agregar el corte: la comparación no probaría al modelo con resúmenes
+    como los de P2 y P3.
+- **Costo [deducido]:** 50 % más de llamadas. 4 modelos × 45 resúmenes × 3
+  repeticiones = 540 llamadas, unos 25 a 60 minutos.
+- **[ejecutado] Cómo son los resúmenes al 5 %** (r01 y r03 de cada
+  escenario): cubren ~1 minuto de negociación (75–235 negociaciones vistas) y
+  ocupan 624–826 tokens estimados. Son muy distintos a los de la corrida
+  completa:
+
+  | Escenario | DISCONFIRM | Llegan al deadline | Sin propuestas |
+  |---|---|---|---|
+  | Pequeño | 10–16 % | 14–21 % | 51–65 % |
+  | Mediano y grande | 32–40 % | 48–61 % | 0 % |
+
+  Esa variedad sirve para medir la sensibilidad de cada modelo.
+- **Cambios en `llm/comparar_modelos.py`:**
+  - constante `FRACCIONES = (1.0, 0.25, 0.05)`, que es el valor por defecto
+    de `--fracciones` y de `preparar_resumenes()`;
+  - nuevas columnas `mediana_corte_<f>` (mediana de la recomendación por
+    corte) y una tabla "por corte" en `comparacion_tabla.md`;
+  - la columna "cambio completo/25 %" pasó a llamarse "cambio completo vs
+    cortes", porque ahora junta los dos cortes.
+- **[ejecutado] Pruebas:**
+  - se actualizó la prueba de la línea de comandos (12 llamadas por modelo en
+    vez de 8, columnas por corte, `fracciones` en `parametros.json`);
+  - se agregó la comprobación de las medianas por corte;
+  - ensayo con el LLM falso sobre las 15 corridas: 45 resúmenes por
+    repetición;
+  - suite completa con `TDS_CORRIDAS`: **162 pruebas, todas pasan** (1 se
+    salta); `git diff --exit-code 41eedc7 -- '*.java'` vacío.
+- `llm/LEEME.md` actualizado: cortes por defecto, 540 llamadas y su tiempo
+  estimado.
+
+## 2026-12-07 · E16. Preparación del equipo y primera llamada real a Ollama
+
+### Cierre de procesos (pedido del usuario)
+
+- **[decisión]** El usuario descargó los 4 modelos y pidió cerrar todo lo que
+  no hiciera falta para la comparación.
+- **Revisión previa [ejecutado]:** procesos con ventana, los que más RAM
+  usan y los que aparecen en la GPU (`nvidia-smi --query-compute-apps`).
+- **Cerrados [ejecutado]:**
+  - el navegador Zen, con cierre normal (`CloseMainWindow`) para que guarde
+    la sesión;
+  - Steam, con `steam.exe -shutdown`;
+  - Discord, Spotify, WhatsApp y Teams, detenidos (son apps de bandeja que
+    guardan su estado en la nube).
+
+  Ninguno quedó abierto.
+- **No se tocaron**, a propósito:
+  - Windows y su shell (explorer y los hosts del sistema);
+  - Microsoft Defender (`MsMpEng`), por seguridad;
+  - Riot Vanguard y MSI Center, utilidades de sistema del usuario;
+  - Ollama;
+  - la app de Claude, desde donde se trabaja (también usa un poco de GPU).
+- **Efecto [ejecutado]:** la VRAM ocupada bajó de 1.949 a 602 MiB, y la
+  libre subió de ~4,2 a ~5,4 GB.
+  - **Hallazgo:** con el uso normal del PC (navegador, Discord, etc.) el
+    modelo tendría ~1,3 GB menos de VRAM disponible que en la comparación.
+    Los resultados de VRAM son en condiciones "limpias".
+
+### Estado base antes de comparar (**[ejecutado]**)
+
+- **GPU:** 604 MiB ocupados, 0 % de uso, ~27–30 W.
+- **CPU:** 7 % de carga.
+- **RAM:** 9,7 GB libres.
+- **Ollama:** sin modelos cargados.
+- **Ollama 0.40.21** responde en `localhost:11434` con los 4 modelos. Digests
+  según `/api/tags`:
+
+  | Modelo | Digest |
+  |---|---|
+  | `qwen2.5:3b` | `357c53fb659c…` |
+  | `llama3.2:3b` | `a80c4f17acd5…` |
+  | `qwen3:4b-instruct-2507-q4_K_M` | `0edcdef34593…` |
+  | `phi4-mini:3.8b` | `78fad5d182a7…` |
+
+  `ollama.exe` está en `%LOCALAPPDATA%\Programs\Ollama`, pero no en el PATH
+  de la terminal de esta sesión. No importa: el cliente usa HTTP.
+
+### Primera llamada real (prueba de humo con `qwen2.5:3b`, pequeño r01 al 5 %)
+
+- **[ejecutado]** El cliente funciona contra el Ollama real:
+  - la respuesta fue JSON válido al primer intento (4000 ms, con
+    justificación);
+  - Ollama informó todos los campos esperados (tiempos, tokens,
+    `prompt_eval_cached_count`, digest, versión);
+  - `num_ctx` = 4096 llegó al servidor (`n_ctx_slot = 4096` en su
+    registro).
+- **Hallazgo 1 [ejecutado]: la primera llamada tardó 105,7 s.**
+  - Desglose: carga 41,3 s, evaluación del prompt 46,3 s (26,6 tokens/s) y
+    generación 16,1 s (4,8 tokens/s).
+  - El registro de Ollama (`%LOCALAPPDATA%\Ollama\server.log`) muestra el
+    modelo **entero en la GPU** (37/37 capas en CUDA0, 2.063 MiB proyectados
+    de 5.134 libres).
+  - Dos llamadas siguientes, con el modelo cargado: **5,3 y 6,7 s**, con
+    ~93 tokens/s de generación, ~2,5–3 s de evaluación del prompt y ~5 ms
+    de carga.
+  - **[deducido] Causa probable:** un costo de primera vez después de
+    instalar (lectura del modelo del disco y preparación del backend CUDA).
+    No se verificó cuál de las dos pesa más.
+  - **Implicancia para P2/P3 [deducido]:** conviene cargar el modelo antes de
+    que el disparador consulte (una llamada de calentamiento o
+    `keep_alive`), para que la primera consulta no sume ~1 a 2 minutos a la
+    negociación.
+- **Hallazgo 2 [ejecutado]: la estimación de tokens se queda corta.**
+  - El prompt real midió 1.229 tokens (pequeño al 5 %) y 1.407–1.410
+    (mediano al 25 % y completo).
+  - La estimación caracteres / 3,5 daba ~980 y ~1.090: **subestima en ~25–30 %**
+    con este modelo.
+  - Sigue cabiendo de sobra en `num_ctx` = 4096.
+  - La cifra real queda en cada registro (`tokens_prompt`).
+- **Hallazgo 3 [ejecutado]:** con el modelo cargado, la GPU llegó a ~128 W de
+  potencia máxima, contra ~28 W en reposo.
+- **Recomendaciones de la prueba (solo como ejemplo, no son resultados):**
+  4000, 4000 y 5001 ms. La justificación de la primera habla de un
+  "equilibrio" sin datos del resumen. **[deducido]** Sin un objetivo en el
+  prompt, el modelo no tiene contra qué razonar (ver pendiente "objetivo del
+  prompt").
+
+### Comparación completa
+
+- **[ejecutado]** Se lanzó en segundo plano:
+  `python -m llm.comparar_modelos --corridas <corridas base> --salida resultados_llm/comparacion_modelos`.
+  - Parámetros: 4 modelos, 45 resúmenes (15 corridas × cortes 1, 0,25 y
+    0,05), 3 repeticiones = 540 llamadas, `num_ctx` 4096, semilla 42,
+    temperatura 0, medición de costo con línea base de 1 s.
+- **Duración estimada [deducido]:** 60 a 75 minutos.
+- Los resultados van en la entrada siguiente.
+
+## Pendientes y decisiones abiertas (al 2026-12-07)
 
 ### Decide el usuario
 
-- **Qué LLM usar**: modelo, tamaño y cuantización. Ollama todavía no está
-  instalado.
-- **Criterio del disparador**: qué regla y con qué parámetros. Se decidirá
-  con la calibración de la etapa 6. No he tomado ninguna decisión sobre esto.
-- **Regla simple de la línea base** (la función que usará `LLMFalso`): hoy
-  solo existe el mecanismo `funcion=`, sin regla **[decisión, duda 22]**.
-- **Objetivo del prompt**: qué debe considerar el LLM como un buen plan (ver
-  la nota de arriba).
-- **Confirmar que la frase con definiciones queda en el prompt** (con la
+- **Qué LLM usar**: modelo, tamaño y cuantización. Método y lista corta en
+  E14. Primero hay que descargar los candidatos y correr
+  `llm/comparar_modelos.py`. **[ejecutado]** La GPU tiene 6.144 MiB de VRAM,
+  con ~4,4 GB libres en reposo.
+- **Criterio del disparador**: qué regla y con qué parámetros, con los datos
+  de `resultados_llm/calibracion/`. No he tomado ninguna decisión.
+- **Regla simple de la línea base** (la función de `LLMFalso`): hoy solo
+  existe el mecanismo `funcion=` **[decisión, duda 22]**.
+- **Objetivo del prompt**: qué debe considerar el LLM como un buen plan. La
+  comparación de robustez y costo no lo necesita; la elección definitiva del
+  modelo y los pipelines sí.
+- **Confirmar que la frase con definiciones queda en el prompt** (ya con la
   tolerancia como variable).
 - **Confirmar que `LLMFalso` no mida costo por defecto** (E9).
-- **Si el release** (`empaquetar_release.py`) debe incluir `llm/`; hoy no lo
-  incluye (**[leído]** `empaquetar_release.py:54`).
+- **Si el release** (`empaquetar_release.py`) debe incluir `llm/`
+  (**[leído]** `empaquetar_release.py:54`).
 - **Cómo llenar los campos `llm_*` de `configuracion.json`**: queda para los
   pipelines, sin tocar Java **[decisión, duda 25]**.
+- **Hacer el commit y el push** de la etapa 6 y de E13–E15 (regla de E11).
 
 ### Hago yo
 
-- **Etapa 6 completa** (lista de 7 puntos de arriba), incluida la grilla con
-  0,7, la tolerancia como variable del prompt y la nota sobre el objetivo.
-- **Probar `ClienteOllama` contra un Ollama real** cuando esté instalado:
-  versión y digest; que los nombres de los campos coincidan con la
-  documentación; si informa `prompt_eval_cached_count`; el comportamiento con
-  modelos que "piensan" (`think`); tiempos y tokens reales; el tamaño real
-  del prompt en tokens (`prompt_eval_count`), para compararlo con la
-  estimación caracteres / 3,5.
+- **Correr la comparación de modelos** (`llm/comparar_modelos.py`, cortes 1,
+  0,25 y 0,05; 540 llamadas) cuando el usuario tenga Ollama funcionando y
+  los modelos descargados, con la capturadora y los juegos cerrados.
+- **Probar `ClienteOllama` contra un Ollama real** cuando esté instalado. La
+  comparación cubre casi todo esto; falta además comprobar la descarga con
+  `keep_alive` 0:
+  - versión y digest;
+  - que los campos coincidan con la documentación;
+  - `prompt_eval_cached_count` y el comportamiento con `think`;
+  - tiempos y tokens reales;
+  - el tamaño real del prompt (`prompt_eval_count`) frente a la estimación
+    caracteres / 3,5.
 
 **No probado todavía** (**[deducido]** que funciona, sin comprobarlo):
 
-- `ClienteOllama` contra un servidor real: solo se probó con un servidor HTTP
-  falso que imita la documentación.
-- Las métricas de GPU durante una llamada real a un LLM: solo se probaron con
-  un `nvidia-smi` falso y con la línea base en reposo de la GPU real.
-- CPU y RAM de procesos de Ollama reales: en este PC no hay ninguno; solo se
-  probó con procesos de Python.
-- El monitor en vivo durante una corrida real de JADE: solo se probó
-  reproduciendo archivos ya escritos, en trozos.
+- `ClienteOllama` contra un servidor real: solo con un servidor HTTP falso
+  que imita la documentación.
+- Las métricas de GPU durante una llamada real a un LLM: solo con un
+  `nvidia-smi` falso y con la línea base en reposo de la GPU real.
+- CPU y RAM de procesos de Ollama reales: solo con procesos de Python.
+- El monitor en vivo durante una corrida real de JADE: solo reproduciendo
+  archivos ya escritos, en trozos.
 - La lectura del CSV mientras Java lo escribe en Windows. **[deducido]** Java
-  abre el archivo permitiendo lectura compartida; no se comprobó con una
-  corrida real.
-- Una corrida que cruce un cambio de horario (afectaría el cálculo del desfase
-  de la captura, E5).
+  abre el archivo permitiendo lectura compartida; no se comprobó.
+- Una corrida que cruce un cambio de horario (afectaría el cálculo del
+  desfase de la captura, E5).
 
 ### Otras notas
 
 - La prueba de equivalencia con `negociacion_inicial.csv` supone que la zona
   horaria del PC que la corre es la misma de las corridas (Chile).
-- Fuera del repo, en el scratchpad de la sesión, quedan scripts de
-  exploración y la salida obsoleta de la calibración de prueba. **[deducido]**
-  No hace falta conservarlos: lo que importa de ellos está en esta bitácora.
+- La calibración describe solo las corridas con `DEADLINE_MS` = 5000. Con
+  otro deadline, la fase inicial y las tasas pueden ser distintas.
+  **[deducido]** No se ha medido.

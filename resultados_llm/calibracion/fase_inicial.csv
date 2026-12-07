@@ -1,0 +1,16 @@
+corrida,escenario,deadline_ms,negociaciones,disconfirm_total,disconfirm_90,disconfirm_ultimo,llega_total,llega_90,llega_ultimo
+base_pequeno_r01,pequeno,5000,1492,12,27,31,16,35,39
+base_pequeno_r02,pequeno,5000,1483,10,22,26,13,30,31
+base_pequeno_r03,pequeno,5000,1593,9,153,153,12,30,159
+base_pequeno_r04,pequeno,5000,1480,9,26,26,16,31,32
+base_pequeno_r05,pequeno,5000,1479,7,22,22,12,26,29
+base_mediano_r01,mediano,5000,2907,62,133,474,96,143,486
+base_mediano_r02,mediano,5000,2886,63,127,339,94,142,350
+base_mediano_r03,mediano,5000,2999,59,128,329,89,146,345
+base_mediano_r04,mediano,5000,3022,62,132,1037,93,139,1047
+base_mediano_r05,mediano,5000,2980,66,124,340,98,133,354
+base_grande_r01,grande,5000,4299,126,384,797,215,400,816
+base_grande_r02,grande,5000,4461,129,318,1253,233,336,1276
+base_grande_r03,grande,5000,4699,144,348,1026,246,357,1052
+base_grande_r04,grande,5000,4389,137,306,514,228,328,533
+base_grande_r05,grande,5000,4296,135,309,1547,237,320,1567

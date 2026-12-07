@@ -1,0 +1,117 @@
+{
+  "version_resumen": 1,
+  "fuente": "crudo",
+  "deadline_ms": 5000,
+  "escenario": {
+    "archivo": "datosShovelTrucksPequeno.owl",
+    "palas": 5,
+    "camiones": 15
+  },
+  "parametros_negociacion": {
+    "deadline_ms": 5000,
+    "umbral_confirmacion_ms": 60000,
+    "prob_disconfirm": 0.5,
+    "peso_espera_pala": 2,
+    "peso_viaje_vacio": 1,
+    "peso_viaje_cargado": 1,
+    "peso_espera_descarga": 1.5,
+    "peso_capacidad": 1000,
+    "paso_reoferta_ms": 60000,
+    "origen": {
+      "deadline_ms": "codigo",
+      "umbral_confirmacion_ms": "codigo",
+      "prob_disconfirm": "codigo",
+      "peso_espera_pala": "codigo",
+      "peso_viaje_vacio": "codigo",
+      "peso_viaje_cargado": "codigo",
+      "peso_espera_descarga": "codigo",
+      "peso_capacidad": "codigo",
+      "paso_reoferta_ms": "codigo"
+    }
+  },
+  "motivo_fin_negociacion": "en_curso",
+  "cobertura": {
+    "negociaciones_vistas": 373,
+    "minutos_transcurridos": 5.1
+  },
+  "totales": {
+    "pct_con_ganador": 15.5,
+    "pct_sin_propuestas": 78.3,
+    "pct_llega_deadline": 4.3,
+    "pct_cierre_deadline": 0.3,
+    "pct_disconfirm": 3.2,
+    "pct_refuse_tras_request": 2.7,
+    "pct_sin_compatibles": 0.0,
+    "duracion_mediana_ms": 3596,
+    "duracion_maxima_ms": 5006,
+    "propuestas_promedio": 0.75,
+    "por_motivo": {
+      "No hubieron propuestas": 292,
+      "deadline cumplido. No hubieron propuestas": 1,
+      "recibi Disconfirm": 12,
+      "recibi inform. ganador acepto": 58,
+      "recibi refuse despues de request": 10
+    }
+  },
+  "tramos": [
+    {
+      "tramo": 1,
+      "negociaciones": 124,
+      "pct_con_ganador": 13.7,
+      "pct_sin_propuestas": 67.7,
+      "pct_llega_deadline": 12.9,
+      "pct_cierre_deadline": 0.8,
+      "pct_disconfirm": 9.7,
+      "duracion_mediana_ms": 3314.5
+    },
+    {
+      "tramo": 2,
+      "negociaciones": 124,
+      "pct_con_ganador": 16.1,
+      "pct_sin_propuestas": 83.9,
+      "pct_llega_deadline": 0.0,
+      "pct_cierre_deadline": 0.0,
+      "pct_disconfirm": 0.0,
+      "duracion_mediana_ms": 3740
+    },
+    {
+      "tramo": 3,
+      "negociaciones": 125,
+      "pct_con_ganador": 16.8,
+      "pct_sin_propuestas": 83.2,
+      "pct_llega_deadline": 0.0,
+      "pct_cierre_deadline": 0.0,
+      "pct_disconfirm": 0.0,
+      "duracion_mediana_ms": 3604
+    }
+  ],
+  "por_pala": {
+    "PA01": {
+      "negociaciones": 74,
+      "pct_con_ganador": 5.4,
+      "pct_llega_deadline": 4.1
+    },
+    "PA02": {
+      "negociaciones": 75,
+      "pct_con_ganador": 5.3,
+      "pct_llega_deadline": 4.0
+    },
+    "PA03": {
+      "negociaciones": 75,
+      "pct_con_ganador": 62.7,
+      "pct_llega_deadline": 4.0
+    },
+    "PA04": {
+      "negociaciones": 75,
+      "pct_con_ganador": 1.3,
+      "pct_llega_deadline": 4.0
+    },
+    "PA05": {
+      "negociaciones": 74,
+      "pct_con_ganador": 2.7,
+      "pct_llega_deadline": 5.4
+    }
+  },
+  "mensajes": null,
+  "ultimas_filas": []
+}

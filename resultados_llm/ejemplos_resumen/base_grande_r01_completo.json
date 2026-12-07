@@ -1,0 +1,167 @@
+{
+  "version_resumen": 1,
+  "fuente": "crudo",
+  "deadline_ms": 5000,
+  "escenario": {
+    "archivo": "datosShovelTrucksGrande_original.owl",
+    "palas": 15,
+    "camiones": 105
+  },
+  "parametros_negociacion": {
+    "deadline_ms": 5000,
+    "umbral_confirmacion_ms": 60000,
+    "prob_disconfirm": 0.5,
+    "peso_espera_pala": 2,
+    "peso_viaje_vacio": 1,
+    "peso_viaje_cargado": 1,
+    "peso_espera_descarga": 1.5,
+    "peso_capacidad": 1000,
+    "paso_reoferta_ms": 60000,
+    "origen": {
+      "deadline_ms": "codigo",
+      "umbral_confirmacion_ms": "codigo",
+      "prob_disconfirm": "codigo",
+      "peso_espera_pala": "codigo",
+      "peso_viaje_vacio": "codigo",
+      "peso_viaje_cargado": "codigo",
+      "peso_espera_descarga": "codigo",
+      "peso_capacidad": "codigo",
+      "paso_reoferta_ms": "codigo"
+    }
+  },
+  "motivo_fin_negociacion": "negociacion_completa",
+  "cobertura": {
+    "negociaciones_vistas": 4299,
+    "minutos_transcurridos": 27.1
+  },
+  "totales": {
+    "pct_con_ganador": 13.3,
+    "pct_sin_propuestas": 79.3,
+    "pct_llega_deadline": 5.0,
+    "pct_cierre_deadline": 0.3,
+    "pct_disconfirm": 2.9,
+    "pct_refuse_tras_request": 4.3,
+    "pct_sin_compatibles": 0.0,
+    "duracion_mediana_ms": 3974,
+    "duracion_maxima_ms": 5031,
+    "propuestas_promedio": 7.37,
+    "por_motivo": {
+      "No hubieron propuestas": 3407,
+      "deadline cumplido. No hubieron propuestas": 12,
+      "recibi Disconfirm": 126,
+      "recibi inform. ganador acepto": 571,
+      "recibi refuse despues de request": 183
+    }
+  },
+  "tramos": [
+    {
+      "tramo": 1,
+      "negociaciones": 1433,
+      "pct_con_ganador": 28.0,
+      "pct_sin_propuestas": 49.8,
+      "pct_llega_deadline": 15.0,
+      "pct_cierre_deadline": 0.8,
+      "pct_disconfirm": 8.8,
+      "duracion_mediana_ms": 3995
+    },
+    {
+      "tramo": 2,
+      "negociaciones": 1433,
+      "pct_con_ganador": 11.6,
+      "pct_sin_propuestas": 88.3,
+      "pct_llega_deadline": 0.0,
+      "pct_cierre_deadline": 0.0,
+      "pct_disconfirm": 0.0,
+      "duracion_mediana_ms": 3960
+    },
+    {
+      "tramo": 3,
+      "negociaciones": 1433,
+      "pct_con_ganador": 0.3,
+      "pct_sin_propuestas": 99.7,
+      "pct_llega_deadline": 0.0,
+      "pct_cierre_deadline": 0.0,
+      "pct_disconfirm": 0.0,
+      "duracion_mediana_ms": 3961
+    }
+  ],
+  "por_pala": {
+    "PA01": {
+      "negociaciones": 372,
+      "pct_con_ganador": 0.5,
+      "pct_llega_deadline": 3.0
+    },
+    "PA02": {
+      "negociaciones": 365,
+      "pct_con_ganador": 2.5,
+      "pct_llega_deadline": 4.4
+    },
+    "PA03": {
+      "negociaciones": 91,
+      "pct_con_ganador": 83.5,
+      "pct_llega_deadline": 12.1
+    },
+    "PA04": {
+      "negociaciones": 166,
+      "pct_con_ganador": 75.9,
+      "pct_llega_deadline": 10.2
+    },
+    "PA05": {
+      "negociaciones": 367,
+      "pct_con_ganador": 2.2,
+      "pct_llega_deadline": 3.5
+    },
+    "PA06": {
+      "negociaciones": 383,
+      "pct_con_ganador": 0.3,
+      "pct_llega_deadline": 2.9
+    },
+    "PA07": {
+      "negociaciones": 367,
+      "pct_con_ganador": 1.4,
+      "pct_llega_deadline": 4.9
+    },
+    "PA08": {
+      "negociaciones": 109,
+      "pct_con_ganador": 80.7,
+      "pct_llega_deadline": 13.8
+    },
+    "PA09": {
+      "negociaciones": 337,
+      "pct_con_ganador": 2.1,
+      "pct_llega_deadline": 4.5
+    },
+    "PA10": {
+      "negociaciones": 363,
+      "pct_con_ganador": 7.7,
+      "pct_llega_deadline": 3.0
+    },
+    "PA13": {
+      "negociaciones": 390,
+      "pct_con_ganador": 0.0,
+      "pct_llega_deadline": 2.8
+    },
+    "PA14": {
+      "negociaciones": 364,
+      "pct_con_ganador": 1.4,
+      "pct_llega_deadline": 4.4
+    },
+    "PA15": {
+      "negociaciones": 102,
+      "pct_con_ganador": 86.3,
+      "pct_llega_deadline": 12.7
+    },
+    "PA20": {
+      "negociaciones": 157,
+      "pct_con_ganador": 77.7,
+      "pct_llega_deadline": 14.0
+    },
+    "PA21": {
+      "negociaciones": 366,
+      "pct_con_ganador": 1.6,
+      "pct_llega_deadline": 4.1
+    }
+  },
+  "mensajes": null,
+  "ultimas_filas": []
+}

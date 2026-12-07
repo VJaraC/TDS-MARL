@@ -29,6 +29,7 @@ if REPO not in sys.path:
 
 from llm import calibrar_disparador as cb  # noqa: E402
 from llm import cliente_llm as cl  # noqa: E402
+from llm import comparar_modelos as cm  # noqa: E402
 from llm import disparador as dp  # noqa: E402
 from llm import medicion_costo as mc  # noqa: E402
 from llm import resumen_logs as rl  # noqa: E402
@@ -679,23 +680,86 @@ class Calibracion(Temporal):
             self.assertEqual(cb.main(["--corridas", self.dir, "--salida", self.ruta("out"),
                                       "--grilla", self.ruta("grilla.json")]), 0)
         self.assertEqual(sorted(os.listdir(self.ruta("out"))),
-                         ["calibracion.csv", "calibracion_detalle.csv", "calibracion_tabla.md", "grilla.json"])
+                         ["calibracion.csv", "calibracion_detalle.csv", "calibracion_tabla.md", "fase_inicial.csv",
+                          "grilla.json"])
         with open(self.ruta("out", "calibracion.csv"), encoding="utf-8") as f:
             filas = list(csv.DictReader(f))
         self.assertEqual([f["corridas_con_disparo"] for f in filas], ["1", "1"])
         with open(self.ruta("out", "calibracion_tabla.md"), encoding="utf-8") as f:
             tabla = f.read()
-        self.assertIn("| R001 | disconfirm v=4 u=0.25 cal=2 | 1/2 · n 8 (8-8) · 50 % | 1/1 · n 8 (8-8) · 80 % |",
-                      tabla)
+        pequeno, mediano = tabla.split("## pequeno")[1].split("## mediano")
+        self.assertIn("| R001 | disconfirm v=4 u=0.25 cal=2 | 1/2 | 8 (8-8) | 50 % |", pequeno)
+        self.assertIn("| R001 | disconfirm v=4 u=0.25 cal=2 | 1/1 | 8 (8-8) | 80 % |", mediano)
+        # DISCONFIRM en las negociaciones 1, 5, 8, 9, 14, 15, 16: el 90 % (7 de 7) se alcanza en la 16.
+        self.assertIn("| base_pequeno_r01 | 16 | 7 / 16 / 16 | 0 / - / - |", pequeno)
         self.assertIn("H19", tabla)
+        self.assertIn("NO esta verificada", tabla)
+        with open(self.ruta("out", "fase_inicial.csv"), encoding="utf-8") as f:
+            fase = list(csv.DictReader(f))
+        self.assertEqual([x["corrida"] for x in fase], ["base_pequeno_r01", "base_pequeno_r02", "base_mediano_r01"])
+        self.assertEqual((fase[2]["disconfirm_total"], fase[2]["disconfirm_90"], fase[2]["disconfirm_ultimo"]),
+                         ("4", "10", "10"))
 
-    def test_grilla_por_defecto_es_valida(self):
+    def test_clave_escenarios(self):
+        self.armar_corridas()
+        corridas = cb.cargar_corridas(self.dir)
+        grilla = [{"regla": "cada_n", "n": 5, "escenarios": ["mediano"]},
+                  {"regla": "cada_n", "n": 5, "escenarios": ["pequeno", "mediano"]},
+                  {"regla": "cada_n", "n": 5}]
+        detalle, agregadas = cb.calibrar(corridas, grilla)
+        self.assertEqual([(a["regla_id"], a["escenario"], a["corridas"]) for a in agregadas],
+                         [("R001", "mediano", 1), ("R002", "pequeno", 2), ("R002", "mediano", 1),
+                          ("R003", "pequeno", 2), ("R003", "mediano", 1)])
+        self.assertEqual({d["corrida"] for d in detalle if d["regla_id"] == "R001"}, {"base_mediano_r01"})
+        self.assertEqual(cb.describir(grilla[0]), "cada_n n=5 cal=0")
+        for malo in ([], "mediano", [1]):
+            with self.assertRaises(ValueError):
+                cb.separar_escenarios({"regla": "cada_n", "n": 5, "escenarios": malo})
+        # La linea de comandos valida la grilla quitando la clave.
+        with open(self.ruta("grilla.json"), "w", encoding="utf-8") as f:
+            json.dump(grilla, f)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(cb.main(["--corridas", self.dir, "--salida", self.ruta("out"),
+                                      "--grilla", self.ruta("grilla.json")]), 0)
+
+    def test_fase_inicial(self):
+        negs = negs_con_eventos([1] * 10 + [0] * 5 + [1], "disconfirm")       # 11 eventos
+        f = cb.fase_inicial(negs, 5000)
+        # 90 % de 11 = 9,9 -> el evento numero 10, que esta en la negociacion 10; el ultimo en la 16.
+        self.assertEqual((f["negociaciones"], f["disconfirm_total"], f["disconfirm_90"], f["disconfirm_ultimo"]),
+                         (16, 11, 10, 16))
+        self.assertEqual((f["llega_total"], f["llega_90"], f["llega_ultimo"]), (0, None, None))
+        llega = negs_con_eventos([0, 1, 0, 0, 1, 1, 0, 1, 0, 0], "llega")   # 4990 ms = llega con tolerancia 10
+        f = cb.fase_inicial(llega, 5000)
+        self.assertEqual((f["llega_total"], f["llega_90"], f["llega_ultimo"]), (4, 8, 8))
+        self.assertEqual(cb.fase_inicial(llega, 5000, tolerancia_ms=9)["llega_total"], 0)
+
+    def test_grilla_por_defecto(self):
         g = cb.grilla_por_defecto()
-        self.assertEqual(len(g), 91)
-        for c in g:
-            dp.crear_regla(c, deadline_ms=5000)
+        self.assertEqual(len(g), 379)
         self.assertEqual(len({json.dumps(c, sort_keys=True) for c in g}), len(g))
-        self.assertEqual(cb.describir(g[-1]), "(llega_deadline v=50 u=0.1) Y (disconfirm v=50 u=0.05) cal=30")
+        por_esc = {}
+        for c in g:
+            regla, esc = cb.separar_escenarios(c)
+            dp.crear_regla(regla, deadline_ms=5000)
+            self.assertEqual(len(esc), 1)
+            por_esc.setdefault(esc[0], []).append(regla)
+        self.assertEqual({e: len(v) for e, v in por_esc.items()}, {"pequeno": 89, "mediano": 145, "grande": 145})
+        limites = {"pequeno": 30, "mediano": 150, "grande": 300}
+        for esc, reglas in por_esc.items():
+            for r in reglas:
+                self.assertEqual((r["max_disparos"], r["espera"]), (1, 0))
+                if "ventana" in r:
+                    self.assertGreaterEqual(r["calentamiento"], r["ventana"])
+                    self.assertLessEqual(max(r["calentamiento"], r["ventana"]), limites[esc])
+            umbrales = {(r["regla"], r["umbral"]) for r in reglas if "umbral" in r}
+            self.assertIn(("tasa_llega_deadline", 0.7), umbrales)
+            self.assertIn(("tasa_disconfirm", 0.7), umbrales)
+            self.assertNotIn(("tasa_sin_ganador", 0.7), umbrales)
+            pares = {(r["ventana"], r["calentamiento"]) for r in reglas if r["regla"] == "tasa_disconfirm"}
+            self.assertEqual(len(pares), {"pequeno": 6, "mediano": 10, "grande": 10}[esc])
+        self.assertEqual(sorted(r["n"] for r in por_esc["grande"] if r["regla"] == "cada_n"), [100, 200, 300])
+        self.assertEqual(cb.describir(g[-1]), "(llega_deadline v=100 u=0.2) Y (disconfirm v=100 u=0.2) cal=100")
 
 
 # ── Piezas 3 y 4: cliente LLM, LLM falso y costo ────────────────────────────
@@ -728,6 +792,7 @@ class ServidorOllamaFalso:
     def __init__(self, respuestas, modelos=None, cargados=None, version="0.12.6"):
         self.respuestas = list(respuestas)
         self.pedidos = []
+        self.descargas = []
         self.version = version
         self.modelos = modelos if modelos is not None else [
             {"name": "modelo:prueba", "model": "modelo:prueba", "digest": "sha256:abc123",
@@ -761,7 +826,12 @@ class ServidorOllamaFalso:
 
             def do_POST(self):
                 largo = int(self.headers.get("Content-Length", 0))
-                servidor.pedidos.append(json.loads(self.rfile.read(largo).decode("utf-8")))
+                cuerpo = json.loads(self.rfile.read(largo).decode("utf-8"))
+                if self.path == "/api/generate":            # descargar un modelo (keep_alive 0)
+                    servidor.descargas.append(cuerpo)
+                    self.responder(200, {"model": cuerpo.get("model"), "done": True, "done_reason": "unload"})
+                    return
+                servidor.pedidos.append(cuerpo)
                 r = servidor.respuestas.pop(0) if len(servidor.respuestas) > 1 else servidor.respuestas[0]
                 time.sleep(r.get("demora", 0))
                 self.responder(r.get("estado", 200), r["cuerpo"])
@@ -815,6 +885,17 @@ class Validacion(unittest.TestCase):
             self.assertIn("BORRADOR", f.read())
         c2 = cl.LLMFalso(valor=6000, techo_ms=12000, **SIN_COSTO)
         self.assertIn("entre 2001 y 12000", c2.armar_prompt(RESUMEN, 5000))
+
+    def test_tolerancia_en_el_prompt(self):
+        self.assertIn("deadline_ms menos 10 ms", cl.LLMFalso(valor=6000, **SIN_COSTO).armar_prompt(RESUMEN, 5000))
+        c = cl.LLMFalso(valor=6000, tolerancia_ms=25, **SIN_COSTO)
+        self.assertIn("deadline_ms menos 25 ms", c.armar_prompt(RESUMEN, 5000))
+        self.assertEqual(c.recomendar(RESUMEN, 5000)["llm_limites"]["tolerancia_ms"], 25)
+        with open(cl.PLANTILLA, encoding="utf-8") as f:
+            self.assertIn("NO le dice al modelo que es un buen plan", f.read())
+        for malo in (-1, 2.5, True):
+            with self.assertRaises(ValueError):
+                cl.LLMFalso(valor=6000, tolerancia_ms=malo)
 
     def test_parametros_invalidos(self):
         with self.assertRaises(ValueError):
@@ -946,7 +1027,8 @@ class ClienteOllamaPruebas(unittest.TestCase):
         self.assertEqual(pedido["model"], "modelo:prueba")
         self.assertIs(pedido["stream"], False)
         self.assertEqual(pedido["format"], cl.ESQUEMA_RESPUESTA)
-        self.assertEqual(pedido["options"], {"temperature": 0, "seed": 7})
+        self.assertEqual(pedido["options"], {"temperature": 0, "seed": 7, "num_ctx": 4096})
+        self.assertEqual(r["llm_num_ctx"], 4096)
         self.assertEqual(pedido["keep_alive"], "10m")
         self.assertNotIn("think", pedido)
         self.assertEqual(pedido["messages"], [{"role": "user", "content": r["llm_prompt"]}])
@@ -1022,6 +1104,18 @@ class ClienteOllamaPruebas(unittest.TestCase):
         self.assertEqual((r["llm_uso_respaldo"], r["llm_deadline_aplicado_ms"]), (True, 5000))
         self.assertEqual({i["error"] for i in r["llm_intentos"]}, {cl.ERROR_CONEXION})
         self.assertTrue(any("version" in a for a in r["llm_avisos"]))
+
+    def test_num_ctx(self):
+        with ServidorOllamaFalso([ok(6500)]) as srv:
+            r = self.cliente(srv, num_ctx=8192).recomendar(RESUMEN, 5000)
+            self.cliente(srv, num_ctx=None).recomendar(RESUMEN, 5000)
+        self.assertEqual(srv.pedidos[0]["options"]["num_ctx"], 8192)
+        self.assertEqual(r["llm_num_ctx"], 8192)
+        self.assertNotIn("num_ctx", srv.pedidos[1]["options"])
+        for malo in (100, 4096.0, True, "4096"):
+            with self.assertRaises(ValueError):
+                cl.ClienteOllama("m", num_ctx=malo)
+        self.assertIsNone(cl.LLMFalso(valor=6000, **SIN_COSTO).recomendar(RESUMEN, 5000)["llm_num_ctx"])
 
     def test_modelo_desconocido_y_think(self):
         with ServidorOllamaFalso([ok(6000)], modelos=[{"name": "otro:1b", "digest": "sha256:zzz"}]) as srv:
@@ -1125,6 +1219,135 @@ class Agregacion(Temporal):
         self.assertIsNone(cl.percentil([], 95))
 
 
+class ComparacionModelos(Temporal):
+    """llm/comparar_modelos.py con el LLM falso y con el servidor falso de Ollama."""
+
+    def armar(self):
+        armar_corrida(self.ruta("corridas", "base_pequeno_r01"), negociaciones_ejemplo())            # 12 negociaciones
+        armar_corrida(self.ruta("corridas", "base_mediano_r01"), negs_con_eventos(BANDERAS, "disconfirm"),
+                      escenario="datosShovelTrucksMediano.owl")                                     # 16
+        return self.ruta("corridas")
+
+    def test_preparar_y_comparar(self):
+        items = cm.preparar_resumenes(self.armar(), (1.0, 0.25))
+        self.assertEqual([(i["corrida"], i["escenario"], i["fraccion"], i["resumen"]["cobertura"]["negociaciones_vistas"])
+                          for i in items],
+                         [("base_mediano_r01", "mediano", 1.0, 16), ("base_mediano_r01", "mediano", 0.25, 4),
+                          ("base_pequeno_r01", "pequeno", 1.0, 12), ("base_pequeno_r01", "pequeno", 0.25, 3)])
+        self.assertEqual(items[1]["resumen"]["motivo_fin_negociacion"], "en_curso")
+
+        def segun_vistas(resumen, deadline):
+            return deadline + 10 * resumen["cobertura"]["negociaciones_vistas"]
+        clientes = {"a": cl.LLMFalso(funcion=segun_vistas, **SIN_COSTO),
+                    "b": cl.LLMFalso(valor=6000, fallas=["json_invalido"], **SIN_COSTO)}
+        avances = []
+        filas = cm.comparar(clientes, items, repeticiones=2, al_avanzar=lambda m, h, t, f: avances.append((m, h, t)),
+                            antes_de_modelo=lambda m: avances.append(("antes", m)))
+        self.assertEqual(len(filas), 2 * 4 * 2)
+        self.assertEqual(avances[0], ("antes", "a"))
+        self.assertEqual(avances[-1], ("b", 8, 8))
+        self.assertEqual([f["primera_llamada"] for f in filas].count(True), 2)
+        self.assertEqual([f["repeticion"] for f in filas[:8]], [1, 1, 1, 1, 2, 2, 2, 2])   # repeticiones por fuera
+        r = {x["modelo"]: x for x in cm.resumir_modelos(filas)}
+        a, b = r["a"], r["b"]
+        self.assertEqual((a["llamadas"], a["pct_valido_primer_intento"], a["pct_respaldo"], a["pct_determinista"]),
+                         (8, 100.0, 0.0, 100.0))
+        # Valores: 5160 y 5040 (mediano completo / 25 %), 5120 y 5030 (pequeno).
+        self.assertEqual((a["valores_distintos"], a["recomendacion_min"], a["recomendacion_max"]), (4, 5030, 5160))
+        self.assertEqual((a["mediana_pequeno"], a["mediana_mediano"], a["mediana_grande"]), (5075, 5100, ""))
+        self.assertEqual(a["cambio_completo_vs_corte_mediana"], 105)                         # 90 y 120
+        self.assertEqual((a["mediana_corte_1"], a["mediana_corte_0.25"]), (5140, 5035))      # 5160/5120 y 5040/5030
+        self.assertEqual(cm.FRACCIONES, (1.0, 0.25, 0.05))
+        self.assertEqual((b["pct_valido_primer_intento"], b["reintentos_promedio"], b["valores_distintos"]),
+                         (0.0, 1.0, 1))
+        self.assertEqual(filas[-1]["errores"], cl.JSON_INVALIDO)
+
+    def test_determinismo_y_respaldo(self):
+        filas = [{"modelo": "m", "corrida": "c", "escenario": "pequeno", "fraccion": 1.0, "repeticion": i + 1,
+                  "primera_llamada": i == 0, "recomendacion": v, "respaldo": v is None, "n_intentos": 1 if v else 3,
+                  "valido_primer_intento": v is not None, "latencia_ms": 100.0 * (i + 1), "carga_ms": 900.0,
+                  "tokens_prompt": 1000, "tokens_por_s": 50.0, "vram_max_mib": 4000.0, "vram_modelo_mib": 2500.0,
+                  "energia_gpu_j": 10.0}
+                 for i, v in enumerate([6000, 6000, None])]
+        filas += [dict(f, corrida="d", fraccion=0.25, recomendacion=7000, respaldo=False, n_intentos=1,
+                       valido_primer_intento=True, primera_llamada=False) for f in filas]
+        r = cm.resumir_modelos(filas)[0]
+        self.assertEqual(r["pct_determinista"], 50.0)            # (c, 1.0) mezcla 6000 y respaldo; (d, 0.25) estable
+        self.assertEqual(r["pct_respaldo"], round(100 / 6.0, 1))
+        self.assertEqual(r["carga_en_frio_ms"], 900.0)
+        self.assertEqual(r["latencia_p50_ms"], 200.0)            # sin la primera llamada: 200 300 100 200 300
+        self.assertEqual((r["vram_modelo_mib"], r["vram_max_mib"]), (2500.0, 4000.0))
+
+    def test_verificar_y_descargar_con_servidor_falso(self):
+        with ServidorOllamaFalso([ok(6000)], modelos=[{"name": "qwen2.5:3b"}, {"name": "llama3.2:latest"}],
+                                 cargados=[{"name": "qwen2.5:3b"}]) as srv:
+            version, faltan = cm.verificar_ollama(srv.url, ["qwen2.5:3b", "llama3.2", "phi4-mini:3.8b"])
+            self.assertEqual((version, faltan), ("0.12.6", ["phi4-mini:3.8b"]))
+            self.assertEqual(cm.descargar_modelos_cargados(srv.url), ["qwen2.5:3b"])
+        self.assertEqual(srv.descargas, [{"model": "qwen2.5:3b", "keep_alive": 0}])
+        s = socket.socket()
+        s.bind(("127.0.0.1", 0))
+        s.listen(4)
+        puerto = s.getsockname()[1]
+
+        def cortar():
+            while True:
+                try:
+                    conexion, _ = s.accept()
+                except OSError:
+                    return
+                conexion.close()
+        threading.Thread(target=cortar, daemon=True).start()
+        try:
+            with self.assertRaises(RuntimeError):
+                cm.verificar_ollama("http://127.0.0.1:%d" % puerto, ["x"])
+            self.assertEqual(cm.descargar_modelos_cargados("http://127.0.0.1:%d" % puerto), [])
+        finally:
+            s.close()
+        self.assertEqual(cm.nombre_archivo("qwen3:4b-instruct-2507-q4_K_M"), "qwen3_4b-instruct-2507-q4_K_M")
+
+    def test_linea_de_comandos_con_falso(self):
+        corridas = self.armar()
+        salida = io.StringIO()
+        with contextlib.redirect_stdout(salida):
+            cm.main(["--corridas", corridas, "--salida", self.ruta("out"), "--falso", "6500", "--repeticiones", "2",
+                     "--sin-costo", "--modelos", "m1,m2"])
+        self.assertEqual(sorted(os.listdir(self.ruta("out"))),
+                         ["comparacion_tabla.md", "costo.csv", "parametros.json", "registros", "respuestas.csv",
+                          "resumen_modelos.csv"])
+        self.assertEqual(sorted(os.listdir(self.ruta("out", "registros"))), ["falso_m1.json", "falso_m2.json"])
+        # 2 corridas x 3 cortes por defecto (1, 0.25, 0.05) x 2 repeticiones
+        self.assertEqual(len(leer_json(self.ruta("out", "registros", "falso_m1.json"))["llamadas"]), 12)
+        with open(self.ruta("out", "resumen_modelos.csv"), encoding="utf-8") as f:
+            r = list(csv.DictReader(f))
+        self.assertEqual([(x["modelo"], x["llamadas"], x["recomendacion_mediana"]) for x in r],
+                         [("m1", "12", "6500"), ("m2", "12", "6500")])
+        self.assertEqual([k for k in r[0] if k.startswith("mediana_corte_")],
+                         ["mediana_corte_1", "mediana_corte_0.25", "mediana_corte_0.05"])
+        self.assertEqual(leer_json(self.ruta("out", "parametros.json"))["fracciones"], [1.0, 0.25, 0.05])
+        with open(self.ruta("out", "comparacion_tabla.md"), encoding="utf-8") as f:
+            self.assertIn("NO dice que modelo mejora el plan", f.read())
+        self.assertEqual(leer_json(self.ruta("out", "parametros.json"))["num_ctx"], 4096)
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):     # salida no vacia
+            cm.main(["--corridas", corridas, "--salida", self.ruta("out"), "--falso", "6500"])
+
+    def test_linea_de_comandos_con_servidor_falso(self):
+        corridas = self.armar()
+        with ServidorOllamaFalso([ok(6400)]) as srv:
+            with contextlib.redirect_stdout(io.StringIO()):
+                cm.main(["--corridas", corridas, "--salida", self.ruta("out"), "--url", srv.url, "--modelos",
+                         "modelo:prueba", "--repeticiones", "1", "--fracciones", "1", "--sin-costo"])
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):   # modelo no descargado
+                cm.main(["--corridas", corridas, "--salida", self.ruta("out2"), "--url", srv.url,
+                         "--modelos", "otro:1b"])
+        self.assertEqual(len(srv.pedidos), 2)                                           # 2 corridas x 1 corte x 1
+        self.assertEqual(srv.pedidos[0]["options"]["num_ctx"], 4096)
+        self.assertEqual(srv.descargas, [{"model": "modelo:prueba", "keep_alive": 0}])
+        with open(self.ruta("out", "respuestas.csv"), encoding="utf-8") as f:
+            self.assertEqual([x["recomendacion"] for x in csv.DictReader(f)], ["6400", "6400"])
+        self.assertEqual(leer_json(self.ruta("out", "parametros.json"))["ollama_version"], "0.12.6")
+
+
 # ── Corridas reales (solo si TDS_CORRIDAS apunta a la carpeta) ──────────────
 
 CORRIDAS = os.environ.get("TDS_CORRIDAS")
@@ -1164,6 +1387,19 @@ class CorridasReales(unittest.TestCase):
                 self.assertEqual(m["envios_total"], plan["envios_total"])
 
 
+    def test_fase_inicial_cuadra_con_resumen_plan(self):
+        for d in self.corridas():
+            with self.subTest(corrida=os.path.basename(d)):
+                datos = rl.leer_corrida(d)
+                f = cb.fase_inicial(datos["negociaciones"], datos["configuracion"]["deadline_ms"])
+                por_motivo = datos["resumen_plan"]["negociaciones_por_motivo"]
+                self.assertEqual(f["disconfirm_total"], por_motivo.get(DC, 0))
+                self.assertEqual(f["negociaciones"], datos["resumen_plan"]["negociaciones_total"])
+                self.assertLessEqual(f["disconfirm_90"], f["disconfirm_ultimo"])
+                r = rl.resumir(datos["negociaciones"], datos["configuracion"]["deadline_ms"])
+                self.assertEqual(round(100.0 * f["llega_total"] / f["negociaciones"], 1),
+                                 r["totales"]["pct_llega_deadline"])
+
     def test_monitor_en_vivo_igual_a_la_calibracion(self):
         """Una corrida real copiada a un temporal en trozos: el monitor dispara igual que la reproduccion."""
         d = sorted(glob.glob(os.path.join(CORRIDAS, "base_pequeno_*")))[0]
@@ -1185,6 +1421,14 @@ class CorridasReales(unittest.TestCase):
             self.assertEqual([x["n_vistas"] for x in m.disparos], esperados)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
+
+
+    def test_resumenes_para_comparar_modelos(self):
+        items = cm.preparar_resumenes(CORRIDAS, (1.0, 0.25))
+        self.assertEqual(len(items), 30)
+        self.assertEqual({i["escenario"] for i in items}, {"pequeno", "mediano", "grande"})
+        self.assertTrue(all(i["deadline_ms"] == 5000 and i["tope"] is None for i in items))
+        self.assertLess(max(rl.tamano_resumen(i["resumen"])["tokens_estimados"] for i in items), 1000)
 
 
 if __name__ == "__main__":

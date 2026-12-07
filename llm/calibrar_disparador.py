@@ -17,10 +17,20 @@ Por cada combinacion de la grilla y cada escenario reporta:
 Se considera el PRIMER disparo de cada corrida (con max_disparos > 1 se
 informa ademas cuantos hubo).
 
+Ademas reporta, por corrida, la FASE INICIAL de DISCONFIRM y de "llega al
+deadline": total de eventos, negociacion en que ya ocurrio al menos el 90 % de
+ellos y negociacion del ultimo evento (ver fase_inicial()).
+
+GRILLA
+  Lista de configuraciones de crear_regla (llm/disparador.py). Cada una puede
+  traer la clave opcional "escenarios": lista de escenarios (pequeno, mediano,
+  grande) a los que se aplica; sin esa clave se aplica a todos.
+
 Salidas (en --salida):
   calibracion.csv          una fila por combinacion x escenario
   calibracion_detalle.csv  una fila por combinacion x corrida
-  calibracion_tabla.md     tabla resumen
+  fase_inicial.csv         una fila por corrida
+  calibracion_tabla.md     tablas resumen, una seccion por escenario
   grilla.json              la grilla usada (para reproducir)
 
 Uso:
@@ -32,6 +42,7 @@ import argparse
 import csv
 import glob
 import json
+import math
 import os
 import statistics
 import sys
@@ -43,46 +54,72 @@ from llm import resumen_logs as rl
 ESCENARIOS = {"datosShovelTrucksPequeno.owl": "pequeno", "datosShovelTrucksMediano.owl": "mediano",
               "datosShovelTrucksGrande_original.owl": "grande"}
 ORDEN_ESCENARIOS = ("pequeno", "mediano", "grande")
+CLAVE_ESCENARIOS = "escenarios"
+
+# Grilla por escenario (decidida en la conversacion de trabajo; ver llm/BITACORA.md, E10 y E11).
+VALORES_VENTANA = {"pequeno": (10, 20, 30), "mediano": (25, 50, 100, 150), "grande": (50, 100, 200, 300)}
+CADA_N = {"pequeno": (10, 20, 30), "mediano": (50, 100, 150), "grande": (100, 200, 300)}
+PAR_COMBINACION = {"pequeno": 20, "mediano": 50, "grande": 100}
+UMBRALES = (("tasa_llega_deadline", (0.1, 0.2, 0.3, 0.5, 0.7)),
+            ("tasa_disconfirm", (0.1, 0.2, 0.3, 0.5, 0.7)),
+            ("tasa_sin_ganador", (0.5, 0.9)),
+            ("tasa_cierre_deadline", (0.1, 0.2)))
+
+
+def pares_ventana_calentamiento(valores):
+    """Pares (ventana, calentamiento) con calentamiento >= ventana.
+
+    Con la regla de ventana llena, un calentamiento menor que la ventana no cambia
+    nada (la primera evaluacion es en la negociacion max(calentamiento, ventana)).
+    """
+    return [(v, c) for v in valores for c in valores if c >= v]
 
 
 def grilla_por_defecto():
-    """Grilla propuesta (las razones estan en llm/BITACORA.md, etapa 4).
+    """Grilla ajustada por escenario, para explorar DENTRO de la fase inicial.
 
-    - cada_n (control): n = 100, 250, 500, 1000.
-    - reglas de tasa: ventanas de 25, 50 y 100 negociaciones; calentamiento 30 y 100
-      (con ventana 100 el calentamiento no cambia nada: la ventana llena ya exige 100).
-      Umbrales alrededor de las tasas totales observadas en las corridas base
-      (pequeno, mediano, grande):
-        llega al deadline   ~1 %, ~3 %, ~5 %  -> 0.02, 0.05, 0.10, 0.20
-        DISCONFIRM          ~0.7 %, ~2 %, ~3 % -> 0.02, 0.05, 0.10
-        cierre por deadline ~0.1-0.3 %        -> 0.005, 0.01, 0.02, 0.05
-        sin ganador         ~94 %, ~90 %, ~87 % -> 0.80, 0.90, 0.95
-    - tres combinaciones de llegar al deadline con DISCONFIRM (ventana 50).
-    Todas con max_disparos = 1 y espera = 0.
+    Por escenario (valores de ventana y calentamiento; solo pares con calentamiento >= ventana):
+      pequeno 10, 20, 30            -> 6 pares    cada_n 10, 20, 30
+      mediano 25, 50, 100, 150      -> 10 pares   cada_n 50, 100, 150
+      grande  50, 100, 200, 300     -> 10 pares   cada_n 100, 200, 300
+    En cada par: llega al deadline y DISCONFIRM con umbrales 0.1, 0.2, 0.3, 0.5 y 0.7;
+    sin ganador con 0.5 y 0.9; cierre por deadline con 0.1 y 0.2.
+    Dos combinaciones de llega al deadline con DISCONFIRM en el par (v, v) con
+    v = 20 / 50 / 100: "o" con umbral 0.3 y "y" con umbral 0.2.
+    Todas con max_disparos = 1 y espera = 0. Total: 89 + 145 + 145 = 379.
     """
-    g = [{"regla": "cada_n", "n": n} for n in (100, 250, 500, 1000)]
-    umbrales = (("tasa_llega_deadline", (0.02, 0.05, 0.10, 0.20)),
-                ("tasa_disconfirm", (0.02, 0.05, 0.10)),
-                ("tasa_cierre_deadline", (0.005, 0.01, 0.02, 0.05)),
-                ("tasa_sin_ganador", (0.80, 0.90, 0.95)))
-    for regla, us in umbrales:
-        for v in (25, 50, 100):
-            for u in us:
-                for cal in (30, 100):
-                    g.append({"regla": regla, "ventana": v, "umbral": u, "calentamiento": cal})
-    for op, ul, ud in (("o", 0.10, 0.05), ("o", 0.20, 0.10), ("y", 0.10, 0.05)):
-        g.append({"regla": "combinacion", "operador": op, "calentamiento": 30,
-                  "reglas": [{"regla": "tasa_llega_deadline", "ventana": 50, "umbral": ul},
-                             {"regla": "tasa_disconfirm", "ventana": 50, "umbral": ud}]})
+    g = []
+    for esc in ORDEN_ESCENARIOS:
+        e = {CLAVE_ESCENARIOS: [esc]}
+        for n in CADA_N[esc]:
+            g.append(dict({"regla": "cada_n", "n": n, "calentamiento": 0}, **e))
+        for regla, umbrales in UMBRALES:
+            for v, c in pares_ventana_calentamiento(VALORES_VENTANA[esc]):
+                for u in umbrales:
+                    g.append(dict({"regla": regla, "ventana": v, "umbral": u, "calentamiento": c}, **e))
+        v = PAR_COMBINACION[esc]
+        for op, u in (("o", 0.3), ("y", 0.2)):
+            g.append(dict({"regla": "combinacion", "operador": op, "calentamiento": v,
+                           "reglas": [{"regla": "tasa_llega_deadline", "ventana": v, "umbral": u},
+                                      {"regla": "tasa_disconfirm", "ventana": v, "umbral": u}]}, **e))
     for c in g:
-        c.setdefault("calentamiento", 0)
         c.setdefault("max_disparos", 1)
         c.setdefault("espera", 0)
     return g
 
 
+def separar_escenarios(config):
+    """(configuracion de la regla sin la clave "escenarios", lista de escenarios o None = todos)."""
+    c = dict(config)
+    esc = c.pop(CLAVE_ESCENARIOS, None)
+    if esc is not None and (not isinstance(esc, list) or not all(isinstance(x, str) for x in esc) or not esc):
+        raise ValueError('"escenarios" debe ser una lista no vacia de nombres de escenario')
+    return c, esc
+
+
 def describir(config):
     """Texto corto de una configuracion (para la tabla)."""
+    config, _ = separar_escenarios(config)
     r = config["regla"]
     corto = r.replace("tasa_", "")
     if r == "cada_n":
@@ -115,12 +152,35 @@ def cargar_corridas(carpeta, patron="base_*"):
     return corridas
 
 
+def _momentos(eventos):
+    """(total, negociacion en que ya ocurrio al menos el 90 % de los eventos, negociacion del ultimo)."""
+    pos = [i + 1 for i, e in enumerate(eventos) if e]
+    if not pos:
+        return 0, None, None
+    return len(pos), pos[int(math.ceil(0.9 * len(pos))) - 1], pos[-1]
+
+
+def fase_inicial(negs, deadline_ms, tolerancia_ms=rl.TOLERANCIA_MS):
+    """Donde termina la fase de DISCONFIRM y de "llega al deadline" en una corrida.
+
+    Para cada tipo de evento: total, negociacion (1 = la primera del archivo) en que
+    ya ocurrio al menos el 90 % de los eventos (el evento numero ceil(0.9 * total)) y
+    negociacion del ultimo evento. Mismas definiciones que el resumen.
+    """
+    disc = _momentos([n.motivo == rl.MOTIVO_DISCONFIRM for n in negs])
+    llega = _momentos([n.duracion_ms >= deadline_ms - tolerancia_ms for n in negs])
+    return {"negociaciones": len(negs),
+            "disconfirm_total": disc[0], "disconfirm_90": disc[1], "disconfirm_ultimo": disc[2],
+            "llega_total": llega[0], "llega_90": llega[1], "llega_ultimo": llega[2]}
+
+
 def reproducir_corrida(config, deadline_ms, negs):
     """Disparos de la regla sobre una corrida, entregando las negociaciones una por una.
 
     Se deja de leer cuando la regla ya no puede dispararse (max_disparos alcanzado):
     eso no cambia ningun disparo.
     """
+    config, _ = separar_escenarios(config)
     regla = dp.crear_regla(config, deadline_ms=deadline_ms)
     for n in negs:
         regla.actualizar((n,))
@@ -136,14 +196,24 @@ def _resumen(valores, decimales):
             round(max(valores), decimales))
 
 
+def _orden(escenario):
+    return (ORDEN_ESCENARIOS.index(escenario) if escenario in ORDEN_ESCENARIOS else 9, escenario)
+
+
 def calibrar(corridas, grilla):
-    """Corre la grilla sobre las corridas. Devuelve (filas_detalle, filas_agregadas)."""
+    """Corre la grilla sobre las corridas. Devuelve (filas_detalle, filas_agregadas).
+
+    Una combinacion con "escenarios" solo se aplica a las corridas de esos escenarios.
+    """
     detalle, agregadas = [], []
     for i, config in enumerate(grilla, 1):
         rid = "R%03d" % i
+        _, escenarios = separar_escenarios(config)
         texto = json.dumps(config, ensure_ascii=False, sort_keys=True)
         por_escenario = {}
         for etiqueta, escenario, deadline, negs in corridas:
+            if escenarios is not None and escenario not in escenarios:
+                continue
             disparos = reproducir_corrida(config, deadline, negs)
             fila = {"regla_id": rid, "descripcion": describir(config), "escenario": escenario,
                     "corrida": etiqueta, "negociaciones_total": len(negs), "disparos": len(disparos),
@@ -157,8 +227,7 @@ def calibrar(corridas, grilla):
                 fila["primer_fraccion_vista"] = round(d["n_vistas"] / float(len(negs)), 3)
             detalle.append(fila)
             por_escenario.setdefault(escenario, []).append(fila)
-        orden = sorted(por_escenario, key=lambda e: (ORDEN_ESCENARIOS.index(e) if e in ORDEN_ESCENARIOS else 9, e))
-        for escenario in orden:
+        for escenario in sorted(por_escenario, key=_orden):
             filas = por_escenario[escenario]
             con = [f for f in filas if f["disparos"]]
             n = _resumen([f["primer_n_vistas"] for f in con], 1)
@@ -175,56 +244,80 @@ def calibrar(corridas, grilla):
     return detalle, agregadas
 
 
+def fases(corridas):
+    """Filas de fase_inicial.csv: una por corrida."""
+    filas = []
+    for etiqueta, escenario, deadline, negs in sorted(corridas, key=lambda c: (_orden(c[1]), c[0])):
+        f = {"corrida": etiqueta, "escenario": escenario, "deadline_ms": deadline}
+        f.update(fase_inicial(negs, deadline))
+        filas.append(f)
+    return filas
+
+
 COLUMNAS_AGREGADAS = ["regla_id", "descripcion", "configuracion", "escenario", "corridas", "corridas_con_disparo",
                       "n_vistas_mediana", "n_vistas_min", "n_vistas_max", "minutos_mediana", "minutos_min",
                       "minutos_max", "fraccion_vista_mediana", "fraccion_vista_min", "fraccion_vista_max",
                       "disparos_promedio"]
 COLUMNAS_DETALLE = ["regla_id", "descripcion", "escenario", "corrida", "negociaciones_total", "disparos",
                     "primer_n_vistas", "primer_minutos", "primer_fraccion_vista", "n_vistas_todos"]
+COLUMNAS_FASE = ["corrida", "escenario", "deadline_ms", "negociaciones", "disconfirm_total", "disconfirm_90",
+                 "disconfirm_ultimo", "llega_total", "llega_90", "llega_ultimo"]
 
 NOTAS_TABLA = """\
 Notas:
 - Se considera el PRIMER disparo de cada corrida. "n" = negociaciones vistas al
-  dispararse (mediana y rango entre las corridas que dispararon); "%" = fraccion
-  de la negociacion vista (mediana). Los minutos estan en calibracion.csv, solo
-  como informacion: se calculan con las horas del propio registro.
+  dispararse: mediana y rango (min-max) entre las corridas que dispararon;
+  "% vista" = fraccion de la negociacion vista (mediana). Los minutos estan en
+  calibracion.csv, solo como informacion: se calculan con las horas del propio
+  registro.
 - Umbrales como fraccion; la regla se cumple con tasa > umbral (estricto) y solo
-  con la ventana llena. "v" = ventana, "u" = umbral, "cal" = calentamiento.
+  con la ventana llena. "v" = ventana, "u" = umbral, "cal" = calentamiento; la
+  primera evaluacion es en la negociacion max(cal, v).
 - Llega al deadline: duracion >= deadline_ms - 10 ms.
 - La tasa de DISCONFIRM incluye DISCONFIRM espurios del codigo original: el
   camion se compara consigo mismo o con CFPs que aun no proceso (H19 en
   HISTORIAL_TRABAJO_CIERRE_SCHEDULE.md; cerca de la mitad en el escenario pequeno).
 - Sin ganador incluye el barrido normal ("No hubieron propuestas").
+- Fase inicial: "90 %" = negociacion en que ya ocurrio al menos el 90 % de los
+  eventos de la corrida (el evento numero ceil(0.9 x total)); "ultimo" =
+  negociacion del ultimo evento. La causa de que los eventos se concentren al
+  comienzo NO esta verificada (ver llm/BITACORA.md, E7).
 """
 
 
-def tabla_markdown(agregadas, corridas):
-    escenarios = [e for e in ORDEN_ESCENARIOS if any(a["escenario"] == e for a in agregadas)]
-    escenarios += sorted({a["escenario"] for a in agregadas} - set(escenarios))
+def tabla_markdown(agregadas, corridas, filas_fase=None):
+    escenarios = sorted({c[1] for c in corridas}, key=_orden)
     n_por_esc = {e: sum(1 for c in corridas if c[1] == e) for e in escenarios}
     lineas = ["# Calibracion del disparador", "",
               "Corridas: " + ", ".join("%s %d" % (e, n_por_esc[e]) for e in escenarios) + ".", "",
-              NOTAS_TABLA,
-              "| id | regla | " + " | ".join(escenarios) + " |",
-              "|---|---|" + "---|" * len(escenarios)]
-    por_id = {}
-    for a in agregadas:
-        por_id.setdefault((a["regla_id"], a["descripcion"]), {})[a["escenario"]] = a
-    for (rid, desc), fila in por_id.items():
-        celdas = []
-        for e in escenarios:
-            a = fila.get(e)
-            if a is None:
-                celdas.append("")
-            elif not a["corridas_con_disparo"]:
-                celdas.append("0/%d" % a["corridas"])
+              NOTAS_TABLA]
+    for e in escenarios:
+        lineas += ["## %s" % e, ""]
+        if filas_fase:
+            lineas += ["Fase inicial por corrida:", "",
+                       "| corrida | negociaciones | DISCONFIRM (total / 90 % / ultimo) | llega al deadline (total / 90 % / ultimo) |",
+                       "|---|---|---|---|"]
+            for f in filas_fase:
+                if f["escenario"] == e:
+                    lineas.append("| %s | %d | %s / %s / %s | %s / %s / %s |" % (
+                        f["corrida"], f["negociaciones"], f["disconfirm_total"], f["disconfirm_90"] or "-",
+                        f["disconfirm_ultimo"] or "-", f["llega_total"], f["llega_90"] or "-",
+                        f["llega_ultimo"] or "-"))
+            lineas.append("")
+        lineas += ["| id | regla | corridas con disparo | n mediana (rango) | % vista (mediana) |",
+                   "|---|---|---|---|---|"]
+        for a in agregadas:
+            if a["escenario"] != e:
+                continue
+            if a["corridas_con_disparo"]:
+                n = "%g (%g-%g)" % (a["n_vistas_mediana"], a["n_vistas_min"], a["n_vistas_max"])
+                pct = "%g %%" % round(100 * a["fraccion_vista_mediana"], 1)
             else:
-                rango = "%g-%g" % (a["n_vistas_min"], a["n_vistas_max"])
-                celdas.append("%d/%d · n %g (%s) · %g %%" % (a["corridas_con_disparo"], a["corridas"],
-                                                              a["n_vistas_mediana"], rango,
-                                                              round(100 * a["fraccion_vista_mediana"], 1)))
-        lineas.append("| %s | %s | %s |" % (rid, desc, " | ".join(celdas)))
-    return "\n".join(lineas) + "\n"
+                n, pct = "-", "-"
+            lineas.append("| %s | %s | %d/%d | %s | %s |" % (a["regla_id"], a["descripcion"],
+                                                             a["corridas_con_disparo"], a["corridas"], n, pct))
+        lineas.append("")
+    return "\n".join(lineas)
 
 
 def escribir_csv(ruta, columnas, filas):
@@ -252,17 +345,19 @@ def main(argv=None):
     else:
         grilla = grilla_por_defecto()
     for c in grilla:                                   # valida antes de leer las corridas
-        dp.crear_regla(c, deadline_ms=5000)
+        dp.crear_regla(separar_escenarios(c)[0], deadline_ms=5000)
     t0 = time.perf_counter()
     corridas = cargar_corridas(a.corridas, a.patron)
     if not corridas:
         p.error("no hay corridas en %s con el patron %s" % (a.corridas, a.patron))
     detalle, agregadas = calibrar(corridas, grilla)
+    filas_fase = fases(corridas)
     os.makedirs(a.salida, exist_ok=True)
     escribir_csv(os.path.join(a.salida, "calibracion.csv"), COLUMNAS_AGREGADAS, agregadas)
     escribir_csv(os.path.join(a.salida, "calibracion_detalle.csv"), COLUMNAS_DETALLE, detalle)
+    escribir_csv(os.path.join(a.salida, "fase_inicial.csv"), COLUMNAS_FASE, filas_fase)
     with open(os.path.join(a.salida, "calibracion_tabla.md"), "w", encoding="utf-8", newline="\n") as f:
-        f.write(tabla_markdown(agregadas, corridas))
+        f.write(tabla_markdown(agregadas, corridas, filas_fase))
     with open(os.path.join(a.salida, "grilla.json"), "w", encoding="utf-8", newline="\n") as f:
         json.dump(grilla, f, ensure_ascii=False, indent=1)
     print("%d combinaciones x %d corridas en %.1f s -> %s" % (len(grilla), len(corridas),

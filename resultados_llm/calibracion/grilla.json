@@ -1,0 +1,4228 @@
+[
+ {
+  "regla": "cada_n",
+  "n": 10,
+  "calentamiento": 0,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "cada_n",
+  "n": 20,
+  "calentamiento": 0,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "cada_n",
+  "n": 30,
+  "calentamiento": 0,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 10,
+  "umbral": 0.1,
+  "calentamiento": 10,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 10,
+  "umbral": 0.2,
+  "calentamiento": 10,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 10,
+  "umbral": 0.3,
+  "calentamiento": 10,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 10,
+  "umbral": 0.5,
+  "calentamiento": 10,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 10,
+  "umbral": 0.7,
+  "calentamiento": 10,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 10,
+  "umbral": 0.1,
+  "calentamiento": 20,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 10,
+  "umbral": 0.2,
+  "calentamiento": 20,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 10,
+  "umbral": 0.3,
+  "calentamiento": 20,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 10,
+  "umbral": 0.5,
+  "calentamiento": 20,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 10,
+  "umbral": 0.7,
+  "calentamiento": 20,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 10,
+  "umbral": 0.1,
+  "calentamiento": 30,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 10,
+  "umbral": 0.2,
+  "calentamiento": 30,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 10,
+  "umbral": 0.3,
+  "calentamiento": 30,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 10,
+  "umbral": 0.5,
+  "calentamiento": 30,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 10,
+  "umbral": 0.7,
+  "calentamiento": 30,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 20,
+  "umbral": 0.1,
+  "calentamiento": 20,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 20,
+  "umbral": 0.2,
+  "calentamiento": 20,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 20,
+  "umbral": 0.3,
+  "calentamiento": 20,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 20,
+  "umbral": 0.5,
+  "calentamiento": 20,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 20,
+  "umbral": 0.7,
+  "calentamiento": 20,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 20,
+  "umbral": 0.1,
+  "calentamiento": 30,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 20,
+  "umbral": 0.2,
+  "calentamiento": 30,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 20,
+  "umbral": 0.3,
+  "calentamiento": 30,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 20,
+  "umbral": 0.5,
+  "calentamiento": 30,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 20,
+  "umbral": 0.7,
+  "calentamiento": 30,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 30,
+  "umbral": 0.1,
+  "calentamiento": 30,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 30,
+  "umbral": 0.2,
+  "calentamiento": 30,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 30,
+  "umbral": 0.3,
+  "calentamiento": 30,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 30,
+  "umbral": 0.5,
+  "calentamiento": 30,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 30,
+  "umbral": 0.7,
+  "calentamiento": 30,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 10,
+  "umbral": 0.1,
+  "calentamiento": 10,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 10,
+  "umbral": 0.2,
+  "calentamiento": 10,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 10,
+  "umbral": 0.3,
+  "calentamiento": 10,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 10,
+  "umbral": 0.5,
+  "calentamiento": 10,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 10,
+  "umbral": 0.7,
+  "calentamiento": 10,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 10,
+  "umbral": 0.1,
+  "calentamiento": 20,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 10,
+  "umbral": 0.2,
+  "calentamiento": 20,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 10,
+  "umbral": 0.3,
+  "calentamiento": 20,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 10,
+  "umbral": 0.5,
+  "calentamiento": 20,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 10,
+  "umbral": 0.7,
+  "calentamiento": 20,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 10,
+  "umbral": 0.1,
+  "calentamiento": 30,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 10,
+  "umbral": 0.2,
+  "calentamiento": 30,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 10,
+  "umbral": 0.3,
+  "calentamiento": 30,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 10,
+  "umbral": 0.5,
+  "calentamiento": 30,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 10,
+  "umbral": 0.7,
+  "calentamiento": 30,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 20,
+  "umbral": 0.1,
+  "calentamiento": 20,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 20,
+  "umbral": 0.2,
+  "calentamiento": 20,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 20,
+  "umbral": 0.3,
+  "calentamiento": 20,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 20,
+  "umbral": 0.5,
+  "calentamiento": 20,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 20,
+  "umbral": 0.7,
+  "calentamiento": 20,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 20,
+  "umbral": 0.1,
+  "calentamiento": 30,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 20,
+  "umbral": 0.2,
+  "calentamiento": 30,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 20,
+  "umbral": 0.3,
+  "calentamiento": 30,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 20,
+  "umbral": 0.5,
+  "calentamiento": 30,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 20,
+  "umbral": 0.7,
+  "calentamiento": 30,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 30,
+  "umbral": 0.1,
+  "calentamiento": 30,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 30,
+  "umbral": 0.2,
+  "calentamiento": 30,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 30,
+  "umbral": 0.3,
+  "calentamiento": 30,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 30,
+  "umbral": 0.5,
+  "calentamiento": 30,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 30,
+  "umbral": 0.7,
+  "calentamiento": 30,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_sin_ganador",
+  "ventana": 10,
+  "umbral": 0.5,
+  "calentamiento": 10,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_sin_ganador",
+  "ventana": 10,
+  "umbral": 0.9,
+  "calentamiento": 10,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_sin_ganador",
+  "ventana": 10,
+  "umbral": 0.5,
+  "calentamiento": 20,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_sin_ganador",
+  "ventana": 10,
+  "umbral": 0.9,
+  "calentamiento": 20,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_sin_ganador",
+  "ventana": 10,
+  "umbral": 0.5,
+  "calentamiento": 30,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_sin_ganador",
+  "ventana": 10,
+  "umbral": 0.9,
+  "calentamiento": 30,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_sin_ganador",
+  "ventana": 20,
+  "umbral": 0.5,
+  "calentamiento": 20,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_sin_ganador",
+  "ventana": 20,
+  "umbral": 0.9,
+  "calentamiento": 20,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_sin_ganador",
+  "ventana": 20,
+  "umbral": 0.5,
+  "calentamiento": 30,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_sin_ganador",
+  "ventana": 20,
+  "umbral": 0.9,
+  "calentamiento": 30,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_sin_ganador",
+  "ventana": 30,
+  "umbral": 0.5,
+  "calentamiento": 30,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_sin_ganador",
+  "ventana": 30,
+  "umbral": 0.9,
+  "calentamiento": 30,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_cierre_deadline",
+  "ventana": 10,
+  "umbral": 0.1,
+  "calentamiento": 10,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_cierre_deadline",
+  "ventana": 10,
+  "umbral": 0.2,
+  "calentamiento": 10,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_cierre_deadline",
+  "ventana": 10,
+  "umbral": 0.1,
+  "calentamiento": 20,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_cierre_deadline",
+  "ventana": 10,
+  "umbral": 0.2,
+  "calentamiento": 20,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_cierre_deadline",
+  "ventana": 10,
+  "umbral": 0.1,
+  "calentamiento": 30,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_cierre_deadline",
+  "ventana": 10,
+  "umbral": 0.2,
+  "calentamiento": 30,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_cierre_deadline",
+  "ventana": 20,
+  "umbral": 0.1,
+  "calentamiento": 20,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_cierre_deadline",
+  "ventana": 20,
+  "umbral": 0.2,
+  "calentamiento": 20,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_cierre_deadline",
+  "ventana": 20,
+  "umbral": 0.1,
+  "calentamiento": 30,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_cierre_deadline",
+  "ventana": 20,
+  "umbral": 0.2,
+  "calentamiento": 30,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_cierre_deadline",
+  "ventana": 30,
+  "umbral": 0.1,
+  "calentamiento": 30,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_cierre_deadline",
+  "ventana": 30,
+  "umbral": 0.2,
+  "calentamiento": 30,
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "combinacion",
+  "operador": "o",
+  "calentamiento": 20,
+  "reglas": [
+   {
+    "regla": "tasa_llega_deadline",
+    "ventana": 20,
+    "umbral": 0.3
+   },
+   {
+    "regla": "tasa_disconfirm",
+    "ventana": 20,
+    "umbral": 0.3
+   }
+  ],
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "combinacion",
+  "operador": "y",
+  "calentamiento": 20,
+  "reglas": [
+   {
+    "regla": "tasa_llega_deadline",
+    "ventana": 20,
+    "umbral": 0.2
+   },
+   {
+    "regla": "tasa_disconfirm",
+    "ventana": 20,
+    "umbral": 0.2
+   }
+  ],
+  "escenarios": [
+   "pequeno"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "cada_n",
+  "n": 50,
+  "calentamiento": 0,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "cada_n",
+  "n": 100,
+  "calentamiento": 0,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "cada_n",
+  "n": 150,
+  "calentamiento": 0,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 25,
+  "umbral": 0.1,
+  "calentamiento": 25,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 25,
+  "umbral": 0.2,
+  "calentamiento": 25,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 25,
+  "umbral": 0.3,
+  "calentamiento": 25,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 25,
+  "umbral": 0.5,
+  "calentamiento": 25,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 25,
+  "umbral": 0.7,
+  "calentamiento": 25,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 25,
+  "umbral": 0.1,
+  "calentamiento": 50,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 25,
+  "umbral": 0.2,
+  "calentamiento": 50,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 25,
+  "umbral": 0.3,
+  "calentamiento": 50,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 25,
+  "umbral": 0.5,
+  "calentamiento": 50,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 25,
+  "umbral": 0.7,
+  "calentamiento": 50,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 25,
+  "umbral": 0.1,
+  "calentamiento": 100,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 25,
+  "umbral": 0.2,
+  "calentamiento": 100,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 25,
+  "umbral": 0.3,
+  "calentamiento": 100,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 25,
+  "umbral": 0.5,
+  "calentamiento": 100,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 25,
+  "umbral": 0.7,
+  "calentamiento": 100,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 25,
+  "umbral": 0.1,
+  "calentamiento": 150,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 25,
+  "umbral": 0.2,
+  "calentamiento": 150,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 25,
+  "umbral": 0.3,
+  "calentamiento": 150,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 25,
+  "umbral": 0.5,
+  "calentamiento": 150,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 25,
+  "umbral": 0.7,
+  "calentamiento": 150,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 50,
+  "umbral": 0.1,
+  "calentamiento": 50,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 50,
+  "umbral": 0.2,
+  "calentamiento": 50,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 50,
+  "umbral": 0.3,
+  "calentamiento": 50,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 50,
+  "umbral": 0.5,
+  "calentamiento": 50,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 50,
+  "umbral": 0.7,
+  "calentamiento": 50,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 50,
+  "umbral": 0.1,
+  "calentamiento": 100,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 50,
+  "umbral": 0.2,
+  "calentamiento": 100,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 50,
+  "umbral": 0.3,
+  "calentamiento": 100,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 50,
+  "umbral": 0.5,
+  "calentamiento": 100,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 50,
+  "umbral": 0.7,
+  "calentamiento": 100,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 50,
+  "umbral": 0.1,
+  "calentamiento": 150,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 50,
+  "umbral": 0.2,
+  "calentamiento": 150,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 50,
+  "umbral": 0.3,
+  "calentamiento": 150,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 50,
+  "umbral": 0.5,
+  "calentamiento": 150,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 50,
+  "umbral": 0.7,
+  "calentamiento": 150,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 100,
+  "umbral": 0.1,
+  "calentamiento": 100,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 100,
+  "umbral": 0.2,
+  "calentamiento": 100,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 100,
+  "umbral": 0.3,
+  "calentamiento": 100,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 100,
+  "umbral": 0.5,
+  "calentamiento": 100,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 100,
+  "umbral": 0.7,
+  "calentamiento": 100,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 100,
+  "umbral": 0.1,
+  "calentamiento": 150,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 100,
+  "umbral": 0.2,
+  "calentamiento": 150,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 100,
+  "umbral": 0.3,
+  "calentamiento": 150,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 100,
+  "umbral": 0.5,
+  "calentamiento": 150,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 100,
+  "umbral": 0.7,
+  "calentamiento": 150,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 150,
+  "umbral": 0.1,
+  "calentamiento": 150,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 150,
+  "umbral": 0.2,
+  "calentamiento": 150,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 150,
+  "umbral": 0.3,
+  "calentamiento": 150,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 150,
+  "umbral": 0.5,
+  "calentamiento": 150,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 150,
+  "umbral": 0.7,
+  "calentamiento": 150,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 25,
+  "umbral": 0.1,
+  "calentamiento": 25,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 25,
+  "umbral": 0.2,
+  "calentamiento": 25,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 25,
+  "umbral": 0.3,
+  "calentamiento": 25,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 25,
+  "umbral": 0.5,
+  "calentamiento": 25,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 25,
+  "umbral": 0.7,
+  "calentamiento": 25,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 25,
+  "umbral": 0.1,
+  "calentamiento": 50,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 25,
+  "umbral": 0.2,
+  "calentamiento": 50,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 25,
+  "umbral": 0.3,
+  "calentamiento": 50,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 25,
+  "umbral": 0.5,
+  "calentamiento": 50,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 25,
+  "umbral": 0.7,
+  "calentamiento": 50,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 25,
+  "umbral": 0.1,
+  "calentamiento": 100,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 25,
+  "umbral": 0.2,
+  "calentamiento": 100,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 25,
+  "umbral": 0.3,
+  "calentamiento": 100,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 25,
+  "umbral": 0.5,
+  "calentamiento": 100,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 25,
+  "umbral": 0.7,
+  "calentamiento": 100,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 25,
+  "umbral": 0.1,
+  "calentamiento": 150,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 25,
+  "umbral": 0.2,
+  "calentamiento": 150,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 25,
+  "umbral": 0.3,
+  "calentamiento": 150,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 25,
+  "umbral": 0.5,
+  "calentamiento": 150,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 25,
+  "umbral": 0.7,
+  "calentamiento": 150,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 50,
+  "umbral": 0.1,
+  "calentamiento": 50,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 50,
+  "umbral": 0.2,
+  "calentamiento": 50,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 50,
+  "umbral": 0.3,
+  "calentamiento": 50,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 50,
+  "umbral": 0.5,
+  "calentamiento": 50,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 50,
+  "umbral": 0.7,
+  "calentamiento": 50,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 50,
+  "umbral": 0.1,
+  "calentamiento": 100,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 50,
+  "umbral": 0.2,
+  "calentamiento": 100,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 50,
+  "umbral": 0.3,
+  "calentamiento": 100,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 50,
+  "umbral": 0.5,
+  "calentamiento": 100,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 50,
+  "umbral": 0.7,
+  "calentamiento": 100,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 50,
+  "umbral": 0.1,
+  "calentamiento": 150,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 50,
+  "umbral": 0.2,
+  "calentamiento": 150,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 50,
+  "umbral": 0.3,
+  "calentamiento": 150,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 50,
+  "umbral": 0.5,
+  "calentamiento": 150,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 50,
+  "umbral": 0.7,
+  "calentamiento": 150,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 100,
+  "umbral": 0.1,
+  "calentamiento": 100,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 100,
+  "umbral": 0.2,
+  "calentamiento": 100,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 100,
+  "umbral": 0.3,
+  "calentamiento": 100,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 100,
+  "umbral": 0.5,
+  "calentamiento": 100,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 100,
+  "umbral": 0.7,
+  "calentamiento": 100,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 100,
+  "umbral": 0.1,
+  "calentamiento": 150,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 100,
+  "umbral": 0.2,
+  "calentamiento": 150,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 100,
+  "umbral": 0.3,
+  "calentamiento": 150,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 100,
+  "umbral": 0.5,
+  "calentamiento": 150,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 100,
+  "umbral": 0.7,
+  "calentamiento": 150,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 150,
+  "umbral": 0.1,
+  "calentamiento": 150,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 150,
+  "umbral": 0.2,
+  "calentamiento": 150,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 150,
+  "umbral": 0.3,
+  "calentamiento": 150,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 150,
+  "umbral": 0.5,
+  "calentamiento": 150,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 150,
+  "umbral": 0.7,
+  "calentamiento": 150,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_sin_ganador",
+  "ventana": 25,
+  "umbral": 0.5,
+  "calentamiento": 25,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_sin_ganador",
+  "ventana": 25,
+  "umbral": 0.9,
+  "calentamiento": 25,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_sin_ganador",
+  "ventana": 25,
+  "umbral": 0.5,
+  "calentamiento": 50,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_sin_ganador",
+  "ventana": 25,
+  "umbral": 0.9,
+  "calentamiento": 50,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_sin_ganador",
+  "ventana": 25,
+  "umbral": 0.5,
+  "calentamiento": 100,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_sin_ganador",
+  "ventana": 25,
+  "umbral": 0.9,
+  "calentamiento": 100,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_sin_ganador",
+  "ventana": 25,
+  "umbral": 0.5,
+  "calentamiento": 150,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_sin_ganador",
+  "ventana": 25,
+  "umbral": 0.9,
+  "calentamiento": 150,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_sin_ganador",
+  "ventana": 50,
+  "umbral": 0.5,
+  "calentamiento": 50,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_sin_ganador",
+  "ventana": 50,
+  "umbral": 0.9,
+  "calentamiento": 50,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_sin_ganador",
+  "ventana": 50,
+  "umbral": 0.5,
+  "calentamiento": 100,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_sin_ganador",
+  "ventana": 50,
+  "umbral": 0.9,
+  "calentamiento": 100,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_sin_ganador",
+  "ventana": 50,
+  "umbral": 0.5,
+  "calentamiento": 150,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_sin_ganador",
+  "ventana": 50,
+  "umbral": 0.9,
+  "calentamiento": 150,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_sin_ganador",
+  "ventana": 100,
+  "umbral": 0.5,
+  "calentamiento": 100,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_sin_ganador",
+  "ventana": 100,
+  "umbral": 0.9,
+  "calentamiento": 100,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_sin_ganador",
+  "ventana": 100,
+  "umbral": 0.5,
+  "calentamiento": 150,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_sin_ganador",
+  "ventana": 100,
+  "umbral": 0.9,
+  "calentamiento": 150,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_sin_ganador",
+  "ventana": 150,
+  "umbral": 0.5,
+  "calentamiento": 150,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_sin_ganador",
+  "ventana": 150,
+  "umbral": 0.9,
+  "calentamiento": 150,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_cierre_deadline",
+  "ventana": 25,
+  "umbral": 0.1,
+  "calentamiento": 25,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_cierre_deadline",
+  "ventana": 25,
+  "umbral": 0.2,
+  "calentamiento": 25,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_cierre_deadline",
+  "ventana": 25,
+  "umbral": 0.1,
+  "calentamiento": 50,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_cierre_deadline",
+  "ventana": 25,
+  "umbral": 0.2,
+  "calentamiento": 50,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_cierre_deadline",
+  "ventana": 25,
+  "umbral": 0.1,
+  "calentamiento": 100,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_cierre_deadline",
+  "ventana": 25,
+  "umbral": 0.2,
+  "calentamiento": 100,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_cierre_deadline",
+  "ventana": 25,
+  "umbral": 0.1,
+  "calentamiento": 150,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_cierre_deadline",
+  "ventana": 25,
+  "umbral": 0.2,
+  "calentamiento": 150,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_cierre_deadline",
+  "ventana": 50,
+  "umbral": 0.1,
+  "calentamiento": 50,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_cierre_deadline",
+  "ventana": 50,
+  "umbral": 0.2,
+  "calentamiento": 50,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_cierre_deadline",
+  "ventana": 50,
+  "umbral": 0.1,
+  "calentamiento": 100,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_cierre_deadline",
+  "ventana": 50,
+  "umbral": 0.2,
+  "calentamiento": 100,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_cierre_deadline",
+  "ventana": 50,
+  "umbral": 0.1,
+  "calentamiento": 150,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_cierre_deadline",
+  "ventana": 50,
+  "umbral": 0.2,
+  "calentamiento": 150,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_cierre_deadline",
+  "ventana": 100,
+  "umbral": 0.1,
+  "calentamiento": 100,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_cierre_deadline",
+  "ventana": 100,
+  "umbral": 0.2,
+  "calentamiento": 100,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_cierre_deadline",
+  "ventana": 100,
+  "umbral": 0.1,
+  "calentamiento": 150,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_cierre_deadline",
+  "ventana": 100,
+  "umbral": 0.2,
+  "calentamiento": 150,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_cierre_deadline",
+  "ventana": 150,
+  "umbral": 0.1,
+  "calentamiento": 150,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_cierre_deadline",
+  "ventana": 150,
+  "umbral": 0.2,
+  "calentamiento": 150,
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "combinacion",
+  "operador": "o",
+  "calentamiento": 50,
+  "reglas": [
+   {
+    "regla": "tasa_llega_deadline",
+    "ventana": 50,
+    "umbral": 0.3
+   },
+   {
+    "regla": "tasa_disconfirm",
+    "ventana": 50,
+    "umbral": 0.3
+   }
+  ],
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "combinacion",
+  "operador": "y",
+  "calentamiento": 50,
+  "reglas": [
+   {
+    "regla": "tasa_llega_deadline",
+    "ventana": 50,
+    "umbral": 0.2
+   },
+   {
+    "regla": "tasa_disconfirm",
+    "ventana": 50,
+    "umbral": 0.2
+   }
+  ],
+  "escenarios": [
+   "mediano"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "cada_n",
+  "n": 100,
+  "calentamiento": 0,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "cada_n",
+  "n": 200,
+  "calentamiento": 0,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "cada_n",
+  "n": 300,
+  "calentamiento": 0,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 50,
+  "umbral": 0.1,
+  "calentamiento": 50,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 50,
+  "umbral": 0.2,
+  "calentamiento": 50,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 50,
+  "umbral": 0.3,
+  "calentamiento": 50,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 50,
+  "umbral": 0.5,
+  "calentamiento": 50,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 50,
+  "umbral": 0.7,
+  "calentamiento": 50,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 50,
+  "umbral": 0.1,
+  "calentamiento": 100,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 50,
+  "umbral": 0.2,
+  "calentamiento": 100,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 50,
+  "umbral": 0.3,
+  "calentamiento": 100,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 50,
+  "umbral": 0.5,
+  "calentamiento": 100,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 50,
+  "umbral": 0.7,
+  "calentamiento": 100,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 50,
+  "umbral": 0.1,
+  "calentamiento": 200,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 50,
+  "umbral": 0.2,
+  "calentamiento": 200,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 50,
+  "umbral": 0.3,
+  "calentamiento": 200,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 50,
+  "umbral": 0.5,
+  "calentamiento": 200,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 50,
+  "umbral": 0.7,
+  "calentamiento": 200,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 50,
+  "umbral": 0.1,
+  "calentamiento": 300,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 50,
+  "umbral": 0.2,
+  "calentamiento": 300,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 50,
+  "umbral": 0.3,
+  "calentamiento": 300,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 50,
+  "umbral": 0.5,
+  "calentamiento": 300,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 50,
+  "umbral": 0.7,
+  "calentamiento": 300,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 100,
+  "umbral": 0.1,
+  "calentamiento": 100,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 100,
+  "umbral": 0.2,
+  "calentamiento": 100,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 100,
+  "umbral": 0.3,
+  "calentamiento": 100,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 100,
+  "umbral": 0.5,
+  "calentamiento": 100,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 100,
+  "umbral": 0.7,
+  "calentamiento": 100,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 100,
+  "umbral": 0.1,
+  "calentamiento": 200,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 100,
+  "umbral": 0.2,
+  "calentamiento": 200,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 100,
+  "umbral": 0.3,
+  "calentamiento": 200,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 100,
+  "umbral": 0.5,
+  "calentamiento": 200,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 100,
+  "umbral": 0.7,
+  "calentamiento": 200,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 100,
+  "umbral": 0.1,
+  "calentamiento": 300,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 100,
+  "umbral": 0.2,
+  "calentamiento": 300,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 100,
+  "umbral": 0.3,
+  "calentamiento": 300,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 100,
+  "umbral": 0.5,
+  "calentamiento": 300,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 100,
+  "umbral": 0.7,
+  "calentamiento": 300,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 200,
+  "umbral": 0.1,
+  "calentamiento": 200,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 200,
+  "umbral": 0.2,
+  "calentamiento": 200,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 200,
+  "umbral": 0.3,
+  "calentamiento": 200,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 200,
+  "umbral": 0.5,
+  "calentamiento": 200,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 200,
+  "umbral": 0.7,
+  "calentamiento": 200,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 200,
+  "umbral": 0.1,
+  "calentamiento": 300,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 200,
+  "umbral": 0.2,
+  "calentamiento": 300,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 200,
+  "umbral": 0.3,
+  "calentamiento": 300,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 200,
+  "umbral": 0.5,
+  "calentamiento": 300,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 200,
+  "umbral": 0.7,
+  "calentamiento": 300,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 300,
+  "umbral": 0.1,
+  "calentamiento": 300,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 300,
+  "umbral": 0.2,
+  "calentamiento": 300,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 300,
+  "umbral": 0.3,
+  "calentamiento": 300,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 300,
+  "umbral": 0.5,
+  "calentamiento": 300,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_llega_deadline",
+  "ventana": 300,
+  "umbral": 0.7,
+  "calentamiento": 300,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 50,
+  "umbral": 0.1,
+  "calentamiento": 50,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 50,
+  "umbral": 0.2,
+  "calentamiento": 50,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 50,
+  "umbral": 0.3,
+  "calentamiento": 50,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 50,
+  "umbral": 0.5,
+  "calentamiento": 50,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 50,
+  "umbral": 0.7,
+  "calentamiento": 50,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 50,
+  "umbral": 0.1,
+  "calentamiento": 100,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 50,
+  "umbral": 0.2,
+  "calentamiento": 100,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 50,
+  "umbral": 0.3,
+  "calentamiento": 100,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 50,
+  "umbral": 0.5,
+  "calentamiento": 100,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 50,
+  "umbral": 0.7,
+  "calentamiento": 100,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 50,
+  "umbral": 0.1,
+  "calentamiento": 200,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 50,
+  "umbral": 0.2,
+  "calentamiento": 200,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 50,
+  "umbral": 0.3,
+  "calentamiento": 200,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 50,
+  "umbral": 0.5,
+  "calentamiento": 200,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 50,
+  "umbral": 0.7,
+  "calentamiento": 200,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 50,
+  "umbral": 0.1,
+  "calentamiento": 300,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 50,
+  "umbral": 0.2,
+  "calentamiento": 300,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 50,
+  "umbral": 0.3,
+  "calentamiento": 300,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 50,
+  "umbral": 0.5,
+  "calentamiento": 300,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 50,
+  "umbral": 0.7,
+  "calentamiento": 300,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 100,
+  "umbral": 0.1,
+  "calentamiento": 100,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 100,
+  "umbral": 0.2,
+  "calentamiento": 100,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 100,
+  "umbral": 0.3,
+  "calentamiento": 100,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 100,
+  "umbral": 0.5,
+  "calentamiento": 100,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 100,
+  "umbral": 0.7,
+  "calentamiento": 100,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 100,
+  "umbral": 0.1,
+  "calentamiento": 200,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 100,
+  "umbral": 0.2,
+  "calentamiento": 200,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 100,
+  "umbral": 0.3,
+  "calentamiento": 200,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 100,
+  "umbral": 0.5,
+  "calentamiento": 200,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 100,
+  "umbral": 0.7,
+  "calentamiento": 200,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 100,
+  "umbral": 0.1,
+  "calentamiento": 300,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 100,
+  "umbral": 0.2,
+  "calentamiento": 300,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 100,
+  "umbral": 0.3,
+  "calentamiento": 300,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 100,
+  "umbral": 0.5,
+  "calentamiento": 300,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 100,
+  "umbral": 0.7,
+  "calentamiento": 300,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 200,
+  "umbral": 0.1,
+  "calentamiento": 200,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 200,
+  "umbral": 0.2,
+  "calentamiento": 200,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 200,
+  "umbral": 0.3,
+  "calentamiento": 200,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 200,
+  "umbral": 0.5,
+  "calentamiento": 200,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 200,
+  "umbral": 0.7,
+  "calentamiento": 200,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 200,
+  "umbral": 0.1,
+  "calentamiento": 300,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 200,
+  "umbral": 0.2,
+  "calentamiento": 300,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 200,
+  "umbral": 0.3,
+  "calentamiento": 300,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 200,
+  "umbral": 0.5,
+  "calentamiento": 300,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 200,
+  "umbral": 0.7,
+  "calentamiento": 300,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 300,
+  "umbral": 0.1,
+  "calentamiento": 300,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 300,
+  "umbral": 0.2,
+  "calentamiento": 300,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 300,
+  "umbral": 0.3,
+  "calentamiento": 300,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 300,
+  "umbral": 0.5,
+  "calentamiento": 300,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_disconfirm",
+  "ventana": 300,
+  "umbral": 0.7,
+  "calentamiento": 300,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_sin_ganador",
+  "ventana": 50,
+  "umbral": 0.5,
+  "calentamiento": 50,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_sin_ganador",
+  "ventana": 50,
+  "umbral": 0.9,
+  "calentamiento": 50,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_sin_ganador",
+  "ventana": 50,
+  "umbral": 0.5,
+  "calentamiento": 100,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_sin_ganador",
+  "ventana": 50,
+  "umbral": 0.9,
+  "calentamiento": 100,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_sin_ganador",
+  "ventana": 50,
+  "umbral": 0.5,
+  "calentamiento": 200,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_sin_ganador",
+  "ventana": 50,
+  "umbral": 0.9,
+  "calentamiento": 200,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_sin_ganador",
+  "ventana": 50,
+  "umbral": 0.5,
+  "calentamiento": 300,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_sin_ganador",
+  "ventana": 50,
+  "umbral": 0.9,
+  "calentamiento": 300,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_sin_ganador",
+  "ventana": 100,
+  "umbral": 0.5,
+  "calentamiento": 100,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_sin_ganador",
+  "ventana": 100,
+  "umbral": 0.9,
+  "calentamiento": 100,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_sin_ganador",
+  "ventana": 100,
+  "umbral": 0.5,
+  "calentamiento": 200,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_sin_ganador",
+  "ventana": 100,
+  "umbral": 0.9,
+  "calentamiento": 200,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_sin_ganador",
+  "ventana": 100,
+  "umbral": 0.5,
+  "calentamiento": 300,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_sin_ganador",
+  "ventana": 100,
+  "umbral": 0.9,
+  "calentamiento": 300,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_sin_ganador",
+  "ventana": 200,
+  "umbral": 0.5,
+  "calentamiento": 200,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_sin_ganador",
+  "ventana": 200,
+  "umbral": 0.9,
+  "calentamiento": 200,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_sin_ganador",
+  "ventana": 200,
+  "umbral": 0.5,
+  "calentamiento": 300,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_sin_ganador",
+  "ventana": 200,
+  "umbral": 0.9,
+  "calentamiento": 300,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_sin_ganador",
+  "ventana": 300,
+  "umbral": 0.5,
+  "calentamiento": 300,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_sin_ganador",
+  "ventana": 300,
+  "umbral": 0.9,
+  "calentamiento": 300,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_cierre_deadline",
+  "ventana": 50,
+  "umbral": 0.1,
+  "calentamiento": 50,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_cierre_deadline",
+  "ventana": 50,
+  "umbral": 0.2,
+  "calentamiento": 50,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_cierre_deadline",
+  "ventana": 50,
+  "umbral": 0.1,
+  "calentamiento": 100,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_cierre_deadline",
+  "ventana": 50,
+  "umbral": 0.2,
+  "calentamiento": 100,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_cierre_deadline",
+  "ventana": 50,
+  "umbral": 0.1,
+  "calentamiento": 200,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_cierre_deadline",
+  "ventana": 50,
+  "umbral": 0.2,
+  "calentamiento": 200,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_cierre_deadline",
+  "ventana": 50,
+  "umbral": 0.1,
+  "calentamiento": 300,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_cierre_deadline",
+  "ventana": 50,
+  "umbral": 0.2,
+  "calentamiento": 300,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_cierre_deadline",
+  "ventana": 100,
+  "umbral": 0.1,
+  "calentamiento": 100,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_cierre_deadline",
+  "ventana": 100,
+  "umbral": 0.2,
+  "calentamiento": 100,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_cierre_deadline",
+  "ventana": 100,
+  "umbral": 0.1,
+  "calentamiento": 200,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_cierre_deadline",
+  "ventana": 100,
+  "umbral": 0.2,
+  "calentamiento": 200,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_cierre_deadline",
+  "ventana": 100,
+  "umbral": 0.1,
+  "calentamiento": 300,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_cierre_deadline",
+  "ventana": 100,
+  "umbral": 0.2,
+  "calentamiento": 300,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_cierre_deadline",
+  "ventana": 200,
+  "umbral": 0.1,
+  "calentamiento": 200,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_cierre_deadline",
+  "ventana": 200,
+  "umbral": 0.2,
+  "calentamiento": 200,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_cierre_deadline",
+  "ventana": 200,
+  "umbral": 0.1,
+  "calentamiento": 300,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_cierre_deadline",
+  "ventana": 200,
+  "umbral": 0.2,
+  "calentamiento": 300,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_cierre_deadline",
+  "ventana": 300,
+  "umbral": 0.1,
+  "calentamiento": 300,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "tasa_cierre_deadline",
+  "ventana": 300,
+  "umbral": 0.2,
+  "calentamiento": 300,
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "combinacion",
+  "operador": "o",
+  "calentamiento": 100,
+  "reglas": [
+   {
+    "regla": "tasa_llega_deadline",
+    "ventana": 100,
+    "umbral": 0.3
+   },
+   {
+    "regla": "tasa_disconfirm",
+    "ventana": 100,
+    "umbral": 0.3
+   }
+  ],
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ },
+ {
+  "regla": "combinacion",
+  "operador": "y",
+  "calentamiento": 100,
+  "reglas": [
+   {
+    "regla": "tasa_llega_deadline",
+    "ventana": 100,
+    "umbral": 0.2
+   },
+   {
+    "regla": "tasa_disconfirm",
+    "ventana": 100,
+    "umbral": 0.2
+   }
+  ],
+  "escenarios": [
+   "grande"
+  ],
+  "max_disparos": 1,
+  "espera": 0
+ }
+]
