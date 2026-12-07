@@ -1630,7 +1630,156 @@ Sus recomendaciones no se apoyan en el resumen (justificaciones genéricas).
   `llm/resumen_logs.py`, `pruebas/test_llm.py`, `resultados_llm/LEEME.md` y
   los 7 archivos de `resultados_llm/ejemplos_resumen/`.
 
-## Pendientes y decisiones abiertas (al 2026-12-07, después de E19)
+## 2026-12-07 · E20. Plantilla v3 (definición de `pct_sin_propuestas`) y plan para los pipelines
+
+### Comprobaciones previas (**[ejecutado]**)
+
+- Rama `llm-piezas-comunes`, `git log -1` = `d063613`, árbol limpio.
+  `git diff --exit-code 41eedc7 -- '*.java'` vacío.
+
+### Cambio: definición de `pct_sin_propuestas` en el prompt
+
+- **Motivo:** en la llamada de E19, `qwen3` leyó "casi 100 % sin propuestas"
+  (tramos 2 y 3) como "el plazo es demasiado largo". La plantilla v2 no
+  definía ese indicador.
+- **Verificación en el código [leído]:** el motivo "No hubieron propuestas"
+  (`ShovelAgent.java:236`) se asigna cuando ya llegaron todas las respuestas
+  (`numResponses == numReceivers`, `:216`) y `listaPropuestas` está vacía
+  (`:225`).
+  - `numReceivers` es toda la flota (`NUMERODETRUCKS`, `:415`).
+  - `numResponses` suma propuestas (`:526`) y rechazos (`:553`).
+  - El camión responde cuando faltan 2000 ms o menos para la hora límite
+    (`TruckAgent.java:231`).
+  - **Matiz:** `handlePropose` cuenta toda propuesta como respuesta
+    (`:526-527`), pero solo la guarda en `listaPropuestas` si la hora que pide
+    el camión es igual o posterior a la que ofreció la pala (`:535-536`).
+    Puede haber un cierre "sin propuestas" con propuestas descartadas, así
+    que la frase original del usuario ("ninguno envio una propuesta") no era
+    exacta.
+- **Verificación en los datos [ejecutado]:** en las 15 corridas base, las
+  **37.588** negociaciones con el motivo "No hubieron propuestas" tienen
+  **0** propuestas recibidas. **Nunca hubo propuestas descartadas.**
+- **[decisión] Texto elegido (opción B, exacta):**
+  > pct_sin_propuestas: porcentaje de negociaciones en que todos los camiones
+  > respondieron antes de la hora limite y ninguno envio una propuesta valida
+  > (con hora igual o posterior a la ofrecida por la pala).
+
+  Alternativa descartada (A): la frase sin "valida", que los datos cumplen
+  pero el código no garantiza.
+- **[decisión] Ubicación:** justo después de la definición de
+  `pct_llega_deadline` y antes de "tramos".
+- **Qué se hizo:**
+  - **`llm/plantillas/prompt_deadline.txt` → BORRADOR v3:**
+    - la primera línea declara `v3 (2026-12-07)`;
+    - un comentario nuevo explica el cambio y el motivo;
+    - **[ejecutado]** `git diff --word-diff` confirma que lo único nuevo en
+      el texto que recibe el modelo es esa frase.
+  - **`pruebas/test_llm.py`:**
+    - la versión pasa a `v3` (`BORRADOR v3`, `llm_plantilla_version` y
+      `leer_version_plantilla`);
+    - la prueba de la plantilla se renombró a
+      `test_plantilla_v3_objetivo_y_definiciones` y comprueba la frase
+      exacta, que aparece una sola vez y en su lugar (después de
+      `pct_llega_deadline`, antes de "tramos"), y el comentario de la v3.
+  - **Ejemplos:** los JSON de `resultados_llm/ejemplos_resumen/` no cambian,
+    porque el resumen no cambió **[decisión]**. Solo se recalcularon los
+    tamaños del prompt en `resultados_llm/LEEME.md` **[ejecutado]**: la v3 suma
+    204 caracteres (~58 tokens estimados) en los 6 ejemplos. P1 del mediano:
+    4.506 caracteres, 1.288 tokens estimados.
+  - **`llm/LEEME.md`:** `v3` en la tabla del registro y en la sección de la
+    plantilla, con "Cambio de la v3 respecto de la v2".
+  - **Sin llamadas a Ollama [decisión]:** el tamaño real de la v3 no se midió.
+    Con la v2, el prompt de P1 del mediano midió 1.522 tokens (E19).
+- **[decisión] Commits sugeridos sin la línea `Co-Authored-By`.** Quedó
+  guardado como preferencia en la memoria de Claude.
+
+### Pregunta del usuario: próximo paso hacia los pipelines
+
+- **[decisión]** No hacer todavía el barrido de sensibilidad del deadline;
+  empezar a construir los pipelines. **No se construyó ninguno en esta
+  entrada.**
+- **¿Se puede cambiar `DEADLINE_MS` en vivo (P2) sin tocar Java? En la
+  práctica, no.**
+  - **[leído] Dónde se define:** `ParametrosConfiguracion.java:8`,
+    `public static long DEADLINE_MS = ConfiguracionCorrida.deadlineMs(5000L);`.
+    Es estático, **no `final`**, y se carga una vez al arrancar, desde
+    `-Dtds.deadlineMs`.
+  - **[leído] Dónde se lee:**
+    - `ShovelAgent.java:412`: hora límite del CFP = ahora + `DEADLINE_MS`, en
+      cada negociación;
+    - `:424`: un registro;
+    - `:461`: el temporizador de la pala;
+    - `EstadisticasPlanInicial.java:122`: el valor de arranque en
+      `configuracion.json`;
+    - `ConfiguracionCorrida.java:226`: la validación al arrancar.
+
+    Los camiones no lo leen: usan la hora límite del CFP
+    (`TruckAgent.java:210`, `:231`).
+  - **[deducido]** Un cambio del valor dentro de la JVM regiría desde la
+    siguiente negociación de cada pala. Pero no hay ningún canal para
+    cambiarlo desde afuera: el código no lee archivos, mensajes JADE ni JMX
+    para esto.
+    - Las únicas vías sin editar los `.java` existentes son el depurador
+      JDWP o un agente Java (código Java nuevo). Las dos son frágiles; no se
+      recomiendan.
+    - Lo razonable es un cambio pequeño en `ShovelAgent.java:412` y `:461`,
+      que está en la verificación estricta (`SUSTITUCIONES` de
+      `pruebas/verificar_codigo_original.py`). Habría que autorizarlo y
+      actualizar el verificador.
+- **Qué falta en cada pipeline:**
+  - **P1 (post-hoc), sin Java.** Un orquestador: resumen v2 con `plan` →
+    cliente → corrida nueva con `-Dtds.deadlineMs=<sugerido>` → su
+    `resumen_plan.json` → registro y evaluación. Puede reutilizar `comando`,
+    `compilar` y `terminar` (`correr_lote.py:276`, `:290`, `:326`)
+    importándolos, sin modificar `correr_lote.py`.
+  - **P3 (reinicio), sin Java.**
+    - Lanzar la corrida y vigilar `negotiations.csv` con el monitor y la
+      regla elegida.
+    - Al dispararse, resumir sin `plan` y llamar al cliente.
+    - Si el valor es igual al vigente, `"sin_reinicio"` (E19).
+    - Si no: detener la JVM (`terminar`); **copiar los CSV crudos**, porque
+      la corrida siguiente los borra al arrancar
+      (`InicializadorSimulador.java:37-45`); esperar a que se libere el
+      puerto 1099 (H31); y relanzar con el deadline nuevo.
+  - **P2 (ajuste en curso), con Java.** Lo de P3 salvo el reinicio, más el
+    canal para cambiar el deadline en vivo, el verificador actualizado y un
+    registro de cuándo y desde qué negociación cambió
+    (`configuracion.json` solo guarda el valor de arranque).
+  - **Común a los tres:**
+    - el script de evaluación de tiempo de viaje y t/h (E19);
+    - la línea base "sin LLM" (las 15 corridas base) y la "regla simple"
+      (función por definir);
+    - el modelo.
+- **Orden recomendado [deducido]: P1 → P3 → P2.**
+  - **P1:** no necesita disparador ni Java, reutiliza las corridas base, da
+    la primera evidencia de si el deadline sugerido cambia las toneladas y
+    construye la orquestación que reutilizan los demás. Conviene construir
+    junto con él el script de evaluación.
+  - **P3:** tampoco toca Java, agrega el monitor, el disparador y el
+    relanzamiento, y obliga a elegir el criterio del disparador.
+  - **P2:** al final, por ser el único que exige cambiar Java y el
+    verificador, y el que más riesgo tiene de alterar la negociación.
+
+### Decisiones del usuario para P1 (**[decisión]**, todavía no implementadas)
+
+- **Reutilizar las 15 corridas base como primera negociación.** Ahorra unas
+  6 horas, y tienen la misma configuración: deadline 5000 y sin tope.
+- **Si el LLM sugiere 5000 (el valor vigente), la segunda corrida se hace
+  igual.** A diferencia de P3, en P1 siempre es una corrida nueva, y sirve
+  para medir la variación normal entre corridas.
+- **Modelo:** por ahora el LLM falso. El definitivo se elige después de la
+  ronda corta.
+
+### Pruebas finales (**[ejecutado]**)
+
+- `python pruebas/correr_pruebas.py` con `TDS_CORRIDAS`: **166 pruebas (30 +
+  38 + 19 + 79), todas pasan** (1 se salta en `test_correr_lote`).
+- `git diff --exit-code 41eedc7 -- '*.java'`: vacío (código 0).
+- **Sin commit** (regla de E11). Archivos modificados: `llm/BITACORA.md`,
+  `llm/LEEME.md`, `llm/plantillas/prompt_deadline.txt`, `pruebas/test_llm.py`
+  y `resultados_llm/LEEME.md`.
+
+## Pendientes y decisiones abiertas (al 2026-12-07, después de E20)
 
 ### Decide el usuario
 
@@ -1641,6 +1790,14 @@ Sus recomendaciones no se apoyan en el resumen (justificaciones genéricas).
   corridas reales (a), con la sonda (b) o con las dos (E19).
 - **P1 con una corrida no válida** (`corrida_valida` = false): ¿se llama al
   LLM o no? Decisión de los pipelines (E19).
+- **P1:** cuántas repeticiones; cómo se cuenta el tiempo (1ª corrida + LLM +
+  2ª corrida). Ya decidido (E20): reutilizar las 15 corridas base, correr la
+  2ª corrida aunque sugiera 5000, y usar el LLM falso hasta la ronda corta.
+- **P3:** el máximo de reinicios (propuesto: 1) y cómo se cuenta el tiempo
+  descartado (E20).
+- **P2:** si se autoriza tocar Java (`ShovelAgent.java:412` y `:461`, más el
+  verificador) y el mecanismo para cambiar el deadline en vivo: archivo o
+  mensaje JADE (E20).
 - **Criterio del disparador**: qué regla y con qué parámetros, con los datos
   de `resultados_llm/calibracion/`. No he tomado ninguna decisión.
 - **Regla simple de la línea base** (la función de `LLMFalso`): hoy solo
@@ -1650,14 +1807,15 @@ Sus recomendaciones no se apoyan en el resumen (justificaciones genéricas).
   (**[leído]** `empaquetar_release.py:54`).
 - **Cómo llenar los campos `llm_*` de `configuracion.json`**: queda para los
   pipelines, sin tocar Java **[decisión, duda 25]**.
-- **Hacer el commit y el push** de E17 corregida, E18 y E19 (la plantilla v2,
-  el resumen v2, `llm_plantilla_version`, las pruebas, los ejemplos y los
-  manuales). Lo demás quedó subido hasta `25cac00`; regla de E11.
+- **Hacer el commit y el push** de E20 (plantilla v3, pruebas, tamaños y
+  manuales). Lo anterior quedó subido hasta `d063613`; regla de E11.
 
 ### Hago yo
 
+- **Construir los pipelines en el orden P1 → P3 → P2** (E20), cuando el usuario
+  lo pida. Junto con P1, el script de evaluación de tiempo de viaje y t/h.
 - **Ronda corta con los finalistas** (`qwen3` y `phi4-mini`) con la plantilla
-  v2 y el resumen v2, cuando el usuario la apruebe (propuesta en E19).
+  v3 y el resumen v2, cuando el usuario la apruebe (propuesta en E19).
 - **Script de evaluación de tiempo de viaje de la flota y t/h** desde
   `plan_inicial.csv` (definición aprobada en E19; no implementado).
 - **Al construir P3:** si el LLM devuelve exactamente el deadline vigente, no

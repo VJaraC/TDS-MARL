@@ -43,19 +43,26 @@ envía al modelo. Tokens estimados = caracteres / 3,5. Es una estimación que
 que copia de `resumen_plan.json` cuatro cifras del plan terminado. Solo está
 en la corrida completa (P1); en los cortes vale `null`.
 
-| Corrida | Corte | Caracteres | Tokens estimados | Prompt v2 completo: caracteres / tokens estimados |
+| Corrida | Corte | Caracteres | Tokens estimados | Prompt v3 completo: caracteres / tokens estimados |
 |---|---|---|---|---|
-| base_pequeno_r01 | completo | 2.318 | 663 | 3.921 / 1.121 |
-| base_pequeno_r01 | 25 % | 2.191 | 626 | 3.794 / 1.084 |
-| base_mediano_r01 | completo | 2.699 | 772 | 4.302 / 1.230 |
-| base_mediano_r01 | 25 % | 2.582 | 738 | 4.185 / 1.196 |
-| base_grande_r01 | completo | 3.105 | 888 | 4.708 / 1.346 |
-| base_grande_r01 | 25 % | 2.983 | 853 | 4.586 / 1.311 |
+| base_pequeno_r01 | completo | 2.318 | 663 | 4.125 / 1.179 |
+| base_pequeno_r01 | 25 % | 2.191 | 626 | 3.998 / 1.143 |
+| base_mediano_r01 | completo | 2.699 | 772 | 4.506 / 1.288 |
+| base_mediano_r01 | 25 % | 2.582 | 738 | 4.389 / 1.254 |
+| base_grande_r01 | completo | 3.105 | 888 | 4.912 / 1.404 |
+| base_grande_r01 | 25 % | 2.983 | 853 | 4.790 / 1.369 |
 
-"Prompt v2 completo" es el texto de `llm/plantillas/prompt_deadline.txt`
-(BORRADOR v2: objetivo y definiciones nuevas) con el resumen, sin contar los
-reintentos. La comparación de modelos de `comparacion_modelos/` se hizo con la
-v1 de la plantilla y la versión 1 del resumen.
+"Prompt v3 completo" es el texto de `llm/plantillas/prompt_deadline.txt`
+(BORRADOR v3: objetivo y definiciones de `pct_llega_deadline` y
+`pct_sin_propuestas`) con el resumen, sin contar los reintentos. Respecto de la
+v2 suma 204 caracteres (~58 tokens estimados) en todos los casos.
+
+**Tamaño real medido (E19):** con la v2, el prompt de la corrida completa del
+mediano midió 1.522 tokens en `qwen3`, contra 1.230 estimados. La v3 no se
+ha medido; no se hicieron llamadas a Ollama.
+
+La comparación de modelos de `comparacion_modelos/` se hizo con la v1 de la
+plantilla y la versión 1 del resumen.
 
 ## `comparacion_modelos/`: comparación de modelos LLM
 

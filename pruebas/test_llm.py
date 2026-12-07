@@ -902,11 +902,11 @@ class Validacion(unittest.TestCase):
         self.assertIn("5000 ms", p)
         self.assertIn('"deadline_ms"', p)
         with open(cl.PLANTILLA, encoding="utf-8") as f:
-            self.assertIn("BORRADOR v2", f.read())
+            self.assertIn("BORRADOR v3", f.read())
         c2 = cl.LLMFalso(valor=6000, techo_ms=12000, **SIN_COSTO)
         self.assertIn("entre 2001 y 12000", c2.armar_prompt(RESUMEN, 5000))
 
-    def test_plantilla_v2_objetivo_y_definiciones(self):
+    def test_plantilla_v3_objetivo_y_definiciones(self):
         p = cl.LLMFalso(valor=6000, **SIN_COSTO).armar_prompt(RESUMEN, 5000)
         parrafos = p.split("\n\n")
         # El objetivo es el segundo parrafo, propio, despues de todo el primero.
@@ -916,8 +916,13 @@ class Validacion(unittest.TestCase):
                                       "del turno de 6 horas. Un plan en que una pala tiene dos cargas superpuestas "
                                       "no es valido.")
         self.assertEqual(p.count("Objetivo:"), 1)
+        # v3: pct_sin_propuestas va justo despues de pct_llega_deadline y antes de "tramos".
         self.assertIn("pct_llega_deadline: porcentaje de negociaciones en que la pala espero hasta su hora limite "
-                      "porque no recibio respuesta de todos los camiones antes (duracion >= deadline_ms - 10 ms)", p)
+                      "porque no recibio respuesta de todos los camiones antes (duracion >= deadline_ms - 10 ms). "
+                      "pct_sin_propuestas: porcentaje de negociaciones en que todos los camiones respondieron antes "
+                      "de la hora limite y ninguno envio una propuesta valida (con hora igual o posterior a la "
+                      "ofrecida por la pala). \"tramos\" divide", p)
+        self.assertEqual(p.count("pct_sin_propuestas:"), 1)
         self.assertIn('El bloque "plan" trae cifras del plan terminado, copiadas del sistema, y vale null mientras '
                       'la negociacion sigue en curso', p)
         self.assertNotIn("cuenta las negociaciones cuya duracion", p)              # definicion v1, ya no
@@ -926,12 +931,13 @@ class Validacion(unittest.TestCase):
         with open(cl.PLANTILLA, encoding="utf-8") as f:
             texto = f.read()
         self.assertIn("OBJETIVO: definido por el usuario el 2026-12-07", texto)
+        self.assertIn("v3 (2026-12-07): se agrega la definicion de pct_sin_propuestas", texto)
         self.assertNotIn("NO le dice al modelo que es un buen plan", texto)
 
     def test_version_de_plantilla_en_el_registro(self):
         r = cl.LLMFalso(valor=6000, **SIN_COSTO).recomendar(RESUMEN, 5000)
-        self.assertEqual(r["llm_plantilla_version"], "v2")
-        self.assertEqual(cl.leer_version_plantilla(cl.PLANTILLA), "v2")
+        self.assertEqual(r["llm_plantilla_version"], "v3")
+        self.assertEqual(cl.leer_version_plantilla(cl.PLANTILLA), "v3")
         self.assertIsNone(cl.leer_version_plantilla(cl.PLANTILLA_REINTENTO))      # no declara version
         d = tempfile.mkdtemp(prefix="test_llm_")
         try:

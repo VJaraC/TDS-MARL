@@ -266,7 +266,7 @@ completo después de cada llamada. Cada llamada guarda:
 | Resultado | `llm_recomendacion` (lo propuesto, si fue válido), `llm_deadline_aplicado_ms`, `llm_justificacion` |
 | Tiempos | `llm_latencia_ms`: desde que se arma el prompt hasta que la respuesta queda validada |
 | Intentos | `llm_intentos`: prompt, respuesta cruda, error y métricas de Ollama de cada uno |
-| Plantilla | `llm_plantilla_version`: versión que declara la primera línea de la plantilla (`# BORRADOR v2 …` → `"v2"`), o `null` si no declara ninguna; `llm_prompt` guarda el texto completo |
+| Plantilla | `llm_plantilla_version`: versión que declara la primera línea de la plantilla (`# BORRADOR v3 …` → `"v3"`), o `null` si no declara ninguna; `llm_prompt` guarda el texto completo |
 | Costo | `llm_costo`: GPU, GPU en reposo, CPU y RAM |
 | Marcas | `marcas_tiempo` en epoch ms, para combinarlas con el tiempo de cada pipeline |
 
@@ -354,7 +354,7 @@ se hizo con la v1 de la plantilla, que no tenía objetivo.
 
 ## Plantillas del prompt (`llm/plantillas/`)
 
-- **`prompt_deadline.txt`** (BORRADOR v2, 2026-12-07). Una sola plantilla,
+- **`prompt_deadline.txt`** (BORRADOR v3, 2026-12-07). Una sola plantilla,
   igual para P1, P2 y P3. Las líneas que empiezan con `#` no se envían.
   Variables: `$deadline_actual`, `$minimo`, `$techo`, `$tolerancia_ms` y
   `$resumen_json`. `$tolerancia_ms` debe coincidir con la del resumen
@@ -375,6 +375,15 @@ se hizo con la v1 de la plantilla, que no tenía objetivo.
 
   El resto del texto es igual. La v1 no tenía objetivo; con ella se hizo la
   comparación de modelos (`llm/BITACORA.md`, E17).
+- **Cambio de la v3 respecto de la v2:** solo se agrega, justo después de la
+  definición de `pct_llega_deadline` y antes de "tramos", la definición de
+  `pct_sin_propuestas`: "porcentaje de negociaciones en que todos los camiones
+  respondieron antes de la hora limite y ninguno envio una propuesta valida
+  (con hora igual o posterior a la ofrecida por la pala)".
+  - Motivo: con la v2, `qwen3` leyó "casi 100 % sin propuestas" como "el plazo
+    es demasiado largo" (E19).
+  - Respaldo en el código: `ShovelAgent.java:216-236` y `:535-536`
+    (`llm/BITACORA.md`, E20).
 
 ## Pruebas
 
