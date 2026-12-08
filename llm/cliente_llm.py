@@ -262,6 +262,13 @@ class ClienteLLM:
             self._info = self._info_modelo()
         return self._info
 
+    def precalentar(self, timeout_s=300.0):
+        """Deja el modelo cargado en memoria ANTES de la llamada, para que su carga no se mezcle con la
+        latencia de recomendar(). Devuelve {"precalentado", "tiempo_ms", "carga_ms", "error", "motivo",
+        "inicio_epoch_ms"}. Los clientes que no cargan nada (LLM falso) devuelven precalentado = None."""
+        return {"precalentado": None, "tiempo_ms": 0.0, "carga_ms": None, "error": None,
+                "motivo": "este cliente no necesita precalentar", "inicio_epoch_ms": _ahora_ms()}
+
     def armar_prompt(self, resumen, deadline_actual):
         return string.Template(self.texto_plantilla).substitute(
             deadline_actual=deadline_actual, minimo=MINIMO_MS, techo=self.techo_ms,
@@ -430,6 +437,23 @@ class ClienteOllama(ClienteLLM):
             return json.loads(texto)
         except ValueError:
             raise ErrorLLM(RESPUESTA_SERVIDOR_INVALIDA, "el servidor no devolvio JSON")
+
+    def precalentar(self, timeout_s=300.0):
+        """POST /api/generate sin prompt: Ollama solo carga el modelo (con el mismo keep_alive que las
+        llamadas). Se mide aparte; un error no detiene nada, queda en el resultado y la carga ocurrira
+        dentro de la primera llamada (latencia mayor)."""
+        inicio = _ahora_ms()
+        t0 = time.perf_counter()
+        error, motivo, carga_ms = None, None, None
+        try:
+            r = self._http("POST", "/api/generate", {"model": self.modelo, "keep_alive": self.keep_alive}, timeout_s)
+            ld = r.get("load_duration") if isinstance(r, dict) else None
+            if isinstance(ld, (int, float)) and not isinstance(ld, bool):
+                carga_ms = round(ld / 1e6, 3)
+        except ErrorLLM as e:
+            error, motivo = e.codigo, e.detalle or e.codigo
+        return {"precalentado": error is None, "tiempo_ms": round((time.perf_counter() - t0) * 1000, 3),
+                "carga_ms": carga_ms, "error": error, "motivo": motivo, "inicio_epoch_ms": inicio}
 
     def _llamar(self, prompt, timeout_s, resumen, deadline_actual):
         r = self._http("POST", "/api/chat", self.cuerpo(prompt), timeout_s)

@@ -814,6 +814,8 @@ class ServidorOllamaFalso:
         self.respuestas = list(respuestas)
         self.pedidos = []
         self.descargas = []
+        self.cargas = []                 # POST /api/generate con keep_alive != 0 (precalentar)
+        self.demora_carga, self.estado_carga = 0, 200
         self.version = version
         self.modelos = modelos if modelos is not None else [
             {"name": "modelo:prueba", "model": "modelo:prueba", "digest": "sha256:abc123",
@@ -848,9 +850,16 @@ class ServidorOllamaFalso:
             def do_POST(self):
                 largo = int(self.headers.get("Content-Length", 0))
                 cuerpo = json.loads(self.rfile.read(largo).decode("utf-8"))
-                if self.path == "/api/generate":            # descargar un modelo (keep_alive 0)
-                    servidor.descargas.append(cuerpo)
-                    self.responder(200, {"model": cuerpo.get("model"), "done": True, "done_reason": "unload"})
+                if self.path == "/api/generate":            # sin prompt: keep_alive 0 descarga; si no, carga
+                    if cuerpo.get("keep_alive") == 0:
+                        servidor.descargas.append(cuerpo)
+                        self.responder(200, {"model": cuerpo.get("model"), "done": True, "done_reason": "unload"})
+                    else:
+                        servidor.cargas.append(cuerpo)
+                        time.sleep(servidor.demora_carga)
+                        self.responder(servidor.estado_carga, {"model": cuerpo.get("model"), "done": True,
+                                                               "done_reason": "load", "load_duration": 1500000000}
+                                       if servidor.estado_carga == 200 else {"error": "modelo no encontrado"})
                     return
                 servidor.pedidos.append(cuerpo)
                 r = servidor.respuestas.pop(0) if len(servidor.respuestas) > 1 else servidor.respuestas[0]
@@ -1217,6 +1226,37 @@ class ClienteOllamaPruebas(unittest.TestCase):
         self.assertEqual(list(real), list(falso))
         self.assertEqual(set(real["llm_intentos"][0]), set(falso["llm_intentos"][0]))
         self.assertEqual(set(real["llm_costo"]), set(falso["llm_costo"]))
+
+    def test_precalentar_carga_el_modelo_y_mide_aparte(self):
+        with ServidorOllamaFalso([ok(6500)]) as srv:
+            srv.demora_carga = 0.2
+            c = self.cliente(srv, keep_alive="7m")
+            p = c.precalentar()
+            r = c.recomendar(RESUMEN, 5000)
+        self.assertEqual(srv.cargas, [{"model": "modelo:prueba", "keep_alive": "7m"}])
+        self.assertEqual(srv.descargas, [])
+        self.assertIs(p["precalentado"], True)
+        self.assertGreaterEqual(p["tiempo_ms"], 200)
+        self.assertEqual(p["carga_ms"], 1500.0)                 # load_duration (ns) -> ms
+        self.assertIsNone(p["error"])
+        self.assertIsInstance(p["inicio_epoch_ms"], int)
+        self.assertLess(r["llm_latencia_ms"], p["tiempo_ms"] + 5000)   # la carga no entra en la latencia
+        self.assertEqual(len(srv.pedidos), 1)                   # precalentar no usa /api/chat
+
+    def test_precalentar_con_error_no_lanza(self):
+        with ServidorOllamaFalso([ok(6500)]) as srv:
+            srv.estado_carga = 404
+            p = self.cliente(srv).precalentar()
+        self.assertIs(p["precalentado"], False)
+        self.assertEqual((p["error"], p["motivo"]), ("http_404", "modelo no encontrado"))
+        sin_servidor = cl.ClienteOllama("m", url="http://127.0.0.1:9", **SIN_COSTO).precalentar(timeout_s=2)
+        self.assertIs(sin_servidor["precalentado"], False)
+        self.assertIn(sin_servidor["error"], (cl.ERROR_CONEXION, cl.TIEMPO_AGOTADO))
+
+    def test_precalentar_llm_falso_no_aplica(self):
+        p = cl.LLMFalso(valor=6000, **SIN_COSTO).precalentar()
+        self.assertIsNone(p["precalentado"])
+        self.assertEqual(p["tiempo_ms"], 0.0)
 
 
 NVIDIA_FALSO = """import sys, time

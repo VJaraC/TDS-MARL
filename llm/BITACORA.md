@@ -2358,6 +2358,116 @@ Tabla completa en `resultados_llm/comparacion_modelos_v4/comparacion_e21_e24.md`
 - **[ejecutado]** En la página de E22 ("Resumen LLM TDS-MARL") se corrigió
   el 27 de 45 por 34 de 45, con una nota.
 
+## 2026-12-08 · E25. Pipeline P1, etapa 1: plan aprobado y piezas comunes
+
+### Encargo (**[decisión]**, del usuario)
+
+- Construir el pipeline P1 y probarlo; **no lanzar corridas** (salvo la
+  corrida real de prueba que el usuario autorizó después, ver E27).
+- No tocar ningún `.java` (`git diff --exit-code 41eedc7 -- '*.java'` vacío),
+  no modificar `correr_lote.py` ni `interfaz_lotes.py` (solo importar sus
+  funciones), no hacer push, commit en español al cerrar cada etapa.
+- Flujo de P1 (siempre corridas nuevas; **no** se reutilizan las corridas base):
+  1. corrida inicial con el deadline vigente (5000, configurable), **sin el
+     tope de 90 min** y con `USAR_PLAN_INICIAL_FIJO` = false;
+  2. resumen con la plantilla vigente (v4, resumen versión 3);
+  3. el LLM recomienda; se valida un entero en 2001–15000; si no, respaldo
+     (se mantiene el deadline) y se registra;
+  4. segunda corrida con el deadline recomendado;
+  5. comparar `toneladas_descargadas_en_turno` (principal) y los solapes por
+     pala (validez).
+- Modelo: qwen3 (`qwen3:4b-instruct-2507-q4_K_M`), temperatura 0, semilla 42,
+  con precalentamiento. `LLMFalso` solo para las pruebas automáticas.
+- Registrar por caso: modelo, versión de la plantilla, prompt, respuesta cruda,
+  deadline recomendado, uso del respaldo, latencia y las carpetas de las dos
+  corridas.
+- Una sola función de entrada (escenario, deadline inicial, repeticiones,
+  modelo y configurables) más un comando de consola, para conectarla después a
+  `interfaz_lotes.py` sin cambiar P1. P2 y P3 deben poder seguir el mismo patrón.
+- Fuera de alcance: P2, P3, la interfaz, el disparador, la regla simple y el
+  script de tiempo de viaje / t/h.
+- Esto **reemplaza** la decisión de E20 de reutilizar las 15 corridas base en P1.
+
+### Respuestas del usuario al plan (**[decisión]**)
+
+1. Trabajar en la rama `llm-p1`.
+2. Precalentar el modelo antes de cada llamada y medir ese tiempo aparte.
+3. Mantener los 3 intentos antes del respaldo.
+4. Salida en `corridas/_p1/<nombre>_<fecha_hora>/`.
+5. Nombres de corrida: `p1_<escenario>_<nombre>_cNN_ini` y `…_cNN_llm`
+   (correr_lote agrega `_r01`).
+6. `seguir_si_inicial_no_valida` = true, **pero** esos casos se marcan para que
+   el análisis los excluya de la comparación principal y los reporte aparte, en
+   `p1_tabla.md`.
+7. Commits por etapa, en español, sin `Co-Authored-By`, sin push.
+- `omitir_si_igual` = false por defecto: la segunda corrida se hace aunque el
+  LLM devuelva el mismo deadline, para medir la variación natural.
+- En `llm/LEEME.md`, un paso de verificación para la primera corrida real:
+  revisar en `configuracion.json` que el deadline aplicado y el tope null sean
+  los esperados.
+
+### Plan aprobado (por etapas)
+
+- **P1-1 (esta entrada):** `llm/pipelines.py` (piezas comunes),
+  `ClienteOllama.precalentar()` y sus pruebas.
+- **P1-2 (E26):** `llm/pipeline_p1.py` (`validar_config_p1`, `ejecutar_p1`,
+  comando `python -m llm.pipeline_p1`), `caso.json`, `p1_casos.csv`,
+  `p1_tabla.md`, pruebas con `LLMFalso` y lanzador simulado, `llm/LEEME.md`.
+- **Después:** la corrida real de prueba autorizada (pequeño, 1 repetición,
+  qwen3), como verificación (E27).
+
+### Lo hecho en P1-1 (**[ejecutado]**)
+
+- **`ClienteLLM.precalentar(timeout_s=300)`** (`llm/cliente_llm.py`): en la
+  base devuelve `precalentado` = None (el LLM falso no carga nada). En
+  `ClienteOllama` hace `POST /api/generate` con solo `model` y `keep_alive`
+  (el mismo de las llamadas): Ollama carga el modelo sin generar. Devuelve
+  `{precalentado, tiempo_ms, carga_ms, error, motivo, inicio_epoch_ms}`;
+  `carga_ms` sale de `load_duration` si el servidor lo trae. Un error no lanza
+  excepción: queda registrado y la carga ocurrirá dentro de la primera llamada.
+  **[deducido]** Hace falta precalentar antes de cada llamada porque con
+  `keep_alive` = "5m" el modelo se descarga durante una corrida de ~25 min.
+- **`llm/pipelines.py`** (nuevo):
+  - `LanzadorJade`: arma en memoria un lote de correr_lote con una
+    configuración de 1 repetición, lo valida con `correr_lote.validar_datos` y
+    lo corre con `correr_lote.correr` en una carpeta de lote propia por corrida
+    (`jade_ini/`, `jade_llm/`), porque `correr` escribe `lote.json` y
+    `lote.log` en esa carpeta y dos corridas en la misma se pisarían.
+    - Siempre entrega `tope_negociacion_min` = null (`-Dtds.topeNegociacionMin=null`).
+    - `tiempo_maximo_min` = 360 (el seguro contra corridas colgadas de correr_lote).
+    - Compila solo antes de la primera corrida.
+    - Devuelve estado (OK / NO VALIDA / fallida / colgada), carpeta, duración
+      y `retomada`. Si `corridas/<etiqueta>/` ya existe, correr_lote la salta:
+      se toma su `resumen_plan.json` o, si no lo tiene, queda fallida con la
+      indicación de moverla.
+  - `verificar_configuracion(carpeta, deadline, tope=None)`: revisa en
+    `configuracion.json` `deadline_ms`, que su origen sea "propiedad" (que el
+    `-D` se leyó, **[leído]** `ConfiguracionCorrida.java:113`),
+    `tope_negociacion_min` null y `usar_plan_inicial_fijo` false.
+  - `datos_plan(carpeta)`: lo que se compara de `resumen_plan.json`.
+    `valida_p1` = `corrida_valida` y 0 solapes (total y por pala).
+  - `comparar_planes(inicial, llm)`: diferencia de toneladas (y %);
+    `comparable` solo si las dos son válidas; si no, `motivo_no_comparable`.
+    La diferencia se informa igual cuando hay toneladas.
+  - Ayudas: `validar_entero`, `validar_booleano`, `validar_nombre`,
+    `marca_fecha`, `escribir_json`, `leer_json`. El docstring describe el
+    patrón que P2 y P3 deben seguir.
+- **Pruebas:**
+  - En `pruebas/test_llm.py`, el servidor Ollama falso ahora distingue
+    `/api/generate` con `keep_alive` 0 (descarga) del resto (carga), más 3
+    pruebas de precalentar (carga y medición aparte; error 404 y sin
+    servidor; LLM falso).
+  - `pruebas/test_pipelines.py` (nuevo, 7 pruebas): un java falso
+    (`TDS_JAVA_CMD`) escribe `configuracion.json` y `resumen_plan.json` según
+    los `-D`, en un REPO temporal (`correr_lote.REPO` parchado).
+  - **[decisión]** Las pruebas de pipelines van en un archivo propio y no en
+    `test_llm.py` (ya pasa de 1.600 líneas y necesitan otro montaje).
+    `correr_pruebas.py` lo corre como paso 6 y lo omite si no existe; el
+    release no lo incluye (lista `PRUEBAS` de `empaquetar_release.py`).
+- **Resultado:** `python pruebas/correr_pruebas.py` → código original intacto,
+  30 + 38 + 19 + 86 + 7 = **180 pruebas OK** (7 saltadas que piden
+  corridas reales o pantalla). `git diff --exit-code 41eedc7 -- '*.java'` vacío.
+
 ## Pendientes y decisiones abiertas (al 2026-12-07, después de E24)
 
 ### Decide el usuario
