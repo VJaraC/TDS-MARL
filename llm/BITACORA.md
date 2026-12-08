@@ -3069,7 +3069,128 @@ Tabla completa en `resultados_llm/comparacion_modelos_v4/comparacion_e21_e24.md`
 - `test_pipelines`: 26 pruebas OK, tres veces seguidas.
 - `git diff --exit-code 41eedc7 -- '*.java'` vacío.
 
-## Pendientes y decisiones abiertas (al 2026-12-08, después de E30)
+## 2026-12-08 · E32. Pipeline P3, etapa 2: el pipeline y su comando
+
+Sigue el plan aprobado en E31. Sin JADE real ni Ollama: todo con el java
+falso en vivo, `LLMFalso` y un lanzador simulado. La corrida real de
+verificación (P3-3) queda para cuando el usuario la autorice.
+
+### Lo hecho (**[ejecutado]**), en `llm/pipeline_p3.py`
+
+Sigue el patrón de P1: `validar_config_p3` (junta todos los errores),
+`ejecutar_p3(config, lanzador=, fabrica_cliente=, avisar=)`, `simular` y
+`main`. El manual está en `llm/LEEME.md` (sección "Pipeline P3").
+
+- **Configuración:**
+  - defectos del encargo: deadline inicial 5000, N = 40 / 150 / 400 por
+    escenario (`n_disparo` lo cambia; con un `.owl` propio es obligatorio),
+    `max_reinicios` 1, qwen3 con temperatura 0, semilla 42, precalentamiento,
+    3 intentos y techo 15000;
+  - plantilla configurable; por defecto la vigente (v4), no la v5 (E30).
+- **Un caso:**
+  1. precalienta una vez, antes de lanzar JADE;
+  2. lanza `p3_<esc>_<nombre>_cNN_ini` con `LanzadorJadeVivo`, tope null;
+  3. al disparar arma el resumen de las primeras N. Los parámetros salen de
+     la línea `[ConfiguracionCorrida]`; palas y camiones, de
+     `contar_escenario(.owl)`, con la tabla 5/15, 10/50, 15/105 solo si el
+     `.owl` no se puede leer (queda anotado en `escenario_resumen.fuente`).
+     Pasa `pid_java` al cliente y pide la recomendación;
+  4. si `aplicado` = vigente, la corrida sigue. Si no, devuelve `detener`;
+  5. si los puertos no se liberaron, cierra el caso como `puertos_ocupados`
+     sin relanzar. Si se liberaron, relanza `..._rei` con el deadline
+     aplicado y **sin vigilar** (la última corrida posible no dispara).
+- **Verificación:** las corridas que terminaron, con `configuracion.json`
+  (`verificar_configuracion`, como P1); la detenida, con la línea del log
+  (`verificar_log_configuracion`). Si algo no calza:
+  `configuracion_no_verificada`.
+- **Registro por caso** (`caso.json`):
+  - de cada disparo: N, la negociación en que se disparó (`n_vistas`), las
+    negociaciones leídas al detectarlo, segundos desde el lanzamiento,
+    resumen (archivo, negociaciones vistas, tamaño), `pid_java`, segundos
+    desde el precalentamiento y el resultado completo del LLM (lo mismo que
+    P1: modelo, versión de la plantilla, prompt, respuestas, deadline
+    recomendado y aplicado, respaldo, latencia, costo);
+  - `descartado`: corridas detenidas, segundos hasta la detención (incluye
+    la espera del LLM, porque JADE sigue mientras responde), segundos hasta
+    el relanzamiento (suma terminar la JVM y esperar los puertos),
+    negociaciones al detener y estado de los puertos;
+  - `plan_final` (última corrida: toneladas, solapes total y por pala,
+    validez), `deadline_final_ms`, `hubo_reinicio`, `reinicios`, tiempos de
+    cada corrida y duración total del caso.
+- **Categorías:** `reinicio`, `sin_reinicio`, `sin_reinicio_respaldo`,
+  `sin_disparo`, `inicial_fallida`, `reinicio_fallida`, `no_valida`,
+  `configuracion_no_verificada`, `puertos_ocupados`, `interrumpido`.
+  - Un caso borde queda como `sin_reinicio`, con motivo: el LLM cambia el
+    deadline pero la corrida termina sola antes de detenerla.
+- **Salida:** `corridas/_p3/<nombre>_<fecha>/` con `p3_config.json`,
+  `caso_cNN/` (`caso.json`, `resumen.json`, `jade_ini/`, `jade_rei/`),
+  `llm_registro.json`, `p3_casos.csv` y `p3_tabla.md`.
+
+### Medición de cuándo se llega a N (**[ejecutado]**)
+
+Si la llamada llega más de `keep_alive` (5 min) después del
+precalentamiento, el modelo ya se descargó y la carga cae dentro de la
+latencia. En las corridas base (5 por escenario), la negociación N cierra
+a estos segundos de la primera negociación:
+
+| Escenario | N | Segundos |
+|---|---:|---|
+| pequeño | 40 | 37–39 |
+| mediano | 150 | 79–81 |
+| grande | 400 | 135–142 |
+
+A eso se suma el arranque de JADE. **[deducido]** Queda dentro de los 5
+min, así que el precalentamiento antes del lanzamiento sirve. Cada disparo
+registra `segundos_desde_precalentamiento` para comprobarlo en la
+verificación.
+
+### Comprobaciones sin JADE (**[ejecutado]**)
+
+- `--simular` en el repo real: palas y camiones se leen del `.owl` en los
+  tres escenarios (5/15, 10/50, 15/105). No se usó la tabla.
+
+### Pruebas
+
+10 pruebas nuevas (`P3` en `pruebas/test_pipelines.py`), con el java falso
+en vivo de E31, `LLMFalso` y un `LanzadorSimulado`:
+
+- **sin reinicio:** registro completo, resumen con exactamente N y
+  `en_curso`, parámetros desde el log, `pid_java`, verificación;
+- **con reinicio:**
+  - deadlines lanzados 5000 → 8000, los dos con tope null;
+  - la detenida se verifica con el log y la reiniciada con
+    `configuracion.json`;
+  - el puerto se libera, la reiniciada no vigila y hay lo descartado;
+- **respaldo:** 3 JSON inválidos → `sin_reinicio_respaldo`, sin reinicio;
+- **inicial fallida, sin disparo, reinicio fallida y no válida;**
+- **dos reinicios** con `max_reinicios` = 2: `_rei1`, `_rei2` y
+  `resumen_2.json`;
+- **puertos ocupados** antes de lanzar (no se lanza) y después de detener
+  (lanzador simulado: no se relanza);
+- **detenida sin la línea de configuración** en el log →
+  `configuracion_no_verificada`;
+- **Ctrl-C** durante la llamada al LLM y el archivo `DETENER`;
+- **configuración, `--simular`, nombre repetido** y comprobación del modelo
+  en Ollama.
+
+Resultados:
+
+- `test_pipelines`: 36 pruebas OK.
+- Suite completa con `TDS_CORRIDAS`: 216 pruebas OK (1 omitida).
+- `git diff --exit-code 41eedc7 -- '*.java'` vacío.
+
+### Qué falta (P3-3, con autorización del usuario)
+
+1 corrida real: pequeño, 1 repetición, qwen3. Hay que revisar:
+
+- el deadline y el tope null en las dos corridas (log y
+  `configuracion.json`);
+- que el reinicio liberó 1099 y 7778;
+- que el resumen vio exactamente N.
+
+Es verificación, no un resultado de la tesis.
+
+## Pendientes y decisiones abiertas (al 2026-12-08, después de E32)
 
 ### Decide el usuario
 
@@ -3097,8 +3218,10 @@ Tabla completa en `resultados_llm/comparacion_modelos_v4/comparacion_e21_e24.md`
   tiempo: un caso de pequeño tomó 74 min con 8000 ms (E27).
 - **P1, corrida de verificación (E27):** si cuenta la justificación de qwen3
   (misma lectura de "sin propuesta válida" que en E24) en la revisión manual.
-- **P3:** el máximo de reinicios (propuesto: 1) y cómo se cuenta el tiempo
-  descartado (E20).
+- **P3:** el máximo de reinicios quedó en 1 (encargo de E31, configurable).
+  El tiempo descartado se registra de dos formas (hasta la detención y
+  hasta el relanzamiento, E32); falta decidir cuál se informa en la tesis
+  (E20).
 - **P2:** si se autoriza tocar Java (`ShovelAgent.java:412` y `:461`, más el
   verificador) y el mecanismo para cambiar el deadline en vivo: archivo o
   mensaje JADE (E20).
@@ -3133,15 +3256,17 @@ Tabla completa en `resultados_llm/comparacion_modelos_v4/comparacion_e21_e24.md`
 ### Hago yo
 
 - **Construir los pipelines en el orden P1 → P3 → P2** (E20), cuando el usuario
-  lo pida. **P1: hecho** (E25–E27). P3 y P2 deben seguir el patrón de
-  `llm/pipelines.py`. El script de tiempo de viaje y t/h quedó fuera del
+  lo pida. **P1: hecho** (E25–E27). **P3: construido** (E31–E32); falta la
+  corrida real de verificación (P3-3), con autorización del usuario. P2 debe
+  seguir el patrón de `llm/pipelines.py`. El script de tiempo de viaje y t/h quedó fuera del
   encargo de P1.
 - **Script de evaluación de tiempo de viaje de la flota y t/h** desde
   `plan_inicial.csv` (definición aprobada en E19; no implementado).
-- **Al construir P3:** si el LLM devuelve exactamente el deadline vigente, no
-  se reinicia; se registra `"sin_reinicio"` (decisión de E19).
+- ~~**Al construir P3:** si el LLM devuelve exactamente el deadline vigente,
+  no se reinicia~~: **hecho en E32** (`sin_reinicio`).
 - **Medir la contención con JADE**: el modelo elegido respondiendo mientras
-  corre una negociación (`pid_java`).
+  corre una negociación (`pid_java`). P3 ya lo registra (E32); la primera
+  medición real será la verificación P3-3.
 - **Cliente contra Ollama real: hecho** (E16 y E17). Versión, digest,
   tiempos, tokens y `num_ctx` funcionan; la descarga con `keep_alive` 0
   funcionó entre modelos. Lo único sin probar es `think`, porque ningún
@@ -3150,7 +3275,8 @@ Tabla completa en `resultados_llm/comparacion_modelos_v4/comparacion_e21_e24.md`
 **No probado todavía** (**[deducido]** que funciona, sin comprobarlo):
 
 - El monitor en vivo durante una corrida real de JADE: solo reproduciendo
-  archivos ya escritos, en trozos.
+  archivos ya escritos, en trozos, y con el java falso en vivo (E31–E32).
+  Se probará en P3-3.
 - La lectura del CSV mientras Java lo escribe en Windows. **[deducido]** Java
   abre el archivo permitiendo lectura compartida; no se comprobó.
 - Una corrida que cruce un cambio de horario (afectaría el cálculo del

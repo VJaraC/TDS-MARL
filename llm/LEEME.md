@@ -2,7 +2,7 @@
 
 Este paquete tiene las piezas que usarán los tres pipelines que recomiendan
 `DEADLINE_MS` con un LLM: **P1** post-hoc, **P2** ajuste en curso y **P3**
-reinicio, y el pipeline **P1** (P2 y P3 todavía no existen).
+reinicio, y los pipelines **P1** y **P3** (P2 todavía no existe).
 
 | Pieza | Archivo | Para qué |
 |---|---|---|
@@ -13,6 +13,7 @@ reinicio, y el pipeline **P1** (P2 y P3 todavía no existen).
 | Plantillas | `llm/plantillas/` | Texto del prompt y del reintento (borradores), editables sin tocar el código. |
 | Comparar modelos | `llm/comparar_modelos.py` | Correr varios modelos candidatos sobre los resúmenes de corridas hechas, para elegir cuál usar. |
 | Pipeline P1 | `llm/pipeline_p1.py`, `llm/pipelines.py` | Corrida inicial → LLM → corrida con el deadline recomendado → comparar. `pipelines.py` tiene las piezas que comparten los pipelines. |
+| Pipeline P3 | `llm/pipeline_p3.py`, `llm/pipelines.py` (`LanzadorJadeVivo`) | Corrida vigilada en vivo → al cerrar N negociaciones, LLM → si cambia el deadline, detener y relanzar desde cero. |
 
 El porqué de cada decisión está en `llm/BITACORA.md`. Los resultados de la
 calibración y los ejemplos del resumen están en `resultados_llm/`.
@@ -522,6 +523,123 @@ con P1, revisarlo también a mano en las dos corridas:
 
 Los campos `llm_*` de `configuracion.json` los escribe Java y quedan en `null`:
 el registro del LLM está en `caso.json` (llenarlos es una decisión abierta).
+
+## Pipeline P3 (`llm/pipeline_p3.py`, lanzador en `llm/pipelines.py`)
+
+P3 es "reinicio": vigila una corrida mientras negocia, le pide al LLM un
+`DEADLINE_MS` con lo que lleva y, si el valor cambia, la detiene y la relanza
+desde cero con el nuevo deadline. Siempre usa corridas **nuevas**. Por cada
+caso (repetición):
+
+1. precalentamiento del modelo (antes de lanzar JADE, para que la carga no
+   compita con la negociación);
+2. corrida con `deadline_inicial` (defecto 5000), **sin tope** de la
+   negociación inicial y con `USAR_PLAN_INICIAL_FIJO` = false (fijo en Java);
+3. lectura en vivo de `<prefijo>negotiations.csv` (raíz del repo). Disparo
+   (opción A) al cerrar **N** negociaciones, en el orden del archivo y sin
+   reloj: N = 40 / 150 / 400 según el escenario (bitácora E29), o `n_disparo`;
+4. resumen de esas N (`motivo_fin_negociacion` = `en_curso`, sin bloque
+   `plan`). Los parámetros de negociación salen de la línea
+   `[ConfiguracionCorrida]` del log (mismo prompt que en P1); palas y
+   camiones se cuentan en el `.owl` (si no se puede, tabla fija, anotada en
+   `caso.json` como `escenario_resumen.fuente` = `tabla`);
+5. recomendación del LLM mientras JADE sigue corriendo (con `pid_java`, mide
+   también la CPU de Java). Entero en [2001, `techo_ms`]; si los intentos
+   fallan, respaldo = el deadline vigente;
+6. si el deadline aplicado es **igual** al vigente, la corrida sigue
+   ("sin reinicio"). Si es **distinto**: se termina la JVM, se espera a que
+   1099 y 7778 queden libres, se copian los CSV crudos y se relanza una
+   corrida nueva con el nuevo deadline, que **no vuelve a disparar**
+   (`max_reinicios`, defecto 1);
+7. el plan de P3 es el de la última corrida: `toneladas_descargadas_en_turno`,
+   solapes por pala y validez (`corrida_valida` y 0 solapes).
+
+En las corridas base, la negociación N cierra a ~40 s (pequeño), ~80 s
+(mediano) y ~140 s (grande) de la primera: dentro de `keep_alive` = 5 min,
+así que el modelo precalentado sigue cargado. Cada disparo registra
+`segundos_desde_precalentamiento` para comprobarlo.
+
+### Uso
+
+```
+python -m llm.pipeline_p3 --escenario pequeno --repeticiones 1 --nombre prueba --simular
+python -m llm.pipeline_p3 --escenario pequeno --repeticiones 1 --nombre prueba
+python -m llm.pipeline_p3 --config p3.json
+```
+
+- `--simular` muestra lo que haría, sin compilar, correr ni llamar al LLM.
+- Opciones: `--escenario --deadline --n --max-reinicios --repeticiones
+  --nombre --modelo --plantilla --salida`.
+- `--config`: JSON con estas claves (las opciones las sobrescriben):
+
+  | clave | defecto | |
+  |---|---|---|
+  | `escenario` | — | obligatorio: `pequeno`, `mediano`, `grande` o un `.owl` |
+  | `deadline_inicial` | 5000 | ms |
+  | `n_disparo` | null | null = 40 / 150 / 400 según el escenario; obligatorio con un `.owl` propio |
+  | `max_reinicios` | 1 | 1 a 5 |
+  | `repeticiones`, `nombre`, `salida` | 1, `prueba`, `corridas/_p3` | |
+  | `plantilla` | null | null = la vigente (`llm/plantillas/prompt_deadline.txt`); o una ruta |
+  | `modelo`, `url`, `semilla`, `temperatura`, `keep_alive`, `num_ctx` | qwen3, Ollama local, 42, 0, `"5m"`, 4096 | |
+  | `techo_ms`, `intentos`, `timeout_s` | 15000, 3, 120 | |
+  | `precalentar`, `medir_costo` | true, true | |
+  | `intervalo_lectura_s` | 1.0 | cada cuánto se lee el CSV (no cambia en qué negociación se dispara) |
+  | `espera_puertos_s` | 60 | espera máxima a que 1099 y 7778 se liberen |
+  | `tiempo_maximo_por_corrida_min`, `compilar` | 360, true | |
+
+- Desde Python: `pipeline_p3.ejecutar_p3(config, lanzador=None,
+  fabrica_cliente=None, avisar=print)`. Con el cliente por defecto comprueba
+  antes que Ollama tenga el modelo.
+- Sin `--retomar`. **Detener** después del caso en curso: crear `DETENER` en
+  la carpeta de P3. Ctrl+C termina la JVM y deja el caso como `interrumpido`.
+- Antes de lanzar, si 1099 o 7778 ya están ocupados (otro JADE), no lanza
+  (`puertos_ocupados`). Si al detener no se liberan en `espera_puertos_s`,
+  no relanza y lo informa: no busca un rodeo.
+
+### Salida
+
+`corridas/_p3/<nombre>_<fecha_hora>/` (ignorada por git):
+
+| Archivo | Contenido |
+|---|---|
+| `p3_config.json` | configuración completa e inicio |
+| `caso_cNN/caso.json` | todo el caso: cada corrida (estado, pid, puertos antes y después, verificación de la configuración, datos del plan), cada disparo (N, negociación en que se disparó, negociaciones leídas, segundos desde el lanzamiento, resumen, resultado del LLM con modelo, plantilla, prompt, respuestas, recomendación, respaldo y latencia), precalentamiento, lo descartado, plan final, categoría y tiempos |
+| `caso_cNN/resumen.json` | el resumen que vio el LLM |
+| `caso_cNN/jade_ini/`, `jade_rei/` | lote de cada corrida: `experimento.json`, log de Java, `corrida.json` y, si se detuvo, `crudos_detenida/` |
+| `llm_registro.json` | todas las llamadas al LLM |
+| `p3_casos.csv`, `p3_tabla.md` | una fila por caso |
+
+Las corridas quedan en `corridas/p3_<escenario>_<nombre>_cNN_ini_r01/` y,
+si hubo reinicio, `..._rei_r01/`. La corrida detenida **no** deja carpeta en
+`corridas/` (Java la crea al cerrar el plan): sus datos quedan en `jade_ini/`.
+
+**Lo descartado** por el reinicio (`caso.json` → `descartado`): segundos
+desde el lanzamiento hasta la detención (incluye la espera del LLM),
+segundos hasta el relanzamiento (suma terminar la JVM y esperar los
+puertos) y negociaciones que había al detener.
+
+**Verificación de la configuración:** la corrida que terminó se revisa con
+su `configuracion.json` (como en P1). La detenida no lo tiene, así que se
+revisa con la línea `[ConfiguracionCorrida]` del log: `deadline_ms` y su
+origen `propiedad`, y `tope_negociacion` = `sin tope` con origen
+`propiedad`. `usar_plan_inicial_fijo` no está en esa línea: es la constante
+false de `ParametrosSimulador.java`.
+
+**Categorías:**
+
+| Categoría | Cuándo |
+|---|---|
+| `reinicio` | el LLM cambió el deadline, se reinició y la última corrida es válida |
+| `sin_reinicio` | el LLM devolvió el deadline vigente; la corrida siguió y es válida |
+| `sin_reinicio_respaldo` | el LLM falló los intentos (respaldo = vigente); la corrida siguió |
+| `sin_disparo` | la corrida terminó antes de cerrar N negociaciones |
+| `inicial_fallida` | la primera corrida no dejó `resumen_plan.json` |
+| `reinicio_fallida` | la corrida reiniciada no dejó `resumen_plan.json` |
+| `no_valida` | la última corrida es NO VÁLIDA o tiene solapes |
+| `configuracion_no_verificada` | `configuracion.json` o el log no muestran lo pedido |
+| `puertos_ocupados` | puertos de JADE ocupados antes de lanzar o después de detener |
+| `interrumpido` | Ctrl+C |
+
 
 ## Pruebas
 

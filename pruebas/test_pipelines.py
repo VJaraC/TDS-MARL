@@ -24,6 +24,7 @@ if str(REPO) not in sys.path:
 import correr_lote  # noqa: E402
 from llm import cliente_llm as cll  # noqa: E402
 from llm import pipeline_p1 as p1  # noqa: E402
+from llm import pipeline_p3 as p3  # noqa: E402
 from llm import pipelines as pl  # noqa: E402
 from pruebas.test_llm import ServidorOllamaFalso, armar_corrida, negociaciones_ejemplo  # noqa: E402
 
@@ -641,6 +642,269 @@ class LineaConfiguracion(unittest.TestCase):
     def test_escenario_y_prefijo(self):
         self.assertEqual(pl.contar_escenario(REPO / "datosShovelTrucksPequeno.owl"), {"palas": 5, "camiones": 15})
         self.assertEqual(pl.prefijo_registros("datosShovelTrucksGrande_original.owl"), "datosShovelTrucksGrande_originalSinRL")
+
+
+class LanzadorSimulado:
+    """Lanzador simulado para P3: devuelve resultados armados a mano, por corrida. Cada guion es un dict con
+    estado (OK / detenida / fallida...), y opcionalmente puertos_libres (False = siguen ocupados al detener).
+    Si se pide vigilar y el guion trae disparar=True, llama a al_disparar con 5 negociaciones de ejemplo."""
+
+    def __init__(self, guiones):
+        self.guiones = list(guiones)
+        self.llamadas = []
+
+    def correr(self, nombre, escenario, parametros, dir_lote, tope_negociacion_min=None, n_disparo=None,
+               al_disparar=None):
+        g = self.guiones.pop(0)
+        self.llamadas.append({"nombre": nombre, "deadline": parametros["deadline_ms"], "tope": tope_negociacion_min,
+                              "n_disparo": n_disparo})
+        et = nombre + "_r01"
+        res = {"etiqueta": et, "carpeta": str(Path(correr_lote.REPO) / "corridas" / et), "estado": g["estado"],
+               "motivo": g.get("motivo"), "duracion_s": 1.0, "inicio_epoch_ms": 1000, "fin_epoch_ms": 2000,
+               "config_log": None, "disparo": None, "detenida": False, "puertos_despues": None, "pid": 4321}
+        if g.get("disparar") and al_disparar is not None:
+            negs = negociaciones_ejemplo()[:5]
+            d = {"n_vistas": 5, "negociaciones_leidas": 5, "segundos_desde_lanzamiento": 0.5,
+                 "fin_ultima_ms": negs[-1].fin_ms, "hora_deteccion_ms": 1500}
+            d["decision"] = al_disparar(negs, d, {"pid": 4321, "t0_epoch_ms": 1000, "config_log": None})
+            res["disparo"] = d
+        if g["estado"] == "OK":                      # como lo deja Java al cerrar el plan
+            Path(res["carpeta"]).mkdir(parents=True)
+            pl.escribir_json(Path(res["carpeta"]) / "configuracion.json", {
+                "deadline_ms": parametros["deadline_ms"], "tope_negociacion_min": None, "usar_plan_inicial_fijo": False,
+                "origen_parametros": {"deadline_ms": "propiedad"}})
+            pl.escribir_json(Path(res["carpeta"]) / "resumen_plan.json", {
+                "corrida_valida": True, "solapes_total": 0, "palas": [], "toneladas_descargadas_en_turno": 1})
+        if g["estado"] == "detenida":
+            res.update(detenida=True, detencion_epoch_ms=1600, negociaciones_al_detener=7,
+                       puertos_despues={"puertos": [1099, 7778], "libres": g.get("puertos_libres", True),
+                                        "ocupados": [] if g.get("puertos_libres", True) else [{"puerto": 1099,
+                                                                                               "pid": 99}],
+                                        "espera_s": 0.1})
+        return res
+
+
+class P3(RepoVivo):
+    """P3 con el java falso EN VIVO (LanzadorJadeVivo real) y LLMFalso."""
+
+    def setUp(self):
+        super().setUp()
+        self.mensajes = []
+        self.clientes = []
+
+    def fabrica(self, valor=None, funcion=None, fallas=()):
+        def crear(cfg):
+            c = cll.LLMFalso(valor=valor, funcion=funcion, fallas=fallas, medir_costo=False, linea_base_s=0,
+                             ruta_registro=cfg["_ruta_registro"], tope_negociacion_min=None,
+                             plantilla=cfg["plantilla_ruta"])
+            self.clientes.append(c)
+            return c
+        return crear
+
+    def config(self, **kw):
+        c = {"escenario": "pequeno", "nombre": "t", "n_disparo": 5, "compilar": False, "intervalo_lectura_s": 0.02,
+             "espera_puertos_s": 5, "salida": str(self.d / "corridas" / "_p3")}
+        c.update(kw)
+        return c
+
+    def correr(self, config=None, valor=None, funcion=None, fallas=(), lanzador=None, avisar=None, filas=120):
+        if valor is None and funcion is None:
+            valor = 5000
+        env = {"JAVA_VIVO_FILAS": str(filas), "JAVA_VIVO_PAUSA": "0.02", "JAVA_VIVO_PUERTO": str(self.puerto)}
+        with self.callado(), mock.patch.dict(os.environ, env):
+            return p3.ejecutar_p3(config or self.config(), lanzador=lanzador or self.lanzador(),
+                                  fabrica_cliente=self.fabrica(valor, funcion, fallas),
+                                  avisar=avisar or self.mensajes.append)
+
+    def lanzados(self):
+        """(deadline, tope) de cada lanzamiento de java."""
+        return [(next(int(x.split("=")[1]) for x in a if x.startswith("-Dtds.deadlineMs=")),
+                 next(x.split("=")[1] for x in a if x.startswith("-Dtds.topeNegociacionMin="))) for a in self.llamadas()]
+
+    def test_sin_reinicio(self):
+        r = self.correr(valor=5000)
+        carpeta = Path(r["carpeta"])
+        caso = json.loads((carpeta / "caso_c01" / "caso.json").read_text(encoding="utf-8"))
+        self.assertEqual(caso["categoria"], "sin_reinicio")
+        self.assertEqual(self.lanzados(), [(5000, "null")])
+        self.assertFalse(caso["hubo_reinicio"])
+        self.assertEqual((caso["n_disparo"], caso["disparos"][0]["n_vistas"]), (5, 5))
+        self.assertGreaterEqual(caso["disparos"][0]["negociaciones_leidas"], 5)
+        self.assertFalse(caso["disparos"][0]["reinicia"])
+        llm = caso["disparos"][0]["llm"]
+        self.assertEqual((llm["llm_deadline_aplicado_ms"], llm["llm_uso_respaldo"]), (5000, False))
+        for k in ("llm_modelo", "llm_plantilla_version", "llm_prompt", "llm_intentos", "llm_latencia_ms"):
+            self.assertIn(k, llm)
+        self.assertIn("en_curso", llm["llm_prompt"])
+        self.assertEqual(caso["plantilla"]["version"], llm["llm_plantilla_version"])
+        self.assertEqual(caso["plantilla"]["archivo"], "llm/plantillas/prompt_deadline.txt")
+        # el resumen: exactamente N, en curso, con los parametros de la linea del log
+        res = json.loads((carpeta / "caso_c01" / "resumen.json").read_text(encoding="utf-8"))
+        self.assertEqual(res["cobertura"]["negociaciones_vistas"], 5)
+        self.assertEqual(res["motivo_fin_negociacion"], "en_curso")
+        self.assertTrue(caso["disparos"][0]["resumen"]["parametros_desde_log"])
+        self.assertEqual(caso["escenario_resumen"]["fuente"], "tabla")     # los .owl de la prueba estan vacios
+        self.assertEqual((caso["escenario_resumen"]["palas"], caso["escenario_resumen"]["camiones"]), (5, 15))
+        # pid de java para medir su CPU mientras responde el LLM
+        self.assertEqual(caso["disparos"][0]["pid_java"], caso["corridas"][0]["pid"])
+        self.assertEqual(self.clientes[0].pid_java, caso["corridas"][0]["pid"])
+        v = caso["corridas"][0]["verificacion"]
+        self.assertEqual((v["fuente"], v["ok"]), ("configuracion.json", True))
+        self.assertEqual(caso["plan_final"]["toneladas_descargadas_en_turno"], 25000)
+        self.assertEqual((caso["plan_final"]["valida"], caso["deadline_final_ms"]), (True, 5000))
+        self.assertEqual(caso["descartado"]["segundos"], 0)
+        self.assertIsNotNone(caso["tiempos"]["caso_s"])
+        self.assertIn("precalentamiento", caso)
+        self.assertGreaterEqual(caso["disparos"][0]["segundos_desde_precalentamiento"], 0)
+        for f in ("p3_config.json", "p3_casos.csv", "p3_tabla.md", "llm_registro.json"):
+            self.assertTrue((carpeta / f).is_file(), f)
+        self.assertEqual(r["por_categoria"], {"sin_reinicio": 1})
+
+    def test_reinicio(self):
+        r = self.correr(valor=8000)
+        caso = r["casos"][0]
+        self.assertEqual(caso["categoria"], "reinicio", caso.get("motivo"))
+        self.assertEqual(self.lanzados(), [(5000, "null"), (8000, "null")])
+        ini, rei = caso["corridas"]
+        self.assertEqual((ini["etiqueta"], rei["etiqueta"]), ("p3_pequeno_t_c01_ini_r01", "p3_pequeno_t_c01_rei_r01"))
+        self.assertEqual((ini["estado"], rei["estado"]), ("detenida", "OK"))
+        self.assertEqual((ini["vigilada"], rei["vigilada"]), (True, False))   # la reiniciada no vuelve a disparar
+        self.assertEqual(len(caso["disparos"]), 1)
+        self.assertEqual(ini["verificacion"]["fuente"], "log")
+        self.assertTrue(ini["verificacion"]["ok"], ini["verificacion"])
+        self.assertEqual(rei["verificacion"]["fuente"], "configuracion.json")
+        self.assertTrue(rei["verificacion"]["ok"])
+        self.assertEqual(ini["puertos_despues"]["libres"], True)
+        self.assertFalse(Path(ini["carpeta"]).exists())
+        self.assertTrue((Path(r["carpeta"]) / "caso_c01" / "jade_ini" / "crudos_detenida").is_dir())
+        self.assertTrue((Path(r["carpeta"]) / "caso_c01" / "jade_rei" / "corrida.json").is_file())
+        self.assertTrue(caso["hubo_reinicio"])
+        self.assertEqual(caso["deadline_final_ms"], 8000)
+        self.assertEqual(caso["plan_final"]["toneladas_descargadas_en_turno"], 28000)
+        self.assertEqual(caso["plan_final"]["etiqueta"], "p3_pequeno_t_c01_rei_r01")
+        self.assertGreaterEqual(caso["descartado"]["negociaciones"], 5)
+        self.assertGreater(caso["descartado"]["segundos"], 0)
+        self.assertGreaterEqual(caso["descartado"]["segundos_hasta_relanzar"], caso["descartado"]["segundos"])
+        with open(Path(r["carpeta"]) / "p3_casos.csv", encoding="utf-8") as f:
+            fila = next(csv.DictReader(f))
+        self.assertEqual((fila["categoria"], fila["hubo_reinicio"], fila["puertos_libres"], fila["configuracion_ok"]),
+                         ("reinicio", "True", "True", "True"))
+
+    def test_respaldo_no_reinicia(self):
+        caso = self.correr(fallas=("json_invalido",) * 3, valor=9000)["casos"][0]
+        self.assertEqual(caso["categoria"], "sin_reinicio_respaldo")
+        self.assertEqual(len(caso["corridas"]), 1)
+        llm = caso["disparos"][0]["llm"]
+        self.assertEqual((llm["llm_uso_respaldo"], llm["llm_deadline_aplicado_ms"], llm["llm_n_intentos"]),
+                         (True, 5000, 3))
+
+    def test_inicial_fallida_sin_disparo_y_no_valida(self):
+        caso = self.correr(self.config(deadline_inicial=2222, nombre="f"))["casos"][0]
+        self.assertEqual((caso["categoria"], caso["disparos"]), ("inicial_fallida", []))
+        caso = self.correr(self.config(n_disparo=500, nombre="s"), filas=20)["casos"][0]
+        self.assertEqual(caso["categoria"], "sin_disparo")
+        caso = self.correr(self.config(nombre="r"), valor=2222)["casos"][0]
+        self.assertEqual(caso["categoria"], "reinicio_fallida")
+        caso = self.correr(self.config(nombre="n"), valor=4444)["casos"][0]
+        self.assertEqual(caso["categoria"], "no_valida")
+        self.assertEqual(self.lanzados(), [(2222, "null"), (5000, "null"), (5000, "null"), (2222, "null"),
+                                           (5000, "null"), (4444, "null")])
+
+    def test_dos_reinicios(self):
+        r = self.correr(self.config(max_reinicios=2), funcion=lambda resumen, actual: actual + 1000)
+        caso = r["casos"][0]
+        self.assertEqual(caso["categoria"], "reinicio", caso.get("motivo"))
+        self.assertEqual([c["etiqueta"] for c in caso["corridas"]],
+                         ["p3_pequeno_t_c01_ini_r01", "p3_pequeno_t_c01_rei1_r01", "p3_pequeno_t_c01_rei2_r01"])
+        self.assertEqual(self.lanzados(), [(5000, "null"), (6000, "null"), (7000, "null")])
+        self.assertEqual([d["deadline_vigente_ms"] for d in caso["disparos"]], [5000, 6000])
+        self.assertTrue((Path(r["carpeta"]) / "caso_c01" / "resumen_2.json").is_file())
+        self.assertEqual(caso["reinicios"], 2)
+
+    def test_puertos_ocupados(self):
+        # antes de lanzar: otro proceso escucha
+        import socket
+        s = socket.socket()
+        s.bind(("127.0.0.1", self.puerto))
+        s.listen(1)
+        try:
+            caso = self.correr(self.config(nombre="a"))["casos"][0]
+        finally:
+            s.close()
+        self.assertEqual(caso["categoria"], "puertos_ocupados")
+        self.assertEqual(self.llamadas(), [])
+        # despues de detener siguen ocupados: no se relanza ni se busca un rodeo
+        sim = LanzadorSimulado([{"estado": "detenida", "disparar": True, "puertos_libres": False}])
+        caso = self.correr(self.config(nombre="b"), valor=8000, lanzador=sim)["casos"][0]
+        self.assertEqual(caso["categoria"], "puertos_ocupados")
+        self.assertIn("siguen ocupados", caso["motivo"])
+        self.assertEqual(len(sim.llamadas), 1)
+        self.assertEqual(sim.llamadas[0]["tope"], None)
+
+    def test_simulado_reinicio_y_sin_reinicio(self):
+        sim = LanzadorSimulado([{"estado": "detenida", "disparar": True}, {"estado": "OK"}])
+        r = self.correr(self.config(nombre="c"), valor=7000, lanzador=sim)
+        self.assertEqual([(x["deadline"], x["n_disparo"]) for x in sim.llamadas], [(5000, 5), (7000, None)])
+        self.assertEqual(r["casos"][0]["descartado"]["negociaciones"], 7)
+        # la verificacion de la corrida detenida sin linea en el log falla: se informa
+        self.assertEqual(r["casos"][0]["categoria"], "configuracion_no_verificada")
+        self.assertFalse(r["casos"][0]["corridas"][0]["verificacion"]["ok"])
+
+    def test_ctrl_c_y_detener(self):
+        def corta(resumen, actual):
+            raise KeyboardInterrupt
+        with self.assertRaises(KeyboardInterrupt):
+            self.correr(self.config(nombre="k"), funcion=corta, filas=400)
+        carpeta = next((self.d / "corridas" / "_p3").glob("k_*"))
+        caso = json.loads((carpeta / "caso_c01" / "caso.json").read_text(encoding="utf-8"))
+        self.assertEqual(caso["categoria"], "interrumpido")
+        self.assertIn("interrumpido", (carpeta / "p3_casos.csv").read_text(encoding="utf-8"))
+
+        def avisar(m):
+            self.mensajes.append(m)
+            if m.startswith("Caso 1: SIN_REINICIO"):
+                (Path([x for x in self.mensajes if "Carpeta: " in x][-1].split("Carpeta: ")[1]) / "DETENER").write_text("")
+        r = self.correr(self.config(nombre="d", repeticiones=2), avisar=avisar)
+        self.assertTrue(r["detenido"])
+        self.assertEqual(len(r["casos"]), 1)
+
+    def test_configuracion_simular_y_comando(self):
+        (self.d / "otro.owl").write_text("")
+        with self.assertRaises(ValueError) as e:
+            p3.validar_config_p3({"escenario": "otro.owl", "max_reinicios": 0, "x": 1, "plantilla": "no/existe.txt"})
+        texto = str(e.exception)
+        for parte in ("claves desconocidas", "'n_disparo' es obligatorio", "max_reinicios", "no existe la plantilla"):
+            self.assertIn(parte, texto)
+        cfg = p3.validar_config_p3({"escenario": "grande"})
+        self.assertEqual((cfg["n_efectivo"], cfg["deadline_inicial"], cfg["max_reinicios"], cfg["temperatura"],
+                          cfg["semilla"], cfg["techo_ms"], cfg["intentos"], cfg["precalentar"]),
+                         (400, 5000, 1, 0, 42, 15000, 3, True))
+        self.assertEqual(cfg["plantilla_ruta"], cll.PLANTILLA)
+        self.assertEqual(p3.validar_config_p3({"escenario": "mediano", "n_disparo": 160})["n_efectivo"], 160)
+        self.assertEqual(p3.nombres_corridas(p3.validar_config_p3({"escenario": "pequeno", "max_reinicios": 2}), 3),
+                         ["p3_pequeno_prueba_c03_ini", "p3_pequeno_prueba_c03_rei1", "p3_pequeno_prueba_c03_rei2"])
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(p3.main(["--escenario", "pequeno", "--nombre", "s", "--simular",
+                                      "--salida", str(self.d / "x")]), 0)
+        self.assertIn("corridas/p3_pequeno_s_c01_ini_r01", out.getvalue())
+        self.assertIn("N = 40", out.getvalue())
+        self.assertIn("tope de la negociacion: ninguno", out.getvalue())
+        self.assertEqual(self.llamadas(), [])
+        self.assertFalse((self.d / "x").exists())
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(p3.main(["--escenario", "chico", "--simular"]), 2)
+        (self.d / "corridas" / "p3_pequeno_t_c01_rei_r01").mkdir(parents=True)
+        with self.assertRaises(ValueError) as e:
+            p3.preparar(self.config())
+        self.assertIn("usa otro nombre", str(e.exception))
+
+    def test_con_ollama_comprueba_el_modelo_antes_de_correr(self):
+        with ServidorOllamaFalso([{"cuerpo": {}}]) as srv, self.callado():
+            with self.assertRaises(ValueError) as e:
+                p3.ejecutar_p3(self.config(url=srv.url, modelo="no:instalado"), avisar=self.mensajes.append)
+        self.assertIn("ollama pull no:instalado", str(e.exception))
+        self.assertEqual(self.llamadas(), [])
 
 
 class Ayudas(unittest.TestCase):
