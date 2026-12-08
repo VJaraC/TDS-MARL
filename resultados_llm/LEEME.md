@@ -160,3 +160,28 @@ python3 -m llm.comparar_modelos --corridas "<carpeta con base_*>" --salida resul
 
 **Registro completo:** ~1,9 MB en
 `resultados_llm/registros_locales/comparacion_modelos_v4/`, que git ignora.
+
+## `n_disparador/`: N del disparador, opción A (E28)
+
+Análisis para fijar N en la opción A del disparador (disparar al cerrar N
+negociaciones). Solo análisis: no hay P3 ni disparador nuevo. Sobre las 15
+corridas base, en el orden del archivo:
+- para cada N, `resumen_logs.resumir(negs[:N])` arma el resumen cortado en N
+  (la función que usaría P3);
+- se busca desde qué N cada tasa queda a ±1, ±2 o ±5 puntos de su valor final
+  sin volver a salirse;
+- se compara con el fin de la fase inicial y con los N de la grilla `cada_n`.
+
+**Comando** (~75 s):
+
+```
+python3 -m llm.analisis_n_disparador --corridas "<carpeta con base_*>" --salida resultados_llm/n_disparador
+```
+
+| Archivo | Contenido |
+|---|---|
+| `tabla.md` | **Conclusión en lenguaje simple** (forma a: esperar a que el resumen se parezca al final; forma b: disparar al terminar la fase inicial; recomendación) y una tabla corta por escenario. La conclusión la escribe el script con los números de los datos. |
+| `n_cerca.csv` | Una fila por corrida × tasa × tolerancia: N, % de la corrida, minutos hasta N y valor final. |
+| `fase_y_candidatos.csv` | Una fila por corrida × N candidato (`cada_n` de la grilla, fin de la fase inicial, recomendado, "cerca" con ±2 pp): tasas en N y finales. |
+| `curvas.csv` | Las tasas según N, ~200 puntos por corrida (espaciados en escala logarítmica). |
+| `graficos/<escenario>_<tasa>.svg` | Cada tasa según N, una línea por corrida, con la banda del valor final ±2 pp y el fin de la fase inicial. |

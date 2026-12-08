@@ -28,6 +28,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if REPO not in sys.path:
     sys.path.insert(0, REPO)
 
+from llm import analisis_n_disparador as an  # noqa: E402
 from llm import calibrar_disparador as cb  # noqa: E402
 from llm import cliente_llm as cl  # noqa: E402
 from llm import comparar_modelos as cm  # noqa: E402
@@ -1554,6 +1555,70 @@ class ComparacionModelos(Temporal):
 # ── Corridas reales (solo si TDS_CORRIDAS apunta a la carpeta) ──────────────
 
 CORRIDAS = os.environ.get("TDS_CORRIDAS")
+
+
+class AnalisisNDisparador(Temporal):
+    """llm/analisis_n_disparador.py: N desde el que el resumen cortado en N queda cerca del final."""
+
+    def test_n_cerca_se_queda_dentro(self):
+        serie = [50, 0, 10, 2, 1, 1]                         # final = 1
+        self.assertEqual(an.n_cerca(serie, 1, 1), 4)          # el 10 (N=3) es el ultimo fuera de +-1
+        self.assertEqual(an.n_cerca(serie, 1, 10), 2)         # solo el 50 queda fuera de +-10
+        self.assertEqual(an.n_cerca([5, 0, 5], 5, 1), 3)      # toca la banda en N=1 pero sale en N=2
+        self.assertEqual(an.n_cerca([1, 1], 1, 1), 1)
+        self.assertEqual(an.n_cerca([0.9, 1.1], 1.1, 0.2), 1)  # borde: |0.9 - 1.1| = 0.2 cuenta como dentro
+
+    def test_corrida_sintetica(self):
+        carpeta = self.ruta("base_pequeno_r01")
+        armar_corrida(carpeta, negociaciones_ejemplo())
+        a = an.analizar_corrida(carpeta)
+        self.assertEqual((a["escenario"], a["total"], len(a["filas"])), ("pequeno", 12, 12))
+        completo = rl.resumir_corrida(carpeta)["totales"]
+        for t in an.TASAS:
+            self.assertEqual(a["final"][t], completo[t])         # N = total da el resumen completo
+            serie = [f[t] for f in a["filas"]]
+            for tol in an.TOLERANCIAS:
+                n = a["cerca"][(t, tol)]
+                self.assertTrue(all(abs(v - completo[t]) <= tol + 1e-9 for v in serie[n - 1:]))
+                if n > 1:
+                    self.assertGreater(abs(serie[n - 2] - completo[t]), tol)
+        for tol in an.TOLERANCIAS:
+            self.assertEqual(a["cerca"][(an.LAS_CUATRO, tol)], max(a["cerca"][(t, tol)] for t in an.TASAS))
+        self.assertEqual(a["filas"][3]["pct_llega_deadline"],
+                         rl.resumir(a_negs(carpeta)[:4], 5000)["totales"]["pct_llega_deadline"])
+        self.assertTrue(a["comprobacion"]["prefijo_en_vivo"])
+        self.assertEqual(a["n_fase"], 12)
+        self.assertEqual(an.puntos_log(12)[0], 1)
+        self.assertEqual(an.puntos_log(12)[-1], 12)
+
+    def test_salidas(self):
+        for r in ("r01", "r02"):
+            armar_corrida(self.ruta("corr", "base_pequeno_" + r), negociaciones_ejemplo())
+        analisis = an.analizar(self.ruta("corr"), avisar=lambda m: None)
+        salida = self.ruta("salida")
+        an.escribir_salidas(analisis, salida)
+        self.assertEqual(sorted(os.listdir(salida)), ["curvas.csv", "fase_y_candidatos.csv", "graficos", "n_cerca.csv",
+                                                      "tabla.md"])
+        self.assertEqual(len(os.listdir(os.path.join(salida, "graficos"))), 4)
+        with open(os.path.join(salida, "tabla.md"), encoding="utf-8") as f:
+            tabla = f.read()
+        for texto in ("## Conclusión en lenguaje simple", "**(a) Esperar", "**(b) Disparar", "**Recomendación**",
+                      "**Las cuatro a la vez**", "## Pequeño", "| recomendado |"):
+            self.assertIn(texto, tabla)
+        self.assertEqual(analisis[0]["n_recomendado"], 12)       # 90 % de llega en la 12 -> redondeo a 10 -> 20, tope 12
+        with open(os.path.join(salida, "n_cerca.csv"), encoding="utf-8") as f:
+            filas = list(csv.DictReader(f))
+        self.assertEqual(len(filas), 2 * (len(an.TASAS) + 1 + len(an.TASAS_EXTRA)) * len(an.TOLERANCIAS))
+        with open(os.path.join(salida, "graficos", "pequeno_pct_llega_deadline.svg"), encoding="utf-8") as f:
+            svg = f.read()
+        self.assertTrue(svg.startswith("<svg") and svg.rstrip().endswith("</svg>"))
+        self.assertEqual(svg.count("<path "), 2)                  # una linea por corrida
+        with self.assertRaises(ValueError):
+            an.analizar(self.ruta("vacia"), avisar=lambda m: None)
+
+
+def a_negs(carpeta):
+    return rl.leer_corrida(carpeta)["negociaciones"]
 
 
 @unittest.skipUnless(CORRIDAS and glob.glob(os.path.join(CORRIDAS or "", "base_*")),

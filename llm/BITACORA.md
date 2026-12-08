@@ -2656,7 +2656,136 @@ Tabla completa en `resultados_llm/comparacion_modelos_v4/comparacion_e21_e24.md`
   Ollama reales. Aplica el deadline pedido sin tope en las dos corridas y deja
   completos `caso.json`, `p1_casos.csv`, `p1_tabla.md` y `llm_registro.json`.
 
-## Pendientes y decisiones abiertas (al 2026-12-08, después de E27)
+## 2026-12-08 · E28. Análisis del N del disparador (opción A: disparar al cerrar N negociaciones)
+
+### Encargo (**[decisión]**, del usuario)
+
+- Solo análisis, para fijar N; **no** construir P3 ni el disparador.
+- Rama `llm-p3` (creada por el usuario en `c514f51`). Sin tocar `.java`,
+  sin JADE, sin Ollama y sin push.
+- Datos: las 15 corridas base, en el orden del archivo (orden de cierre).
+- Preguntas, por escenario:
+  1. desde qué N las tasas del resumen cortado en N quedan cerca de su valor
+     final, con 2 o 3 tolerancias;
+  2. cuánto varía ese N entre corridas;
+  3. qué % de la corrida representa (lo que P3 perdería al reiniciar);
+  4. qué N se recomienda y con qué compromiso.
+- Para llevarlo al profesor: una tabla corta por escenario, un gráfico por
+  tasa y una página HTML.
+
+### Lo que ya había (**[leído]**)
+
+- **E7, E10 y E12:** los DISCONFIRM y las negociaciones que llegan al deadline
+  se concentran al comienzo.
+  - Las cifras del encargo (~17-22 / ~121-131 / ~304-371) son las de E10.
+  - E12 las corrigió (evento ⌈0,9 × total⌉ en vez de ⌊0,9 × total⌋):
+    DISCONFIRM 90 % en 22–27 (r03: 153) / 124–133 / 306–384, y "llega" 90 %
+    en 26–35 / 133–146 / 320–400.
+- **Grilla de la etapa 6:** ya incluía la opción A como `cada_n` con un solo
+  disparo: N = 10/20/30, 50/100/150 y 100/200/300. Pero `cada_n` dispara
+  exactamente en N, así que la calibración no decía **cómo se ve el resumen
+  en ese N**, que es lo que mide esta entrada.
+
+### Plan aprobado (**[decisión]**)
+
+- **"Cerca"** con tolerancia T: el menor N tal que, para **todo** N′ ≥ N,
+  |tasa(N′) − tasa final| ≤ T. Desde ahí la tasa ya no vuelve a salirse;
+  tocar la banda una vez no basta.
+  - Tolerancias de 1, 2 y 5 puntos porcentuales.
+  - Cuatro tasas: `pct_llega_deadline`,
+    `pct_todos_responden_sin_propuesta_valida`, `pct_disconfirm` y
+    `pct_con_ganador`, más "las cuatro a la vez" (el mayor de los cuatro N).
+- **Complemento:** las tasas en los N candidatos (los `cada_n` de la grilla,
+  el fin de la fase inicial y el recomendado) frente a su valor final.
+- Gráficos SVG generados con la biblioteca estándar (matplotlib no está
+  instalado y no se descargó) y una página HTML.
+- Pedido del usuario al aprobar: en `tabla.md`, una **conclusión en lenguaje
+  simple** que compare dos formas de elegir N:
+  - (a) cuando el resumen ya se parece al final;
+  - (b) cuando termina la fase inicial (90 % de los eventos).
+  Para cada una, qué % de la corrida se pierde y qué vería el LLM.
+
+### Lo hecho (**[ejecutado]**)
+
+- **`llm/analisis_n_disparador.py`** (nuevo, solo biblioteca estándar):
+  - lee cada corrida con `rl.leer_corrida`, la lectura de P1;
+  - para cada N = 1..total llama a `rl.resumir(negs[:N], deadline)`;
+  - calcula "cerca", el fin de la fase (`calibrar_disparador.fase_inicial`:
+    máx. del 90 % de DISCONFIRM y del 90 % de "llega") y el N recomendado;
+  - escribe `resultados_llm/n_disparador/` (~400 KB): `tabla.md` con la
+    conclusión, `n_cerca.csv`, `fase_y_candidatos.csv`, `curvas.csv` y 12
+    gráficos SVG.
+  - 15 corridas en ~75 s (grande ~10 s por corrida).
+- **Comprobación:** en las 15 corridas, las negociaciones de la fase inicial
+  son exactamente las primeras filas que leería P3 en vivo, sin conocer la
+  captura. No hay filas después de la captura.
+- **Gráficos:**
+  - colores: slots 1–5 de la paleta de referencia de la skill de
+    visualización, validados con su script (claro y oscuro);
+  - en claro, 4 colores quedan bajo 3:1 de contraste: la tabla acompaña a
+    los gráficos;
+  - eje x logarítmico, banda del valor final (mediana) ±2 pp y línea en el
+    fin de la fase inicial;
+  - se revisaron en el navegador.
+
+### Resultados (**[ejecutado]**, mediana entre las 5 corridas; rango en `tabla.md`)
+
+| Escenario | (a) las cuatro a ±2 pp | (a) con ±5 pp | (b) fin de la fase inicial | recomendado |
+|---|---|---|---|---|
+| Pequeño | N 1.159 = 78 % (17,5 de 24,0 min) | 58 % | N 31 = 2,1 % (0,5 min); r03: 153 | **40** = 2,7 % (0,7 min) |
+| Mediano | N 2.575 = 86 % (20,3 de 25,0 min) | 71 % | N 142 = 4,9 % (1,3 min) | **150** = 5,0 % (1,3 min) |
+| Grande | N 3.936 = 90 % (23,1 de 26,8 min) | 79 % | N 336 = 7,5 % (2,0 min) | **400** = 9,1 % (2,3 min) |
+
+- En (a), la tasa que más tarda es "sin propuesta válida". Las de deadline y
+  DISCONFIRM llegan antes, pero igual tarde: "llega" a ±2 pp en el 30 / 61 /
+  72 % de la corrida.
+- **Lo que vería el LLM en (b)**, comparado con el valor final:
+
+  | Escenario | llega | sin propuesta válida | DISCONFIRM | con ganador |
+  |---|---|---|---|---|
+  | Pequeño | 42 % (final 0,9 %) | 0 % (final 93 %) | 29 % (final 0,6 %) | 43 % (final 6 %) |
+  | Mediano | 60 % (3,3 %) | 0 % (87 %) | 41 % (2,1 %) | 35 % (10 %) |
+  | Grande | 62 % (5,2 %) | 0 % (80 %) | 37 % (3,1 %) | 32 % (13 %) |
+
+- **Variación entre corridas (pregunta 2):** poca.
+  - Con (a) a ±2 pp, los rangos son 1.140–1.221 / 2.499–2.612 /
+    3.876–4.199.
+  - Con (b), 26–35 (y r03: 153) / 133–146 / 320–400.
+  - La excepción, pequeño r03, la fija su 90 % de DISCONFIRM: tiene solo 9
+    DISCONFIRM y uno tardío.
+- **[deducido] Por qué:** las tasas del resumen son acumuladas, y los eventos
+  de deadline y DISCONFIRM se concentran al comienzo, mientras "sin propuesta
+  válida" domina después. Una tasa acumulada solo se acerca a su final cuando
+  ya pasó la mayor parte de la corrida: **no hay un N que sea temprano y
+  representativo a la vez**.
+- **[deducido] Recomendación (pregunta 4)**, decide el usuario: si se usa la
+  opción A, N con la forma (b) más un margen:
+  - regla: el mayor "90 % de llega" de las 5 corridas, redondeado hacia
+    arriba a 10 / 50 / 50;
+  - resultado: **40 / 150 / 400** (2,7 / 5,0 / 9,1 % de la corrida).
+  - **Condición:** con ese N el resumen describe el arranque, casi al revés
+    que el resto de la corrida. P3 tendría que decírselo al LLM o mostrarle
+    otra cosa. Eso es diseño de P3, no de N.
+  - La forma (a) no sirve para P3: reiniciaría después de ver el 78–90 % de
+    la corrida, casi lo mismo que P1.
+
+### Pruebas
+
+- 3 pruebas nuevas en `pruebas/test_llm.py` (`AnalisisNDisparador`):
+  - "cerca" con series de resultado conocido, incluido el caso que toca la
+    banda y vuelve a salir;
+  - una corrida sintética: N = total da el resumen completo y "las cuatro"
+    es el máximo;
+  - las salidas: archivos, secciones de la conclusión y una línea por corrida
+    en el SVG.
+- Al agregarlas, las dejé por error debajo del decorador `skipUnless` de
+  `CorridasReales` y se saltaban. Se corrigió.
+- `python pruebas/correr_pruebas.py` con `TDS_CORRIDAS`: 30 + 38 + 19 + 89 +
+  18 = **194 pruebas OK**, con las de corridas reales incluidas (1 se salta en
+  `test_correr_lote`).
+- `git diff --exit-code 41eedc7 -- '*.java'` vacío.
+
+## Pendientes y decisiones abiertas (al 2026-12-08, después de E28)
 
 ### Decide el usuario
 
@@ -2690,7 +2819,10 @@ Tabla completa en `resultados_llm/comparacion_modelos_v4/comparacion_e21_e24.md`
   verificador) y el mecanismo para cambiar el deadline en vivo: archivo o
   mensaje JADE (E20).
 - **Criterio del disparador**: qué regla y con qué parámetros, con los datos
-  de `resultados_llm/calibracion/`. No he tomado ninguna decisión.
+  de `resultados_llm/calibracion/` y, para la opción A (N fijo),
+  `resultados_llm/n_disparador/` (E28: recomendado 40 / 150 / 400 con la
+  condición de que el resumen describe el arranque). No he tomado ninguna
+  decisión.
 - **Regla simple de la línea base** (la función de `LLMFalso`): hoy solo
   existe el mecanismo `funcion=` **[decisión, duda 22]**.
 - **Confirmar que `LLMFalso` no mida costo por defecto** (E9).
