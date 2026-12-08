@@ -30,7 +30,9 @@ ORDEN
 
 DEFINICIONES (sobre las negociaciones vistas; porcentajes con 1 decimal)
   pct_con_ganador          motivo "recibi inform. ganador acepto" (ShovelAgent.java:595)
-  pct_sin_propuestas       motivo EXACTO "No hubieron propuestas" (barrido normal, :236)
+  pct_todos_responden_sin_propuesta_valida
+                           motivo EXACTO "No hubieron propuestas" (barrido normal, :236).
+                           Hasta la version 2 del resumen se llamaba pct_sin_propuestas.
   pct_cierre_deadline      motivo "deadline cumplido. No hubieron propuestas" (:492)
                            (resumen_plan.json cuenta ambos en negociaciones_sin_propuestas,
                            porque usa contains, EstadisticasPlanInicial.java:357)
@@ -77,7 +79,9 @@ import statistics
 import sys
 from datetime import datetime
 
-VERSION_RESUMEN = 2   # 2 (2026-12-07): agrega el bloque "plan" (ver bloque_plan)
+VERSION_RESUMEN = 3   # 2 (2026-12-07): agrega el bloque "plan" (ver bloque_plan)
+                      # 3 (2026-12-07): pct_sin_propuestas pasa a llamarse
+                      #   pct_todos_responden_sin_propuesta_valida (mismo calculo; BITACORA E24)
 
 MOTIVO_GANADOR = "recibi inform. ganador acepto"
 MOTIVO_SIN_PROPUESTAS = "No hubieron propuestas"
@@ -460,7 +464,7 @@ def _indicadores(negs, deadline_ms, tolerancia_ms):
     return {
         "n": n, "motivos": motivos, "llega": llega,
         "pct_con_ganador": _pct(motivos[MOTIVO_GANADOR], n),
-        "pct_sin_propuestas": _pct(motivos[MOTIVO_SIN_PROPUESTAS], n),
+        "pct_todos_responden_sin_propuesta_valida": _pct(motivos[MOTIVO_SIN_PROPUESTAS], n),
         "pct_llega_deadline": _pct(llega, n),
         "pct_cierre_deadline": _pct(motivos[MOTIVO_CIERRE_DEADLINE], n),
         "pct_disconfirm": _pct(motivos[MOTIVO_DISCONFIRM], n),
@@ -472,10 +476,10 @@ def _indicadores(negs, deadline_ms, tolerancia_ms):
     }
 
 
-CLAVES_TOTALES = ("pct_con_ganador", "pct_sin_propuestas", "pct_llega_deadline", "pct_cierre_deadline",
+CLAVES_TOTALES = ("pct_con_ganador", "pct_todos_responden_sin_propuesta_valida", "pct_llega_deadline", "pct_cierre_deadline",
                   "pct_disconfirm", "pct_refuse_tras_request", "pct_sin_compatibles",
                   "duracion_mediana_ms", "duracion_maxima_ms", "propuestas_promedio")
-CLAVES_TRAMOS = ("pct_con_ganador", "pct_sin_propuestas", "pct_llega_deadline", "pct_cierre_deadline",
+CLAVES_TRAMOS = ("pct_con_ganador", "pct_todos_responden_sin_propuesta_valida", "pct_llega_deadline", "pct_cierre_deadline",
                  "pct_disconfirm", "duracion_mediana_ms")
 
 

@@ -1,5 +1,5 @@
 {
-  "version_resumen": 2,
+  "version_resumen": 3,
   "fuente": "crudo",
   "deadline_ms": 5000,
   "escenario": {
@@ -37,7 +37,7 @@
   },
   "totales": {
     "pct_con_ganador": 27.3,
-    "pct_sin_propuestas": 43.5,
+    "pct_todos_responden_sin_propuesta_valida": 43.5,
     "pct_llega_deadline": 20.0,
     "pct_cierre_deadline": 1.1,
     "pct_disconfirm": 11.7,
@@ -59,7 +59,7 @@
       "tramo": 1,
       "negociaciones": 358,
       "pct_con_ganador": 27.9,
-      "pct_sin_propuestas": 0.0,
+      "pct_todos_responden_sin_propuesta_valida": 0.0,
       "pct_llega_deadline": 47.5,
       "pct_cierre_deadline": 0.0,
       "pct_disconfirm": 30.7,
@@ -69,7 +69,7 @@
       "tramo": 2,
       "negociaciones": 358,
       "pct_con_ganador": 24.3,
-      "pct_sin_propuestas": 62.0,
+      "pct_todos_responden_sin_propuesta_valida": 62.0,
       "pct_llega_deadline": 11.5,
       "pct_cierre_deadline": 3.4,
       "pct_disconfirm": 3.6,
@@ -79,7 +79,7 @@
       "tramo": 3,
       "negociaciones": 359,
       "pct_con_ganador": 29.8,
-      "pct_sin_propuestas": 68.5,
+      "pct_todos_responden_sin_propuesta_valida": 68.5,
       "pct_llega_deadline": 1.1,
       "pct_cierre_deadline": 0.0,
       "pct_disconfirm": 0.8,

@@ -1,0 +1,12 @@
+llm_tipo,llm_modelo,metrica,n,media,mediana,p95,maximo
+ollama,qwen3:4b-instruct-2507-q4_K_M,latencia_ms,135,7774.544,7958.532,9328.009,17771.973
+ollama,qwen3:4b-instruct-2507-q4_K_M,tiempo_total_intentos_ms,135,7774.456,7958.449,9327.915,17771.862
+ollama,qwen3:4b-instruct-2507-q4_K_M,reintentos,135,0,0,0.0,0
+ollama,qwen3:4b-instruct-2507-q4_K_M,ollama_total_ms,135,5734.146,5931.835,7276.968,15723.773
+ollama,qwen3:4b-instruct-2507-q4_K_M,ollama_carga_ms,135,54.919,5.072,8.653,6623.682
+ollama,qwen3:4b-instruct-2507-q4_K_M,tokens_prompt,135,1597.867,1587,1815.0,1819
+ollama,qwen3:4b-instruct-2507-q4_K_M,tokens_generados,135,142.259,144,180.6,196
+ollama,qwen3:4b-instruct-2507-q4_K_M,tokens_por_s,135,66.711,66.59,68.833,69.23
+ollama,qwen3:4b-instruct-2507-q4_K_M,vram_max_mib,135,3735.341,3738.0,3738.0,3738.0
+ollama,qwen3:4b-instruct-2507-q4_K_M,energia_gpu_j,135,488.003,498.24,615.741,899.37
+ollama,qwen3:4b-instruct-2507-q4_K_M,energia_reposo_j,135,25.527,25.54,30.855,31.43

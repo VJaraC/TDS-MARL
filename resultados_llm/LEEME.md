@@ -39,23 +39,27 @@ envía al modelo. Tokens estimados = caracteres / 3,5. Es una estimación que
 **se queda corta en ~25–30 %**: con los modelos reales, el prompt midió
 ~1.230–1.410 tokens (`llm/BITACORA.md`, E16).
 
-**Versión 2 del resumen (2026-12-07).** Se regeneró con el bloque `plan`,
-que copia de `resumen_plan.json` cuatro cifras del plan terminado. Solo está
-en la corrida completa (P1); en los cortes vale `null`.
+**Versión 3 del resumen (2026-12-07, E24).** Se regeneró porque
+`pct_sin_propuestas` pasó a llamarse `pct_todos_responden_sin_propuesta_valida`
+(mismo cálculo). La versión 2 había agregado el bloque `plan`, que copia de
+`resumen_plan.json` cuatro cifras del plan terminado. Solo está en la corrida
+completa (P1); en los cortes vale `null`.
 
-| Corrida | Corte | Caracteres | Tokens estimados | Prompt v3 completo: caracteres / tokens estimados |
+| Corrida | Corte | Caracteres | Tokens estimados | Prompt v4 completo: caracteres / tokens estimados |
 |---|---|---|---|---|
-| base_pequeno_r01 | completo | 2.318 | 663 | 4.125 / 1.179 |
-| base_pequeno_r01 | 25 % | 2.191 | 626 | 3.998 / 1.143 |
-| base_mediano_r01 | completo | 2.699 | 772 | 4.506 / 1.288 |
-| base_mediano_r01 | 25 % | 2.582 | 738 | 4.389 / 1.254 |
-| base_grande_r01 | completo | 3.105 | 888 | 4.912 / 1.404 |
-| base_grande_r01 | 25 % | 2.983 | 853 | 4.790 / 1.369 |
+| base_pequeno_r01 | completo | 2.406 | 688 | 4.327 / 1.237 |
+| base_pequeno_r01 | 25 % | 2.279 | 652 | 4.200 / 1.200 |
+| base_mediano_r01 | completo | 2.787 | 797 | 4.708 / 1.346 |
+| base_mediano_r01 | 25 % | 2.670 | 763 | 4.591 / 1.312 |
+| base_grande_r01 | completo | 3.193 | 913 | 5.114 / 1.462 |
+| base_grande_r01 | 25 % | 3.071 | 878 | 4.992 / 1.427 |
 
-"Prompt v3 completo" es el texto de `llm/plantillas/prompt_deadline.txt`
-(BORRADOR v3: objetivo y definiciones de `pct_llega_deadline` y
-`pct_sin_propuestas`) con el resumen, sin contar los reintentos. Respecto de la
-v2 suma 204 caracteres (~58 tokens estimados) en todos los casos.
+"Prompt v4 completo" es el texto de `llm/plantillas/prompt_deadline.txt`
+(BORRADOR v4) con el resumen, sin contar los reintentos. Respecto de la v3
+con el resumen versión 2 suma 202 caracteres en todos los casos: 88 del nombre
+más largo (aparece 4 veces en el resumen) y 114 de la plantilla (nombre nuevo y
+la frase "No indica falta de tiempo…"). Con la v3, el prompt de la corrida
+completa del mediano tenía 4.506 caracteres.
 
 **Tamaño real medido (E19):** con la v2, el prompt de la corrida completa del
 mediano midió 1.522 tokens en `qwen3`, contra 1.230 estimados. La v3 no se
@@ -93,3 +97,66 @@ respuesta en los datos del resumen, y por eso queda primero. `phi4-mini:3.8b`
 queda segundo: es el más rápido y barato. Esto **no** dice qué modelo mejora
 el plan. El análisis completo y cómo leerlo están en `llm/BITACORA.md`
 (entrada E17).
+
+## `comparacion_modelos_v3/` y `comparacion_modelos_v3_sonda/`: ronda corta (E21)
+
+**Qué se corrió:** los dos finalistas (`qwen3:4b-instruct-2507-q4_K_M` y
+`phi4-mini:3.8b`) con la **plantilla v3** y el **resumen v2**, sobre las
+mismas 45 entradas de E17 (15 corridas × cortes 100 %, 25 % y 5 %) × 3
+repeticiones = 270 llamadas. La configuración es la de E17.
+
+**La sonda va aparte (54 llamadas).** Es la corrida `r01` de cada escenario × 3
+cortes, con el deadline vigente cambiado a 3000, 5000 u 8000 y una
+repetición. Sirve solo para ver anclaje: los datos del resumen siguen siendo
+los de la corrida de 5000.
+
+**Comandos:**
+
+```
+python3 -m llm.comparar_modelos --corridas "<carpeta con base_*>" --salida resultados_llm/comparacion_modelos_v3 --registros resultados_llm/registros_locales/comparacion_modelos_v3 --modelos qwen3:4b-instruct-2507-q4_K_M,phi4-mini:3.8b
+python3 -m llm.comparar_modelos --corridas "<carpeta con base_*>" --salida resultados_llm/comparacion_modelos_v3_sonda --registros resultados_llm/registros_locales/comparacion_modelos_v3_sonda --modelos qwen3:4b-instruct-2507-q4_K_M,phi4-mini:3.8b --patron "base_*_r01" --repeticiones 1 --sonda-deadlines 3000,5000,8000
+```
+
+| Archivo | Contenido |
+|---|---|
+| `comparacion_modelos_v3/comparacion_e17_e21.md` | **Tabla comparativa con E17**: robustez, repetición, valores, uso del resumen, lectura de las definiciones, costo y resumen de la sonda. |
+| `comparacion_modelos_v3/revision_manual.csv` | Revisión manual de 26 justificaciones (14 de qwen3 y 12 de phi4-mini), con la rúbrica de `llm/BITACORA.md` (E21). 5 filas por modelo marcadas en `revisar_usuario`. En E24 el usuario confirmó y ajustó las de qwen3 (`confirmacion_usuario`), se agregó la columna `error_causa` y se recalculó la línea base de qwen3 con su criterio. |
+| `comparacion_modelos_v3/{comparacion_tabla.md, resumen_modelos.csv, respuestas.csv, costo.csv, parametros.json}` | Igual que en `comparacion_modelos/`. `respuestas.csv` agrega las columnas `deadline_vigente` y `sonda`. |
+| `comparacion_modelos_v3_sonda/sonda_tabla.md` | Valor propuesto con cada deadline vigente y su clase (fija, relativa u otra). |
+| `comparacion_modelos_v3_sonda/{…}` | Los mismos archivos de la ronda, solo para la sonda. |
+
+**Registros completos:** ~3,6 MB de la ronda y ~0,7 MB de la sonda. Están en
+`resultados_llm/registros_locales/`, que **git ignora** (`.gitignore`): solo
+existen en el PC donde se corrió.
+
+**El modelo no se elige aquí:** lo elige el usuario con la tabla
+comparativa. **[E23] El usuario eligió qwen3.**
+
+**Corrección (E24):** el conteo "menciona toneladas o validez" de qwen3 en el
+corte al 100 % (27 de 45) se hizo sobre `respuestas.csv`, que corta las
+justificaciones a 300 caracteres. Con los registros completos son 34 de 45.
+
+## `comparacion_modelos_v4/`: qwen3 con la plantilla v4 (E24)
+
+Solo `qwen3:4b-instruct-2507-q4_K_M`, con la **plantilla v4** y el **resumen
+versión 3**: `pct_sin_propuestas` pasa a llamarse
+`pct_todos_responden_sin_propuesta_valida`, y la definición suma "No indica
+falta de tiempo: en esas negociaciones todos los camiones alcanzaron a
+responder." Usa las mismas 45 entradas × 3 repeticiones (135 llamadas) y la
+configuración de E21, sin sonda. **Nombre y definición cambian juntos: una
+mejora no se puede atribuir a uno solo.**
+
+**Comando:**
+
+```
+python3 -m llm.comparar_modelos --corridas "<carpeta con base_*>" --salida resultados_llm/comparacion_modelos_v4 --registros resultados_llm/registros_locales/comparacion_modelos_v4 --modelos qwen3:4b-instruct-2507-q4_K_M
+```
+
+| Archivo | Contenido |
+|---|---|
+| `comparacion_e21_e24.md` | **Tabla E21 → E24** (conteos automáticos sobre los textos completos), valores por escenario y corte, no deterministas y la revisión manual. |
+| `revision_manual_e24.csv` | Las mismas 14 entradas de qwen3 revisadas en E21, con las etiquetas de E21 (confirmadas por el usuario) y las de E24 con el mismo criterio. 5 filas marcadas para que el usuario confirme. |
+| `{comparacion_tabla.md, resumen_modelos.csv, respuestas.csv, costo.csv, parametros.json}` | Igual que en las rondas anteriores. `respuestas.csv` corta la justificación a 300 caracteres; el texto completo está en el registro. |
+
+**Registro completo:** ~1,9 MB en
+`resultados_llm/registros_locales/comparacion_modelos_v4/`, que git ignora.

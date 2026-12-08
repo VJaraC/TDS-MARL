@@ -1,0 +1,27 @@
+{
+ "modelos": [
+  "qwen3:4b-instruct-2507-q4_K_M"
+ ],
+ "corridas": 15,
+ "fracciones": [
+  1.0,
+  0.25,
+  0.05
+ ],
+ "repeticiones": 3,
+ "num_ctx": 4096,
+ "semilla": 42,
+ "temperatura": 0,
+ "keep_alive": "5m",
+ "techo_ms": 15000,
+ "timeout_s": 120.0,
+ "linea_base_s": 1.0,
+ "medir_costo": true,
+ "ollama_version": "0.40.21",
+ "falso": null,
+ "plantilla_version": "v4",
+ "resumen_version": 3,
+ "registros": "resultados_llm/registros_locales/comparacion_modelos_v4",
+ "sonda": null,
+ "fecha": "2026-12-07 21:55:11"
+}

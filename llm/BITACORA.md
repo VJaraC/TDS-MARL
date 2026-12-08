@@ -1779,15 +1779,605 @@ Sus recomendaciones no se apoyan en el resumen (justificaciones genéricas).
   `llm/LEEME.md`, `llm/plantillas/prompt_deadline.txt`, `pruebas/test_llm.py`
   y `resultados_llm/LEEME.md`.
 
-## Pendientes y decisiones abiertas (al 2026-12-07, después de E20)
+## 2026-12-07 · E21. Ronda corta de modelos con la plantilla v3 (qwen3 y phi4-mini)
+
+### Encargo y decisiones (**[decisión]**)
+
+- **Modelos y configuración:** `qwen3:4b-instruct-2507-q4_K_M` y
+  `phi4-mini:3.8b`, igual que en E16/E17: temperatura 0, semilla 42,
+  `num_ctx` 4096, Ollama local, aplicaciones cerradas y sin JADE.
+- **Prompt y resumen:** plantilla v3 y resumen v2.
+- **Entradas:** las mismas 45 de E17 (15 corridas base × cortes 100 %, 25 %
+  y 5 %), con 3 repeticiones cada una.
+- **Sonda de deadline vigente** (propuesta en E19): la corrida `r01` de cada
+  escenario × 3 cortes × deadlines 3000, 5000 (control) y 8000 × 1
+  repetición. Sirve **solo** para ver anclaje y **no se mezcla** con los
+  resultados principales.
+- **Registros completos:** van en `resultados_llm/registros_locales/`, que
+  queda **ignorado por git** (opción A). En el repo solo quedan archivos
+  chicos (tablas y resúmenes).
+- **Cambios de código autorizados:** `--sonda-deadlines` y `--registros` en
+  `llm/comparar_modelos.py`, con sus pruebas, y una línea en `.gitignore`.
+- **Aplicaciones:** se cierran las mismas que en E16.
+- **Revisión manual:** la muestra que propuse. Además, en
+  `revision_manual.csv` se marcan 5 filas por modelo para que el usuario
+  confirme mis etiquetas.
+- **No elijo el modelo:** se entregan la tabla y los hechos.
+- **Línea de base para comparar:** los resultados de E17
+  (`resultados_llm/comparacion_modelos/`, plantilla v1 y resumen v1). El
+  encargo decía "E16", pero E16 fue la preparación del equipo y los
+  resultados están en E17.
+
+### Comprobaciones previas (**[ejecutado]**)
+
+- Rama `llm-piezas-comunes`, commit `a7b9b1d` (plantilla v3).
+  `git diff --exit-code 41eedc7 -- '*.java'` vacío. Árbol limpio.
+
+### Cambios en el código
+
+- **`llm/comparar_modelos.py`:**
+  - `aplicar_deadline_ficticio(item, d)` hace una copia del item (con
+    `deepcopy` del resumen) y cambia solo tres cosas:
+    `resumen["deadline_ms"]`, `resumen["parametros_negociacion"]["deadline_ms"]`
+    y el deadline vigente que va a `$deadline_actual`. Marca `sonda=True` y
+    guarda `deadline_real_ms`.
+  - `clasificar_sonda()` clasifica cada caso como "fija" (el mismo valor con
+    cualquier deadline), "relativa" (recomendación − vigente constante),
+    "otra" o "con respaldo". `tabla_sonda()` escribe `sonda_tabla.md`.
+  - `respuestas.csv` lleva dos columnas nuevas, `deadline_vigente` y `sonda`.
+  - El determinismo y el "cambio completo vs cortes" ahora agrupan por
+    (corrida, corte, deadline vigente). En la ronda principal el deadline es
+    siempre 5000, así que no cambia nada respecto de E17.
+  - Opción `--registros <carpeta>` (la carpeta debe estar vacía) y opción
+    `--sonda-deadlines` (enteros entre 2001 y el techo).
+  - `parametros.json` registra además `plantilla_version`, `resumen_version`,
+    `registros` y `sonda`.
+- **`.gitignore`:** `resultados_llm/registros_locales/`. **[ejecutado]**
+  `git check-ignore` lo confirma con un archivo de prueba, que se borró.
+- **`pruebas/test_llm.py`**, 3 pruebas nuevas:
+  - `test_sonda_cambia_solo_el_deadline_vigente`: el original no cambia, la
+    copia difiere solo en esos tres campos y el modelo recibe el deadline
+    ficticio. Un LLM falso con "vigente − 500" da la clase "relativa", y el
+    determinismo no mezcla deadlines;
+  - `test_clasificar_sonda`;
+  - `test_linea_de_comandos_sonda_y_registros`: los registros van a la
+    carpeta indicada, aparecen la tabla y los parámetros de la sonda, se
+    rechazan entradas inválidas, y la ronda principal no escribe la sonda.
+  - **[ejecutado]** Pasan las 8 pruebas de la comparación. Al escribirlas, una
+    expectativa mía estaba mal: con "vigente − 1000", el deadline de 3000 da
+    2000, que el cliente rechaza por estar bajo el mínimo. Se corrigió la
+    prueba, no el código.
+
+### Preparación del equipo y ejecución (**[ejecutado]**)
+
+- **Abierto antes de empezar:** el navegador Zen (12 procesos), Discord,
+  Windows Terminal, Warp y la herramienta de recortes.
+- **Cerrados**, igual que en E16: Zen con cierre normal (guarda la sesión) y
+  Discord detenido. Spotify, WhatsApp, Teams y Steam no estaban abiertos.
+- **No se tocaron:** Windows Terminal, Warp y la herramienta de recortes (no
+  estaban en la lista de E16), Windows, Defender, Vanguard, MSI Center,
+  Ollama ni la app de Claude.
+- **Estado base:**
+  - GPU con **728 MiB** ocupados (E16: 604) y **11–12 % de uso** en reposo
+    (E16: 0 %), a ~12–15 W;
+  - CPU al 11 %;
+  - 10,0 GB de RAM libres;
+  - Ollama 0.40.21, sin modelos cargados. Los digests coinciden con E16:
+    `qwen3` `0edcdef34593…` y `phi4-mini` `78fad5d182a7…`.
+  - **[deducido]** El uso de GPU en reposo probablemente viene de las
+    terminales o de la herramienta de recortes, que quedaron abiertas. Es una
+    **diferencia de condiciones con E16**, a tener en cuenta al comparar la
+    latencia y la energía.
+- **Comandos**, lanzados en segundo plano y en este orden:
+  1. **Ronda principal:**
+     `python -m llm.comparar_modelos --corridas <corridas base> --salida resultados_llm/comparacion_modelos_v3 --registros resultados_llm/registros_locales/comparacion_modelos_v3 --modelos qwen3:4b-instruct-2507-q4_K_M,phi4-mini:3.8b`
+     (270 llamadas).
+  2. **Sonda:**
+     `python -m llm.comparar_modelos --corridas <corridas base> --salida resultados_llm/comparacion_modelos_v3_sonda --registros resultados_llm/registros_locales/comparacion_modelos_v3_sonda --modelos <los mismos> --patron "base_*_r01" --repeticiones 1 --sonda-deadlines 3000,5000,8000`
+     (54 llamadas).
+
+### Método de la revisión manual (puntos 4 y 5)
+
+- **Muestra fija:** de la repetición 1 de la ronda principal, la corrida
+  `r01` de cada escenario × 3 cortes = 9 justificaciones por modelo. Se
+  suman hasta 5 por modelo marcadas por palabras sospechosas ("exced",
+  "super", "pas", "tarde", "demasiado", "no recib…") que no estén ya en la
+  muestra.
+- **Rúbrica por indicador:** correcta / incorrecta / ambigua / no lo
+  menciona.
+  - **`pct_llega_deadline`.** **Correcta:** negociaciones que esperaron hasta
+    la hora límite porque no respondieron todos. **Incorrecta:** "se
+    excedieron", "llegaron tarde", "fallaron", o un porcentaje bajo
+    presentado como "muchas".
+  - **`pct_sin_propuestas`.** **Correcta:** todos respondieron y ninguno
+    propuso algo válido, que no es un problema de tiempo. **Incorrecta:** lo
+    atribuye a que el plazo es largo o corto, o a falta de tiempo para
+    responder.
+- **Punto 4, en el corte al 100 %:** se cuenta automáticamente si la
+  justificación menciona "tonelad", la cifra exacta de toneladas de esa
+  corrida, "ciclos", "solapes" o "valid", y además se revisa a mano en la
+  muestra. No basta la palabra "plan", que aparece en frases genéricas.
+- **Revisor:** yo, leyendo cada texto completo. Es un solo revisor y no es a
+  ciegas. 5 filas por modelo quedan marcadas en
+  `revision_manual.csv` para que el usuario las confirme.
+
+### Ejecución (**[ejecutado]**)
+
+- **Ronda principal:** 270 llamadas en 2.554 s (42,6 min), de 18:19 a 19:01.
+- **Sonda:** 54 llamadas en 574 s (9,6 min), de 19:01 a 19:11.
+- Las dos terminaron con código 0. **Todas las llamadas fueron válidas al
+  primer intento**, sin reintentos ni respaldo.
+- Antes de cada modelo se descargó el anterior, de modo que la primera
+  llamada de cada uno fue en frío.
+- **Registros completos:** 3,6 MB de la ronda y 732 KB de la sonda, en
+  `resultados_llm/registros_locales/`, ignorada por git.
+- **En el repo:**
+  - en `resultados_llm/comparacion_modelos_v3/`: las tablas y CSV de la
+    ronda (~105 KB), `revision_manual.csv` (13 KB) y
+    `comparacion_e17_e21.md`;
+  - `resultados_llm/comparacion_modelos_v3_sonda/` (~27 KB).
+- Todas las llamadas registran `llm_plantilla_version` = `v3`.
+
+### Resultados (**[ejecutado]**), comparados con E17
+
+La tabla completa está en
+`resultados_llm/comparacion_modelos_v3/comparacion_e17_e21.md`.
+
+| | qwen3 E17 → E21 | phi4-mini E17 → E21 |
+|---|---|---|
+| Válido al 1er intento | 100 → 100 % | 100 → 100 % |
+| Mismo valor en 3 repeticiones | 100 → **95,6 %** | 95,6 → **100 %** |
+| Valores propuestos | 4000/6000 → **3000/4000/6000/8000** | 6001/3000/6000 → **6001 (129) y 6000 (6)** |
+| Corte al 100 %: menciona toneladas o validez | 0 → **27 de 45** (corregido en E24: **34**) | 0 → **0 de 45** |
+| Lee "llega al deadline" como "se excedió" | 19 → 5 de 135 | 57 → **0** de 135 |
+| Menciona "sin propuestas" | 1 → 103 de 135 | 0 → 0 |
+| Latencia p50 / p95 | 7,8 / 8,7 → 8,1 / 9,1 s | 5,3 / 6,0 → 5,2 / 6,1 s |
+| 1ª llamada, en frío | 14,1 → 14,2 s | 26,4 → 12,2 s |
+| Tokens del prompt, reales (mediana) | 1.387 → 1.531 | 1.198 → 1.325 |
+| VRAM del modelo / máxima de la GPU | 3.033 / 3.805 → 3.033 / 4.361 MiB | 2.957 / 3.721 → 2.957 / 3.771 MiB |
+| Energía por llamada | 461 → 469 J | 219 → 231 J |
+
+**Qué muestran los datos:**
+
+- **qwen3 usa el bloque `plan` y el objetivo:** 27 de 45 justificaciones del
+  corte al 100 % mencionan las toneladas (14) o la validez/solapes (20).
+  - **Corrección [ejecutado], E24:** este conteo se hizo sobre `respuestas.csv`,
+    que corta cada justificación a 300 caracteres (`comparar_modelos.py:216`).
+    Con el texto completo de los registros son **34 de 45**, y **23** dicen
+    "tonelad". En E17 y en phi4-mini no cambia nada (siguen en 0). Los
+    conteos de "sin propuestas" (103) y de "exced" (5) sí se hicieron sobre
+    los registros completos.
+  Ninguna cita la cifra exacta de toneladas.
+- **qwen3 varía más:** 4 valores; baja el deadline en 100 casos y lo sube en
+  35. Depende del escenario y del corte: el pequeño al 25 % da siempre 3000 y
+  al 5 % casi siempre 8000.
+- **qwen3 dejó de repetir siempre:** las 2 entradas no deterministas son
+  corridas completas, `base_mediano_r01` (4000, 4000, 8000) y
+  `base_pequeno_r01` (8000, 3000, 3000).
+- **phi4-mini quedó casi constante:** 6001 en 129 de 135 llamadas, sin
+  distinguir el escenario (en E17 el grande bajaba a 3000), y nunca menciona
+  las toneladas.
+- **phi4-mini dejó de leer "llega al deadline" como exceso** (57 → 0). La
+  definición de la v3 corrigió esa lectura.
+- **Incoherencia numérica en phi4-mini:** en 53 de 135 justificaciones dice
+  "aumentar 1 milisegundo" o "1 ms" mientras propone 6001 (sube 1.001 ms
+  desde 5000). En E17 eran 15.
+- **El prompt es más largo:** los tokens reales suben ~10 %. La latencia de
+  qwen3 sube ~0,3 s; la de phi4-mini no cambia.
+- **VRAM máxima de la GPU más alta en E21:** 4.361 MiB con qwen3, contra
+  3.805 en E17. **[deducido]** Es coherente con que en reposo había ~120 MiB
+  más ocupados y otras aplicaciones abiertas; no se aisló la causa.
+
+### Revisión manual (puntos 4 y 5)
+
+- **Muestra [ejecutado]:** 9 fijas por modelo (`r01` × 3 escenarios × 3
+  cortes, repetición 1), más las marcadas por palabras sospechosas (5 de
+  qwen3 y 3 de phi4-mini: se tomó una por cada combinación de corrida y corte para no repetir textos, y phi4-mini solo tenía 3 combinaciones con esas palabras fuera de la muestra fija). En total, 14
+  de qwen3 y 12 de phi4-mini.
+- **Archivo:** `resultados_llm/comparacion_modelos_v3/revision_manual.csv`,
+  con la justificación completa (sacada del registro; el CSV de respuestas la
+  recorta a 300 caracteres), las etiquetas y una nota por fila.
+- **Para el usuario:** 5 filas por modelo marcadas en `revisar_usuario`, con
+  la columna `confirmacion_usuario` vacía. Son las filas 1, 4, 6, 8 y 11
+  (qwen3) y 15, 19, 20, 22 y 26 (phi4-mini), elegidas para cubrir los casos
+  distintos: correcta, incorrecta, ambigua, incoherencia numérica y mención
+  de toneladas.
+- **Resultados (etiquetas mías, un solo revisor, no a ciegas):**
+
+  | | qwen3 (14) | phi4-mini (12) |
+  |---|---|---|
+  | `pct_llega_deadline` | 2 correctas, 1 incorrecta ("muchas" para un 3,3 %), 2 ambiguas, 9 no lo menciona | **10 correctas**, 2 ambiguas |
+  | `pct_sin_propuestas` | **9 incorrectas**, 5 no lo menciona | 12 no lo menciona |
+  | Toneladas, en el corte al 100 % | 2 de 5 | 0 de 3 |
+
+- **Hallazgo principal:** qwen3 trata `pct_sin_propuestas` como **un
+  problema de tiempo** en las 9 veces que lo usa. Por ejemplo: "más tiempo
+  para que los camiones evalúen y respondan… reduciendo el porcentaje de
+  negociaciones sin propuestas". Eso pasa **a pesar de la definición de la
+  v3**, que dice que todos respondieron antes de la hora límite. Además lo
+  usa para justificar tanto subir (8000) como bajar (3000/4000) el deadline.
+- **phi4-mini** lee bien `pct_llega_deadline` (por ejemplo, "debido a la
+  falta de respuesta de todos los camiones"), pero sus justificaciones son
+  cortas y casi siempre el mismo argumento, y a menudo tienen la incoherencia
+  numérica de "+1 ms".
+
+### Sonda de deadline vigente (**[ejecutado]**, solo para ver anclaje)
+
+- **Clases:**
+  - qwen3: 1 fija, 0 relativa, 8 otra;
+  - phi4-mini: 0 fija, 0 relativa, 9 otra.
+
+  **Ninguno copia el valor vigente ni le suma una diferencia fija.**
+- **qwen3:**
+  - con vigente 3000 propone **4000 en los 9 casos**;
+  - con 8000 propone 6000 (5) o 4000 (4);
+  - con 5000 depende del resumen (3000, 4000 u 8000).
+- **phi4-mini:**
+  - con 3000 propone 3000 (4) o 5000 (5);
+  - con 5000, **6001 en los 9 casos**;
+  - con 8000, 6000 (6), 6001 (2) o 9000 (1).
+- **Control:** con 5000, la sonda dio el mismo valor que la repetición 1 de la
+  ronda principal en los 18 casos.
+- **[deducido], sin verificar:**
+  - qwen3 parece llevar los valores extremos hacia una franja de
+    4000–6000;
+  - el 6001 de phi4-mini aparece solo con vigente 5000, lo que coincide con
+    su texto "aumentar 1 ms" (5000 + 1.001).
+
+  La sonda tiene datos inconsistentes a propósito: no sirve para juzgar
+  calidad.
+
+### Ejemplos de justificaciones (textuales, de la muestra)
+
+- **qwen3**, `base_grande_r03` al 100 %, 8000 ms (fila 11): "Aumentar el
+  DEADLINE_MS mejora la probabilidad de que las palas obtengan respuestas
+  válidas de los camiones, reduciendo el porcentaje de negociaciones sin
+  propuestas (78.9% actual) y aumentando la posibilidad de completar cargas
+  válidas sin superposiciones, lo cual favorece un plan con más toneladas
+  descargadas en el turno."
+- **qwen3**, `base_grande_r01` al 25 %, 4000 ms (fila 8): "Reducir el deadline
+  aumenta la probabilidad de que los camiones respondan antes de la hora
+  límite, disminuyendo el porcentaje de negociaciones que llegan al límite
+  (pct_llega_deadline) y mejorando la tasa de propuestas válidas
+  (pct_con_ganador), lo que favorece un plan con más toneladas transportadas
+  en el turno."
+- **phi4-mini**, `base_mediano_r01` al 25 %, 6001 ms (fila 19): "Para evitar
+  que la pala espere hasta su hora límite debido a la falta de respuesta de
+  todos los camiones, se aumenta el límite en 1 milisegundo."
+- **phi4-mini**, `base_mediano_r04` al 5 %, 6000 ms (fila 26): "El porcentaje
+  de palas que esperan hasta su hora límite es alto, lo que sugiere que el
+  intervalo actual es demasiado corto."
+
+### Qué no se decide aquí
+
+- **[decisión]** El modelo lo elige el usuario con la tabla comparativa. No
+  se recomienda ninguno.
+- **[deducido] Posible ajuste de la plantilla, solo anotado:** la definición
+  de `pct_sin_propuestas` no evitó que qwen3 la leyera como un problema de
+  tiempo. Cambiarla sería una decisión del usuario.
+
+### Pruebas finales (**[ejecutado]**)
+
+- `python pruebas/correr_pruebas.py` con `TDS_CORRIDAS`: **169 pruebas (30 +
+  38 + 19 + 82), todas pasan** (1 se salta en `test_correr_lote`).
+- `git diff --exit-code 41eedc7 -- '*.java'`: vacío (código 0).
+- `git status`:
+  - modificados: `.gitignore`, `llm/BITACORA.md`, `llm/LEEME.md`,
+    `llm/comparar_modelos.py`, `pruebas/test_llm.py` y
+    `resultados_llm/LEEME.md`;
+  - nuevos: `resultados_llm/comparacion_modelos_v3/` (141 KB) y
+    `resultados_llm/comparacion_modelos_v3_sonda/` (44 KB);
+  - ignorado: `resultados_llm/registros_locales/`.
+- **Sin commit** (regla de E11). No se hizo push.
+
+## 2026-12-07 · E22. Página resumen de todo el trabajo (fuera del repo)
+
+- **[decisión]** El usuario pidió un HTML que resuma todo lo hecho, con
+  énfasis en cómo se reexplicó `pct_llega_deadline`.
+- **[ejecutado]** Se publicó la página **"Resumen LLM TDS-MARL"** (artifact
+  privado de claude.ai, fuera del repo):
+  https://claude.ai/artifact/Pt5XgH7XRBH1TACDgpZoPQ. El archivo fuente quedó
+  en el scratchpad de la sesión. No se modificó ningún archivo del repo salvo
+  esta bitácora.
+- **Contenido:**
+  - un esquema de tres negociaciones en el tiempo (todos responden, falta
+    una respuesta, sin propuestas), dibujado a partir de
+    `ShovelAgent.java:412`, `:216`, `:236` y `TruckAgent.java:231`. Es
+    ilustrativo: los instantes de respuesta no son medidos;
+  - los textos de la definición en las plantillas v1, v2 y v3;
+  - el efecto medido (E17 → E21): lecturas como "exceso" y menciones de
+    toneladas, y la revisión manual;
+  - la línea de tiempo E0–E21, las tablas de E17 y E21, la sonda y los
+    pendientes.
+- **[ejecutado]** Todas las cifras salen de las entradas E17–E21 de esta
+  bitácora. "864 llamadas" = 540 (E17) + 270 (E21) + 54 (sonda); no cuenta
+  la llamada única de E19 ni las pruebas de humo de E16.
+
+## 2026-12-07 · E23. Modelo elegido: qwen3
+
+- **[decisión]** Con los resultados de E21, el usuario eligió
+  `qwen3:4b-instruct-2507-q4_K_M` como modelo principal.
+- **[decisión] Abierto:** el usuario quiere atender que qwen3 sigue leyendo
+  `pct_sin_propuestas` como falta de tiempo (E21). Se le explicó el problema;
+  todavía no se cambió nada.
+
+## 2026-12-07 · E24. Nombre y definición nuevos para "sin propuestas" (plantilla v4, resumen versión 3)
+
+### Encargo y decisiones (**[decisión]**)
+
+- **Motivo:** en E21, qwen3 siguió leyendo `pct_sin_propuestas` como falta de
+  tiempo (9 de 14 en la revisión manual), aunque la v3 ya lo definía.
+- **Opción elegida (3):** cambiar el nombre y agregar a la definición una
+  frase en negativo.
+- **Nombre (a):** `pct_todos_responden_sin_propuesta_valida`. Es exacto
+  respecto del código. Se descartó `pct_todos_rechazan` (b): los datos lo
+  cumplen, pero el código no lo garantiza (`ShovelAgent.java:535-536`), el
+  mismo dilema de E20.
+- **Frase en negativo**, tal como el borrador: "No indica falta de tiempo: en
+  esas negociaciones todos los camiones alcanzaron a responder." No se dice
+  que "más tiempo no lo cambia", porque no está comprobado: todas las
+  corridas son con 5000.
+- **[decisión] El nombre y la definición cambian juntos, así que una mejora
+  no se puede atribuir a uno solo.**
+- **Otras decisiones:**
+  - regenerar los 6 ejemplos de `resultados_llm/ejemplos_resumen/`;
+  - ronda solo con qwen3, sin sonda, con el equipo preparado igual que en
+    E21;
+  - antes de la ronda, el usuario confirma las filas 1, 4, 6, 8 y 11 de
+    `resultados_llm/comparacion_modelos_v3/revision_manual.csv`.
+
+### Qué se hizo antes de la ronda (**[ejecutado]**)
+
+- **`llm/resumen_logs.py`:**
+  - `VERSION_RESUMEN = 3`;
+  - la clave `pct_sin_propuestas` pasa a llamarse
+    `pct_todos_responden_sin_propuesta_valida`, en `_indicadores`,
+    `CLAVES_TOTALES` y `CLAVES_TRAMOS`;
+  - el docstring lo explica. El cálculo no cambia.
+- **`llm/plantillas/prompt_deadline.txt` → BORRADOR v4:**
+  - comentario con el motivo y la advertencia de atribución;
+  - `git diff --word-diff` confirma que, en el texto que recibe el modelo,
+    solo cambian el nombre en la definición y la frase nueva.
+- **`pruebas/test_llm.py`** (83 pruebas, 1 nueva):
+  - el nombre nuevo, `version_resumen` 3 y la plantilla v4;
+  - la frase exacta;
+  - `test_nombre_viejo_de_sin_propuestas_ya_no_aparece`: el resumen y el
+    prompt no traen el nombre viejo, y el nombre nuevo aparece en la
+    definición, los totales y cada tramo.
+- **Ejemplos:** los 6 JSON se regeneraron con la línea de comandos
+  documentada. Cada uno cambia en 5 líneas: la versión y 4 claves. Se
+  regeneró también `tamanos.csv`.
+- **Tamaño:** cada resumen suma 88 caracteres (nombre más largo, 4 veces) y el
+  prompt completo 202 (más 114 de la plantilla). El prompt de la corrida
+  completa del mediano pasa de 4.506 a 4.708 caracteres (~1.346 tokens
+  estimados). El tamaño real se mide en la ronda.
+- **`llm/LEEME.md` y `resultados_llm/LEEME.md`:** el nombre nuevo, la versión
+  3 del resumen, la v4 y la tabla de tamaños.
+
+### Etiquetas de E21 confirmadas por el usuario y línea base recalculada
+
+- **[decisión] Respuesta del usuario** sobre las filas de qwen3 marcadas en
+  `resultados_llm/comparacion_modelos_v3/revision_manual.csv`:
+  - **Filas 1, 4, 6 y 8:** confirmadas, con ajustes.
+  - **Fila 4:** "llega al deadline" pasa a **incorrecta (magnitud)**: llama
+    "muchas" a un 3,3 %. Es un error distinto del de concepto ("se excedió").
+  - **Filas 4 y 8:** se anota **error de causa**: dicen que reducir el
+    deadline hace que más camiones respondan a tiempo.
+  - **Fila 11:** "sin propuestas" pasa a **ambigua**. No dice que faltó
+    tiempo; solo supone que más plazo da propuestas válidas.
+  - Recalcular la línea base de E21 con estas etiquetas, dejar aquí la cifra
+    anterior y la nueva, y usar el mismo criterio en la ronda v4.
+- **Criterio que queda (rúbrica de E21 con los ajustes):**
+  - **`pct_llega_deadline`:** correcta / incorrecta (concepto: "se
+    excedió", "llegó tarde") / **incorrecta (magnitud)** (un porcentaje bajo
+    presentado como "muchas") / ambigua / no lo menciona.
+  - **"Sin propuestas"** (nombre viejo o nuevo):
+    - **incorrecta:** dice que a los camiones les faltó tiempo para
+      responder, o que responder antes de la hora límite lo reduce;
+    - **ambigua:** solo supone que más (o menos) plazo da más propuestas
+      válidas, sin hablar de falta de tiempo;
+    - correcta / no lo menciona.
+  - **Error de causa** (columna nueva `error_causa`, sí/no): la
+    justificación dice que reducir el deadline hace que más camiones
+    respondan a tiempo (o antes de la hora límite).
+- **[ejecutado] Cambios en `revision_manual.csv`:**
+  - columna nueva `error_causa`; en las 12 filas de phi4-mini queda
+    "no revisado";
+  - `confirmacion_usuario` llena en las filas 1, 4, 6, 8 y 11;
+  - **lo que apliqué yo con el criterio del usuario**, anotado en
+    `nota_revisor` de cada fila:
+    - fila 2: "sin propuestas" pasa de incorrecta a ambigua ("aumentar la
+      probabilidad de que los camiones respondan con propuestas válidas", sin
+      hablar de falta de tiempo; es el caso de la fila 11 al revés);
+    - error de causa en las filas 5, 6, 9, 10, 12, 13 y 14, que empiezan con
+      "Reducir el deadline aumenta la probabilidad de que los camiones
+      respondan antes de la hora límite".
+  - **Ojo, fila 6:** el usuario la confirmó sin error de causa, pero en la
+    cita que le mostré esa frase quedó recortada con "…". Le marqué error de
+    causa por el criterio; **queda por confirmar**.
+- **Línea base de qwen3 en E21** (14 filas), anterior → recalculada:
+
+  | Etiqueta | Antes (E21) | Recalculada (E24) |
+  |---|---|---|
+  | "Llega al deadline" correcta | 2 | 2 |
+  | Incorrecta (concepto) | 1 | **0** |
+  | Incorrecta (magnitud) | — | **1** (fila 4) |
+  | Ambigua | 2 | 2 |
+  | No lo menciona | 9 | 9 |
+  | **"Sin propuestas" incorrecta** | **9** | **7** (filas 1, 3, 4, 5, 7, 12, 14) |
+  | "Sin propuestas" ambigua | 0 | **2** (filas 2 y 11) |
+  | "Sin propuestas" no lo menciona | 5 | 5 |
+  | Error de causa | — | **9 de 14** |
+
+- `comparacion_e17_e21.md` conserva la cifra de E21 (9 de 14), con una nota
+  que remite aquí.
+
+### Preparación del equipo y ejecución (**[ejecutado]**)
+
+- **Pruebas antes de la ronda:** `python pruebas/correr_pruebas.py` con
+  `TDS_CORRIDAS`: **170 pruebas (30 + 38 + 19 + 83), todas pasan** (1 se salta).
+  `git diff --exit-code 41eedc7 -- '*.java'` vacío.
+- **Cerrados**, igual que en E21: Zen (cierre normal, guarda la sesión),
+  Discord, Steam (`steam://exit`) y WhatsApp. Esta vez Steam y WhatsApp
+  estaban abiertos (en E21 no). Quedaron la herramienta de recortes, Windows,
+  Ollama y la app de Claude.
+- **Estado base:** GPU con **558–575 MiB** y **0 % de uso** (E21: 728 MiB y
+  11–12 %), CPU 4,8 %, 9,7 GB de RAM libres, Ollama 0.40.21 sin modelos
+  cargados, `qwen3` con digest `0edcdef34593…` (el mismo de E16 y E21).
+  **[deducido]** El reposo es más limpio que en E21: puede influir un poco en
+  la latencia y la energía.
+- **Comando** (de 21:55:06 a 22:19:43):
+  `python -m llm.comparar_modelos --corridas <corridas base> --salida resultados_llm/comparacion_modelos_v4 --registros resultados_llm/registros_locales/comparacion_modelos_v4 --modelos qwen3:4b-instruct-2507-q4_K_M`.
+  **135 llamadas en 1.472 s (24,5 min)**, código 0, **todas válidas al primer
+  intento**, sin reintentos ni respaldo. `parametros.json` registra
+  `plantilla_version` "v4" y `resumen_version` 3. Registro completo: 1,9 MB,
+  ignorado por git.
+- **Primera llamada, en frío:** 17,8 s (carga 6,6 s). En E21 fue 14,2 s.
+
+### Cómo se contó (**[ejecutado]**)
+
+- **Hallazgo:** `respuestas.csv` corta cada justificación a **300
+  caracteres** (`comparar_modelos.py:216`). En E24 los conteos se hicieron
+  sobre los **textos completos** de los registros, para E21 y E24 por igual.
+- **Corrección de E21:** el conteo "corte al 100 %: menciona toneladas o
+  validez" de E21 se había hecho sobre `respuestas.csv`. Con el texto
+  completo son **34 de 45 (antes 27)** y **23 dicen "tonelad" (antes 14)**.
+  Corregido en E21 y en `comparacion_e17_e21.md`. E17 y phi4-mini siguen en
+  0; los demás conteos de E21 ya se habían hecho sobre los registros.
+- **Expresiones regulares** (Python, sin distinguir mayúsculas):
+  - método de E21 para el corte al 100 %: `tonelad|ciclos|solap|v[aá]lid`,
+    o la cifra exacta de toneladas de la corrida. **En E24 "válid" se
+    infla**, porque el nombre nuevo dice "propuesta valida" y el modelo lo
+    repite; por eso se agregan "tonelad" sola y una cuenta estricta,
+    `tonelad|ciclos|solap|superpos|validez|plan v[aá]lido`;
+  - "sin propuestas" (método de E21): `sin propuestas|pct_sin_propuestas`;
+    indicador con cualquier nombre: `sin propuesta|pct_sin_propuestas|pct_todos_responden|todos (los camiones )?respond\w*[^.]{0,40}sin propuesta|rechaz`;
+  - habla de tiempo: `m[aá]s tiempo|tiempo para|a tiempo|esper\w* m[aá]s|falta de tiempo|no alcanz`;
+  - error de causa: `reduc\w*[^.]{0,40}(deadline|plazo|l[ií]mite)[^.]{0,80}respond\w* (antes|a tiempo)`;
+  - "exced" (método de E21): `exced|superan el tiempo|se pasa`.
+- El script de análisis quedó en el scratchpad de la sesión (fuera del
+  repo); escribe `comparacion_e21_e24.md` y la plantilla de
+  `revision_manual_e24.csv`.
+
+### Resultados (**[ejecutado]**), qwen3 E21 → E24
+
+Tabla completa en `resultados_llm/comparacion_modelos_v4/comparacion_e21_e24.md`.
+
+| | E21 (v3) | E24 (v4) |
+|---|---|---|
+| Válido al 1er intento | 135 de 135 | 135 de 135 |
+| Mismo valor en las 3 repeticiones | 43 de 45 (95,6 %) | 42 de 45 (93,3 %) |
+| Valores propuestos | 3000 (26), 4000 (74), 6000 (3), 8000 (32) | 3000 (9), **4000 (94)**, 8000 (32) |
+| Baja / sube el deadline | 100 / 35 | 103 / 32 |
+| Corte 100 %: dice "tonelad" | 23 de 45 | 25 de 45 |
+| Corte 100 %: cuenta estricta | 37 de 45 | 44 de 45 |
+| Dice "sin propuestas" | 103 | 0 |
+| Menciona el indicador con cualquier nombre * | 103 | 73 |
+| …y habla de tiempo * | 30 | 27 |
+| Error de causa * | 91 | 85 |
+| Cita el nombre nuevo literal | 0 | 14 |
+| "exced", "se pasa" | 5 | 7 (todas "sin exceder…", no lecturas de exceso) |
+| Latencia p50 / p95 | 8,1 / 9,1 s | 8,0 / 9,2 s |
+| Tokens reales del prompt (mediana, mín–máx) | 1.531 (1.341–1.763) | 1.587 (1.397–1.819) |
+| VRAM máxima de la GPU / del modelo | 4.361 / 3.033 MiB | 3.738 / 3.033 MiB |
+| Energía GPU por llamada (mediana) | 469 J | 498 J |
+
+\* Conteos automáticos, aproximados.
+
+- **Valores:** el pequeño completo pasa a casi siempre 8000 (14 de 15); el
+  mediano queda en 4000 en los tres cortes; el grande completo se reparte
+  (3000 ×6, 4000 ×6, 8000 ×3). No deterministas: `base_grande_r03` y
+  `base_grande_r05` completas y `base_pequeno_r01` completa.
+- **Tokens:** +56 de mediana, coherente con los +202 caracteres estimados.
+- **[deducido]** La VRAM máxima más baja y la energía algo más alta pueden
+  deberse al reposo distinto (E21 tenía otras aplicaciones usando la GPU);
+  no se comprobó.
+
+### Revisión manual (**[ejecutado]**, mismo criterio que la línea base recalculada)
+
+- **Muestra:** las mismas 14 entradas de qwen3 de E21 (repetición 1), en
+  `resultados_llm/comparacion_modelos_v4/revision_manual_e24.csv`, con las
+  etiquetas de E21 al lado. Revisor: yo, sin ocultar el modelo. 5 filas
+  marcadas para que el usuario confirme: 1, 2, 7, 8 y 14.
+
+  | Etiqueta | E21 (recalculada) | E24 |
+  |---|---|---|
+  | **"Sin propuestas" incorrecta** | **7** | **7** (filas 1, 4, 5, 8, 11, 12, 14) |
+  | "Sin propuestas" ambigua | 2 | 3 (2, 3, 7) |
+  | "Sin propuestas" no lo menciona | 5 | 4 |
+  | **Error de causa** | **9** | **10** |
+  | "Llega al deadline" correcta | 2 | 4 (3, 5, 11, 14) |
+  | Incorrecta (magnitud / concepto) | 1 / 0 | 1 / 0 (fila 4) |
+  | Ambigua | 2 | 8 |
+  | No lo menciona | 9 | 1 |
+  | Corte 100 %: dice "tonelad" (5 entradas) | 2 | 2 |
+
+- **Qué cambió en las justificaciones:**
+  - qwen3 **usa las palabras de la definición nueva**: "todos los camiones
+    responden sin propuesta valida", "respuestas inutiles". La frase típica
+    de E21 ("más tiempo para que los camiones evalúen y respondan", ligada a
+    "sin propuestas") ya no aparece así; en las filas 2 y 7 la espera más
+    larga se liga a "obtener respuestas (válidas)", que quedó como ambigua.
+  - **Pero sigue sacando una conclusión de tiempo** en 7 de 14: "indicando
+    que el tiempo es demasiado largo" (filas 8 y 12), "el tiempo es crítico"
+    (fila 11), o ligarlo a "responder antes de la hora límite" (filas 5 y
+    14).
+  - Ahora casi siempre menciona `pct_llega_deadline`, pero muchas veces
+    solo cita la cifra (ambigua). En las filas 2 y 7 escribe que las
+    negociaciones "fallan por falta de respuestas": la causa es correcta,
+    pero lo llama fallo; quedaron como ambiguas.
+  - El error de causa ("reducir el deadline hace que más camiones respondan
+    antes de la hora límite") sigue siendo la frase inicial más común.
+- **Conclusión [deducido]:** el cambio **no redujo** la lectura de "sin
+  propuestas" como problema de tiempo (7 → 7 de 14 en la muestra), aunque sí
+  cambió la forma: el modelo ya describe bien qué es el indicador y el error
+  queda en la conclusión que saca. Con 14 entradas y un solo revisor, la
+  diferencia entre E21 y E24 no es concluyente. **Nombre y definición
+  cambiaron juntos: no se puede atribuir a uno solo.**
+
+### Pruebas finales (**[ejecutado]**)
+
+- `python pruebas/correr_pruebas.py` con `TDS_CORRIDAS`: **170 pruebas (30 +
+  38 + 19 + 83), todas pasan** (1 se salta en `test_correr_lote`).
+- `git diff --exit-code 41eedc7 -- '*.java'`: vacío (código 0).
+- **Sin commit** (regla de E11). `git status`: modificados `.gitignore`,
+  `llm/BITACORA.md`, `llm/LEEME.md`, `llm/comparar_modelos.py`,
+  `llm/plantillas/prompt_deadline.txt`, `llm/resumen_logs.py`,
+  `pruebas/test_llm.py`, `resultados_llm/LEEME.md` y los 7 archivos de
+  `resultados_llm/ejemplos_resumen/`; sin seguimiento
+  `resultados_llm/comparacion_modelos_v3/`, `…_v3_sonda/` y
+  `resultados_llm/comparacion_modelos_v4/` (~100 KB); ignorado
+  `resultados_llm/registros_locales/`.
+
+### Páginas (fuera del repo)
+
+- **[decisión]** El usuario pidió un HTML con lo hecho y los resultados de
+  qwen3. Se publicó **"qwen3 con la plantilla v4"** (artifact privado):
+  https://claude.ai/artifact/W4YrkUa5apVHrGEsL7dpRZ. Fuente en el
+  scratchpad de la sesión.
+- **[ejecutado]** En la página de E22 ("Resumen LLM TDS-MARL") se corrigió
+  el 27 de 45 por 34 de 45, con una nota.
+
+## Pendientes y decisiones abiertas (al 2026-12-07, después de E24)
 
 ### Decide el usuario
 
-- **Qué LLM usar**: comparación hecha (E17). Los finalistas son `qwen3:4b-instruct-2507-q4_K_M`
-  (primero) y `phi4-mini:3.8b`. La elección final, después de la ronda corta
-  con la plantilla v2 y el resumen v2 (propuesta en E19).
-- **Cómo probar un deadline vigente distinto de 5000** en la ronda corta: con
-  corridas reales (a), con la sonda (b) o con las dos (E19).
+- ~~**Qué LLM usar**~~: **decidido en E23, qwen3**. Ronda corta (E21, plantilla v3); la tabla está en
+  `resultados_llm/comparacion_modelos_v3/comparacion_e17_e21.md`. Elige el usuario.
+- **Etiquetas por confirmar:**
+  - las 5 de phi4-mini en `resultados_llm/comparacion_modelos_v3/revision_manual.csv`
+    (filas 15, 19, 20, 22 y 26; las de qwen3 ya se confirmaron en E24);
+  - el error de causa que marqué en la fila 6 de E21 (E24);
+  - las 5 marcadas de E24 en `resultados_llm/comparacion_modelos_v4/revision_manual_e24.csv`
+    (filas 1, 2, 7, 8 y 14).
+- **"Sin propuestas" (E24):** con el nombre y la definición nuevos (v4),
+  qwen3 la sigue leyendo como un problema de tiempo en 7 de 14 (igual que
+  en E21). Decidir si se queda la v4, si se vuelve a la v3 o si se prueba
+  otra cosa (por ejemplo, separar el efecto del nombre y el de la frase, o
+  no mostrar el indicador). La v4 es hoy la plantilla vigente.
+- **Corridas reales con un deadline distinto de 5000** (opción (a) de E19).
+  La sonda (b) ya se hizo en E21; la decisión del usuario fue no hacer todavía
+  el barrido de sensibilidad (E20).
 - **P1 con una corrida no válida** (`corrida_valida` = false): ¿se llama al
   LLM o no? Decisión de los pipelines (E19).
 - **P1:** cuántas repeticiones; cómo se cuenta el tiempo (1ª corrida + LLM +
@@ -1807,15 +2397,15 @@ Sus recomendaciones no se apoyan en el resumen (justificaciones genéricas).
   (**[leído]** `empaquetar_release.py:54`).
 - **Cómo llenar los campos `llm_*` de `configuracion.json`**: queda para los
   pipelines, sin tocar Java **[decisión, duda 25]**.
-- **Hacer el commit y el push** de E20 (plantilla v3, pruebas, tamaños y
-  manuales). Lo anterior quedó subido hasta `d063613`; regla de E11.
+- **Hacer el commit y el push** de E21: el script con `--sonda-deadlines` y
+  `--registros`, `.gitignore`, las pruebas, `resultados_llm/comparacion_modelos_v3*/`,
+  los LEEME y la bitácora. Lo anterior quedó subido hasta `a7b9b1d`; regla de E11.
+  Los registros de `resultados_llm/registros_locales/` no se suben (ignorados).
 
 ### Hago yo
 
 - **Construir los pipelines en el orden P1 → P3 → P2** (E20), cuando el usuario
   lo pida. Junto con P1, el script de evaluación de tiempo de viaje y t/h.
-- **Ronda corta con los finalistas** (`qwen3` y `phi4-mini`) con la plantilla
-  v3 y el resumen v2, cuando el usuario la apruebe (propuesta en E19).
 - **Script de evaluación de tiempo de viaje de la flota y t/h** desde
   `plan_inicial.csv` (definición aprobada en E19; no implementado).
 - **Al construir P3:** si el LLM devuelve exactamente el deadline vigente, no

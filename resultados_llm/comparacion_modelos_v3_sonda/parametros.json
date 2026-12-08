@@ -1,0 +1,35 @@
+{
+ "modelos": [
+  "qwen3:4b-instruct-2507-q4_K_M",
+  "phi4-mini:3.8b"
+ ],
+ "corridas": 3,
+ "fracciones": [
+  1.0,
+  0.25,
+  0.05
+ ],
+ "repeticiones": 1,
+ "num_ctx": 4096,
+ "semilla": 42,
+ "temperatura": 0,
+ "keep_alive": "5m",
+ "techo_ms": 15000,
+ "timeout_s": 120.0,
+ "linea_base_s": 1.0,
+ "medir_costo": true,
+ "ollama_version": "0.40.21",
+ "falso": null,
+ "plantilla_version": "v3",
+ "resumen_version": 2,
+ "registros": "resultados_llm/registros_locales/comparacion_modelos_v3_sonda",
+ "sonda": {
+  "deadlines_vigentes": [
+   3000,
+   5000,
+   8000
+  ],
+  "nota": "solo para ver anclaje; resumen real con el deadline vigente cambiado (inconsistente)"
+ },
+ "fecha": "2026-12-07 19:01:51"
+}

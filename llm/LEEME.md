@@ -88,7 +88,7 @@ Las claves, en este orden:
 
 | Clave | Contenido |
 |---|---|
-| `version_resumen`, `fuente` | Versión del formato (hoy 2) y fuente (`crudo` o `inicial`). |
+| `version_resumen`, `fuente` | Versión del formato (hoy 3: 2 agregó `plan`, 3 renombró `pct_sin_propuestas`) y fuente (`crudo` o `inicial`). |
 | `deadline_ms` | Deadline vigente. |
 | `escenario` | Archivo, palas y camiones. |
 | `parametros_negociacion` | Los 9 parámetros y su `origen` (`null` en vivo). |
@@ -106,7 +106,7 @@ Indicadores, sobre las negociaciones vistas, con porcentajes de 1 decimal:
 | Indicador | Definición |
 |---|---|
 | `pct_con_ganador` | Motivo `recibi inform. ganador acepto`. |
-| `pct_sin_propuestas` | Motivo exacto `No hubieron propuestas` (barrido normal, no un fallo). |
+| `pct_todos_responden_sin_propuesta_valida` | Motivo exacto `No hubieron propuestas` (barrido normal, no un fallo). Hasta la versión 2 del resumen se llamaba `pct_sin_propuestas` (cambio de nombre en la versión 3, E24). |
 | `pct_cierre_deadline` | Motivo `deadline cumplido. No hubieron propuestas`. |
 | `pct_llega_deadline` | Duración ≥ `deadline_ms` − tolerancia. |
 | `pct_disconfirm` | Motivo `recibi Disconfirm`. **Incluye DISCONFIRM espurios del código original** (el camión se compara consigo mismo o con CFPs que aún no procesó; hallazgo H19, verificado: cerca de la mitad en el escenario pequeño). |
@@ -266,7 +266,7 @@ completo después de cada llamada. Cada llamada guarda:
 | Resultado | `llm_recomendacion` (lo propuesto, si fue válido), `llm_deadline_aplicado_ms`, `llm_justificacion` |
 | Tiempos | `llm_latencia_ms`: desde que se arma el prompt hasta que la respuesta queda validada |
 | Intentos | `llm_intentos`: prompt, respuesta cruda, error y métricas de Ollama de cada uno |
-| Plantilla | `llm_plantilla_version`: versión que declara la primera línea de la plantilla (`# BORRADOR v3 …` → `"v3"`), o `null` si no declara ninguna; `llm_prompt` guarda el texto completo |
+| Plantilla | `llm_plantilla_version`: versión que declara la primera línea de la plantilla (`# BORRADOR v4 …` → `"v4"`), o `null` si no declara ninguna; `llm_prompt` guarda el texto completo |
 | Costo | `llm_costo`: GPU, GPU en reposo, CPU y RAM |
 | Marcas | `marcas_tiempo` en epoch ms, para combinarlas con el tiempo de cada pipeline |
 
@@ -327,6 +327,8 @@ python3 -m llm.comparar_modelos --corridas "<carpeta>" --salida <otra carpeta> -
 | `--linea-base` | 1 s de GPU en reposo antes de cada llamada |
 | `--sin-costo` | Desactiva la medición de costo |
 | `--url` | `http://localhost:11434` |
+| `--registros <carpeta>` | Dónde guardar los registros completos (por defecto `<salida>/registros`). Para no subirlos a git: `resultados_llm/registros_locales/...`, ignorada en `.gitignore`. La carpeta debe estar vacía. |
+| `--sonda-deadlines 3000,5000,8000` | **Sonda de anclaje** (ver abajo). Sin esta opción no hay sonda. |
 
 **Comportamiento:**
 - Comprueba que Ollama responda y que los modelos estén descargados.
@@ -338,11 +340,23 @@ python3 -m llm.comparar_modelos --corridas "<carpeta>" --salida <otra carpeta> -
 - Con 4 modelos, 45 resúmenes (15 corridas × 3 cortes) y 3 repeticiones son
   540 llamadas: unos 25 a 60 minutos, según el modelo (estimación).
 
+**Sonda de deadline vigente (`--sonda-deadlines`):**
+- **Qué hace:** duplica cada resumen cambiando solo el deadline vigente en
+  tres lugares: `resumen["deadline_ms"]`,
+  `parametros_negociacion.deadline_ms` y `$deadline_actual`.
+- **Por qué es inconsistente:** el resto del resumen (duraciones,
+  `pct_llega_deadline`, el bloque `plan`) sigue siendo el de la corrida real.
+  Sirve **solo** para ver si el modelo copia el valor o le suma una
+  diferencia fija.
+- **Salida:** escribe `sonda_tabla.md`, con las clases fija, relativa, otra
+  o con respaldo. Debe ir en una carpeta de salida propia, separada de la
+  ronda principal.
+
 **Salidas:**
 
 | Archivo | Contenido |
 |---|---|
-| `respuestas.csv` | Una fila por llamada. |
+| `respuestas.csv` | Una fila por llamada, con `deadline_vigente` y `sonda`. |
 | `resumen_modelos.csv` y `comparacion_tabla.md` | Por modelo: % válido al primer intento, reintentos, % de respaldo, % determinista, valores propuestos (distintos, rango, mediana por escenario y por corte, cambio entre la corrida completa y los cortes), latencia p50 y p95, carga en frío, tokens, tokens/s, VRAM y energía. |
 | `costo.csv` | La agregación de `agregar_registros()`. |
 | `parametros.json` | Los parámetros del ensayo. |
@@ -354,7 +368,7 @@ se hizo con la v1 de la plantilla, que no tenía objetivo.
 
 ## Plantillas del prompt (`llm/plantillas/`)
 
-- **`prompt_deadline.txt`** (BORRADOR v3, 2026-12-07). Una sola plantilla,
+- **`prompt_deadline.txt`** (BORRADOR v4, 2026-12-07). Una sola plantilla,
   igual para P1, P2 y P3. Las líneas que empiezan con `#` no se envían.
   Variables: `$deadline_actual`, `$minimo`, `$techo`, `$tolerancia_ms` y
   `$resumen_json`. `$tolerancia_ms` debe coincidir con la del resumen
@@ -384,6 +398,15 @@ se hizo con la v1 de la plantilla, que no tenía objetivo.
     es demasiado largo" (E19).
   - Respaldo en el código: `ShovelAgent.java:216-236` y `:535-536`
     (`llm/BITACORA.md`, E20).
+- **Cambio de la v4 respecto de la v3** (con la versión 3 del resumen):
+  - `pct_sin_propuestas` pasa a llamarse
+    `pct_todos_responden_sin_propuesta_valida`, en la definición y en el
+    resumen (totales y tramos). El cálculo es el mismo.
+  - Se agrega después de su definición: "No indica falta de tiempo: en esas
+    negociaciones todos los camiones alcanzaron a responder."
+  - Motivo: con la v3, `qwen3` lo siguió leyendo como falta de tiempo (E21).
+  - El nombre y la definición cambian juntos: si mejora, no se puede atribuir
+    a uno solo (`llm/BITACORA.md`, E24).
 
 ## Pruebas
 

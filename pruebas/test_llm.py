@@ -7,6 +7,7 @@ TDS_CORRIDAS no apunta a la carpeta con las corridas base (base_*/).
 Uso (desde la raiz del repo):  python3 -m unittest pruebas.test_llm   (en Windows: python)
 """
 import contextlib
+import copy
 import csv
 import glob
 import http.server
@@ -202,7 +203,7 @@ class Resumen(unittest.TestCase):
         t = self.r["totales"]
         # 12 negociaciones: 2 ganador, 5 sin propuestas, 1 cierre deadline, 2 disconfirm, 1 refuse, 1 sin compatibles.
         self.assertEqual(t["pct_con_ganador"], round(100 * 2 / 12, 1))
-        self.assertEqual(t["pct_sin_propuestas"], round(100 * 5 / 12, 1))
+        self.assertEqual(t["pct_todos_responden_sin_propuesta_valida"], round(100 * 5 / 12, 1))
         self.assertEqual(t["pct_cierre_deadline"], round(100 * 1 / 12, 1))
         self.assertEqual(t["pct_disconfirm"], round(100 * 2 / 12, 1))
         self.assertEqual(t["pct_refuse_tras_request"], round(100 * 1 / 12, 1))
@@ -227,10 +228,10 @@ class Resumen(unittest.TestCase):
         self.assertEqual(tr[0]["pct_con_ganador"], 25.0)       # G, DC, SP, CD
         self.assertEqual(tr[0]["pct_llega_deadline"], 50.0)    # 5000 y 4990
         self.assertEqual(tr[0]["pct_cierre_deadline"], 25.0)
-        self.assertEqual(tr[1]["pct_sin_propuestas"], 25.0)    # RF, SP, SC, G
+        self.assertEqual(tr[1]["pct_todos_responden_sin_propuesta_valida"], 25.0)    # RF, SP, SC, G
         self.assertEqual(tr[1]["duracion_mediana_ms"], 4344.5)  # ordenadas 3600 3700 4989 5010
         self.assertEqual(tr[2]["pct_disconfirm"], 25.0)
-        self.assertEqual(set(tr[0]), {"tramo", "negociaciones", "pct_con_ganador", "pct_sin_propuestas",
+        self.assertEqual(set(tr[0]), {"tramo", "negociaciones", "pct_con_ganador", "pct_todos_responden_sin_propuesta_valida",
                                       "pct_llega_deadline", "pct_cierre_deadline", "pct_disconfirm",
                                       "duracion_mediana_ms"})
         r5 = rl.resumir(self.negs, 5000, tramos=5)               # 12 / 5: 2, 2, 3, 2, 3
@@ -273,7 +274,7 @@ class Resumen(unittest.TestCase):
         self.assertEqual(list(r), ["version_resumen", "fuente", "deadline_ms", "escenario", "parametros_negociacion",
                                    "motivo_fin_negociacion", "plan", "cobertura", "totales", "tramos", "por_pala",
                                    "mensajes", "ultimas_filas"])
-        self.assertEqual(r["version_resumen"], 2)
+        self.assertEqual(r["version_resumen"], 3)
         self.assertEqual(r["motivo_fin_negociacion"], "en_curso")
         self.assertIsNone(r["plan"])                       # en vivo (sin plan) vale null
         self.assertIsNone(r["mensajes"])
@@ -902,11 +903,11 @@ class Validacion(unittest.TestCase):
         self.assertIn("5000 ms", p)
         self.assertIn('"deadline_ms"', p)
         with open(cl.PLANTILLA, encoding="utf-8") as f:
-            self.assertIn("BORRADOR v3", f.read())
+            self.assertIn("BORRADOR v4", f.read())
         c2 = cl.LLMFalso(valor=6000, techo_ms=12000, **SIN_COSTO)
         self.assertIn("entre 2001 y 12000", c2.armar_prompt(RESUMEN, 5000))
 
-    def test_plantilla_v3_objetivo_y_definiciones(self):
+    def test_plantilla_v4_objetivo_y_definiciones(self):
         p = cl.LLMFalso(valor=6000, **SIN_COSTO).armar_prompt(RESUMEN, 5000)
         parrafos = p.split("\n\n")
         # El objetivo es el segundo parrafo, propio, despues de todo el primero.
@@ -916,13 +917,17 @@ class Validacion(unittest.TestCase):
                                       "del turno de 6 horas. Un plan en que una pala tiene dos cargas superpuestas "
                                       "no es valido.")
         self.assertEqual(p.count("Objetivo:"), 1)
-        # v3: pct_sin_propuestas va justo despues de pct_llega_deadline y antes de "tramos".
+        # v4: pct_todos_responden_sin_propuesta_valida (antes pct_sin_propuestas) va justo despues de
+        # pct_llega_deadline y antes de "tramos", con la frase "No indica falta de tiempo".
         self.assertIn("pct_llega_deadline: porcentaje de negociaciones en que la pala espero hasta su hora limite "
                       "porque no recibio respuesta de todos los camiones antes (duracion >= deadline_ms - 10 ms). "
-                      "pct_sin_propuestas: porcentaje de negociaciones en que todos los camiones respondieron antes "
+                      "pct_todos_responden_sin_propuesta_valida: porcentaje de negociaciones en que todos los camiones "
+                      "respondieron antes "
                       "de la hora limite y ninguno envio una propuesta valida (con hora igual o posterior a la "
-                      "ofrecida por la pala). \"tramos\" divide", p)
-        self.assertEqual(p.count("pct_sin_propuestas:"), 1)
+                      "ofrecida por la pala). No indica falta de tiempo: en esas negociaciones todos los camiones "
+                      "alcanzaron a responder. \"tramos\" divide", p)
+        self.assertEqual(p.count("pct_todos_responden_sin_propuesta_valida:"), 1)
+        self.assertEqual(p.count("No indica falta de tiempo"), 1)
         self.assertIn('El bloque "plan" trae cifras del plan terminado, copiadas del sistema, y vale null mientras '
                       'la negociacion sigue en curso', p)
         self.assertNotIn("cuenta las negociaciones cuya duracion", p)              # definicion v1, ya no
@@ -932,12 +937,25 @@ class Validacion(unittest.TestCase):
             texto = f.read()
         self.assertIn("OBJETIVO: definido por el usuario el 2026-12-07", texto)
         self.assertIn("v3 (2026-12-07): se agrega la definicion de pct_sin_propuestas", texto)
+        self.assertIn("v4 (2026-12-07): pct_sin_propuestas se renombra pct_todos_responden_sin_propuesta_valida", texto)
         self.assertNotIn("NO le dice al modelo que es un buen plan", texto)
+
+    def test_nombre_viejo_de_sin_propuestas_ya_no_aparece(self):
+        # E24: el resumen v3 y la plantilla v4 usan solo el nombre nuevo (el calculo no cambia).
+        texto_resumen = json.dumps(RESUMEN)
+        self.assertNotIn("pct_sin_propuestas", texto_resumen)
+        self.assertIn("pct_todos_responden_sin_propuesta_valida", RESUMEN["totales"])
+        for tramo in RESUMEN["tramos"]:
+            self.assertIn("pct_todos_responden_sin_propuesta_valida", tramo)
+        p = cl.LLMFalso(valor=6000, **SIN_COSTO).armar_prompt(RESUMEN, 5000)
+        self.assertNotIn("pct_sin_propuestas", p)
+        # 1 en la definicion + 1 en totales + 1 por tramo
+        self.assertEqual(p.count("pct_todos_responden_sin_propuesta_valida"), 2 + len(RESUMEN["tramos"]))
 
     def test_version_de_plantilla_en_el_registro(self):
         r = cl.LLMFalso(valor=6000, **SIN_COSTO).recomendar(RESUMEN, 5000)
-        self.assertEqual(r["llm_plantilla_version"], "v3")
-        self.assertEqual(cl.leer_version_plantilla(cl.PLANTILLA), "v3")
+        self.assertEqual(r["llm_plantilla_version"], "v4")
+        self.assertEqual(cl.leer_version_plantilla(cl.PLANTILLA), "v4")
         self.assertIsNone(cl.leer_version_plantilla(cl.PLANTILLA_REINTENTO))      # no declara version
         d = tempfile.mkdtemp(prefix="test_llm_")
         try:
@@ -1396,6 +1414,86 @@ class ComparacionModelos(Temporal):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):     # salida no vacia
             cm.main(["--corridas", corridas, "--salida", self.ruta("out"), "--falso", "6500"])
 
+    def test_sonda_cambia_solo_el_deadline_vigente(self):
+        items = cm.preparar_resumenes(self.armar(), (1.0,))
+        original = items[0]
+        copia = cm.aplicar_deadline_ficticio(original, 3000)
+        # El original no cambia.
+        self.assertEqual((original["deadline_ms"], original["resumen"]["deadline_ms"], original["sonda"]),
+                         (5000, 5000, False))
+        self.assertEqual(original["resumen"]["parametros_negociacion"]["deadline_ms"], 5000)
+        # La copia cambia solo los tres lugares; el resto del resumen es identico.
+        self.assertEqual((copia["deadline_ms"], copia["deadline_real_ms"], copia["sonda"]), (3000, 5000, True))
+        self.assertEqual(copia["resumen"]["deadline_ms"], 3000)
+        self.assertEqual(copia["resumen"]["parametros_negociacion"]["deadline_ms"], 3000)
+        a, b = copy.deepcopy(original["resumen"]), copy.deepcopy(copia["resumen"])
+        for r in (a, b):
+            r.pop("deadline_ms")
+            r["parametros_negociacion"].pop("deadline_ms")
+        self.assertEqual(a, b)
+        self.assertEqual(copia["resumen"]["plan"], original["resumen"]["plan"])
+
+        # El modelo recibe el deadline ficticio en $deadline_actual y en el resumen.
+        vistos = []
+
+        def menos_quinientos(resumen, deadline):
+            vistos.append((resumen["deadline_ms"], deadline))
+            return deadline - 500
+        sonda = [cm.aplicar_deadline_ficticio(i, d) for i in items for d in (3000, 5000, 8000)]
+        filas = cm.comparar({"m": cl.LLMFalso(funcion=menos_quinientos, **SIN_COSTO)}, sonda, repeticiones=1)
+        self.assertEqual(vistos, [(d, d) for _ in items for d in (3000, 5000, 8000)])
+        self.assertEqual([(f["deadline_vigente"], f["recomendacion"], f["sonda"]) for f in filas[:3]],
+                         [(3000, 2500, True), (5000, 4500, True), (8000, 7500, True)])
+        tabla = cm.tabla_sonda(filas)
+        self.assertIn("SOLO para ver si el modelo repite o ancla", tabla)
+        self.assertEqual(tabla.count("| relativa |"), 2)                       # una fila por corrida
+        # Cada (corrida, corte, deadline) es una entrada aparte: no se mezclan al medir el determinismo.
+        r = cm.resumir_modelos(filas + [dict(f, repeticion=2) for f in filas])[0]
+        self.assertEqual(r["pct_determinista"], 100.0)
+
+    def test_clasificar_sonda(self):
+        self.assertEqual(cm.clasificar_sonda({3000: 6000, 5000: 6000, 8000: 6000}), "fija")
+        self.assertEqual(cm.clasificar_sonda({3000: 2500, 5000: 4500, 8000: 7500}), "relativa")
+        self.assertEqual(cm.clasificar_sonda({3000: 4000, 5000: 4000, 8000: 6000}), "otra")
+        self.assertEqual(cm.clasificar_sonda({3000: None, 5000: 4000}), "con respaldo")
+        self.assertEqual(cm.clasificar_sonda({}), "con respaldo")
+
+    def test_linea_de_comandos_sonda_y_registros(self):
+        corridas = self.armar()
+        registros = self.ruta("registros_locales", "sonda")
+        with contextlib.redirect_stdout(io.StringIO()):
+            cm.main(["--corridas", corridas, "--salida", self.ruta("out"), "--falso", "6000", "--sin-costo",
+                     "--modelos", "m1", "--repeticiones", "1", "--fracciones", "1,0.25",
+                     "--sonda-deadlines", "3000,5000,8000", "--registros", registros])
+        self.assertEqual(sorted(os.listdir(self.ruta("out"))),
+                         ["comparacion_tabla.md", "costo.csv", "parametros.json", "respuestas.csv",
+                          "resumen_modelos.csv", "sonda_tabla.md"])                  # sin registros/ en la salida
+        self.assertEqual(os.listdir(registros), ["falso_m1.json"])
+        # 2 corridas x 2 cortes x 3 deadlines x 1 repeticion
+        self.assertEqual(len(leer_json(os.path.join(registros, "falso_m1.json"))["llamadas"]), 12)
+        with open(self.ruta("out", "respuestas.csv"), encoding="utf-8") as f:
+            filas = list(csv.DictReader(f))
+        self.assertEqual(sorted({x["deadline_vigente"] for x in filas}), ["3000", "5000", "8000"])
+        self.assertEqual({x["sonda"] for x in filas}, {"True"})
+        with open(self.ruta("out", "sonda_tabla.md"), encoding="utf-8") as f:
+            tabla = f.read()
+        self.assertEqual(tabla.count("| fija |"), 4)                                 # valor fijo: siempre 6000
+        p = leer_json(self.ruta("out", "parametros.json"))
+        self.assertEqual(p["sonda"]["deadlines_vigentes"], [3000, 5000, 8000])
+        self.assertEqual((p["plantilla_version"], p["resumen_version"], p["registros"]), ("v4", 3, registros))
+        # Validaciones: deadline fuera de rango, texto invalido, carpeta de registros con archivos.
+        for malo in (["--sonda-deadlines", "2000"], ["--sonda-deadlines", "abc"],
+                     ["--registros", registros]):
+            with self.subTest(args=malo), contextlib.redirect_stderr(io.StringIO()), \
+                    self.assertRaises(SystemExit):
+                cm.main(["--corridas", corridas, "--salida", self.ruta("otra"), "--falso", "6000"] + malo)
+        # Sin --sonda-deadlines la ronda principal no escribe sonda_tabla.md y marca sonda False.
+        with contextlib.redirect_stdout(io.StringIO()):
+            cm.main(["--corridas", corridas, "--salida", self.ruta("principal"), "--falso", "6000", "--sin-costo",
+                     "--modelos", "m1", "--repeticiones", "1", "--fracciones", "1"])
+        self.assertNotIn("sonda_tabla.md", os.listdir(self.ruta("principal")))
+        self.assertIsNone(leer_json(self.ruta("principal", "parametros.json"))["sonda"])
+
     def test_linea_de_comandos_con_servidor_falso(self):
         corridas = self.armar()
         with ServidorOllamaFalso([ok(6400)]) as srv:
@@ -1448,7 +1546,7 @@ class CorridasReales(unittest.TestCase):
             with self.subTest(corrida=os.path.basename(d)):
                 plan = leer_json(os.path.join(d, "resumen_plan.json"))
                 r = rl.resumir_corrida(d)
-                self.assertEqual(r["version_resumen"], 2)
+                self.assertEqual(r["version_resumen"], 3)
                 self.assertEqual(r["plan"], {k: plan[k] for k in rl.CAMPOS_PLAN})
                 self.assertIsNone(rl.resumir_corrida(d, fraccion=0.05)["plan"])
 

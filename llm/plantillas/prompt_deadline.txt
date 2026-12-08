@@ -1,4 +1,4 @@
-# BORRADOR v3 (2026-12-07): plantilla del prompt para recomendar DEADLINE_MS. Se puede editar sin tocar el codigo.
+# BORRADOR v4 (2026-12-07): plantilla del prompt para recomendar DEADLINE_MS. Se puede editar sin tocar el codigo.
 # Las lineas que empiezan con '#' son comentarios y NO se envian al modelo.
 # Variables (string.Template): $deadline_actual, $minimo, $techo, $tolerancia_ms, $resumen_json.
 # $tolerancia_ms es la tolerancia de "llega al deadline" con que se hizo el resumen
@@ -12,6 +12,10 @@
 # v3 (2026-12-07): se agrega la definicion de pct_sin_propuestas (ShovelAgent.java:216-236),
 # porque en E19 qwen3 leyo "casi 100 % sin propuestas" como "el plazo es demasiado largo"
 # (llm/BITACORA.md, E20). Nada mas cambio en el texto que recibe el modelo.
+# v4 (2026-12-07): pct_sin_propuestas se renombra pct_todos_responden_sin_propuesta_valida (tambien en el
+# resumen, version 3) y se agrega la frase "No indica falta de tiempo...", porque en E21 qwen3
+# lo siguio leyendo como falta de tiempo. Nombre y definicion cambian juntos: una mejora no se
+# puede atribuir a uno solo (llm/BITACORA.md, E24). Nada mas cambio en el texto que recibe el modelo.
 Debes recomendar un valor para el parametro DEADLINE_MS de un sistema multiagente que genera el plan inicial de una mina a cielo abierto. Palas y camiones negocian las cargas con el protocolo Contract Net.
 
 Objetivo: un mejor plan es el que transporta mas toneladas a destino dentro del turno de 6 horas. Un plan en que una pala tiene dos cargas superpuestas no es valido.
@@ -22,7 +26,7 @@ Que es DEADLINE_MS, segun el codigo del sistema:
 - Cada camion revisa sus convocatorias una vez por segundo y responde una convocatoria cuando faltan 2000 ms o menos para su hora limite.
 - El valor vigente es $deadline_actual ms.
 
-Resumen de los registros de la negociacion (JSON). Los porcentajes se calculan sobre las negociaciones vistas. pct_llega_deadline: porcentaje de negociaciones en que la pala espero hasta su hora limite porque no recibio respuesta de todos los camiones antes (duracion >= deadline_ms - $tolerancia_ms ms). pct_sin_propuestas: porcentaje de negociaciones en que todos los camiones respondieron antes de la hora limite y ninguno envio una propuesta valida (con hora igual o posterior a la ofrecida por la pala). "tramos" divide las negociaciones vistas, en el orden en que terminaron, en partes de igual tamano. El bloque "plan" trae cifras del plan terminado, copiadas del sistema, y vale null mientras la negociacion sigue en curso:
+Resumen de los registros de la negociacion (JSON). Los porcentajes se calculan sobre las negociaciones vistas. pct_llega_deadline: porcentaje de negociaciones en que la pala espero hasta su hora limite porque no recibio respuesta de todos los camiones antes (duracion >= deadline_ms - $tolerancia_ms ms). pct_todos_responden_sin_propuesta_valida: porcentaje de negociaciones en que todos los camiones respondieron antes de la hora limite y ninguno envio una propuesta valida (con hora igual o posterior a la ofrecida por la pala). No indica falta de tiempo: en esas negociaciones todos los camiones alcanzaron a responder. "tramos" divide las negociaciones vistas, en el orden en que terminaron, en partes de igual tamano. El bloque "plan" trae cifras del plan terminado, copiadas del sistema, y vale null mientras la negociacion sigue en curso:
 $resumen_json
 
 Intervalo permitido: un numero entero de milisegundos entre $minimo y $techo, ambos incluidos.

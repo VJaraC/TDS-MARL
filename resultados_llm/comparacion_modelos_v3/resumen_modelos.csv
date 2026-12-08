@@ -1,0 +1,3 @@
+modelo,llamadas,pct_valido_primer_intento,pct_respaldo,reintentos_promedio,pct_determinista,valores_distintos,recomendacion_min,recomendacion_mediana,recomendacion_max,mediana_pequeno,mediana_mediano,mediana_grande,mediana_corte_1,mediana_corte_0.25,mediana_corte_0.05,cambio_completo_vs_corte_mediana,latencia_p50_ms,latencia_p95_ms,carga_en_frio_ms,tokens_prompt_mediana,tokens_por_s_mediana,vram_max_mib,vram_modelo_mib,energia_gpu_j_mediana
+qwen3:4b-instruct-2507-q4_K_M,135,100.0,0.0,0.0,95.6,4,3000,4000,8000,4000,4000,4000,4000,4000,4000,1000,8063,9078.8,3563.961,1531,65,4361.0,3032.9,469.3
+phi4-mini:3.8b,135,100.0,0.0,0.0,100.0,2,6000,6001,6001,6001,6001,6001,6001,6001,6001,0,5233.7,6068.5,4219.647,1325,72,3771.0,2956.6,231.3
