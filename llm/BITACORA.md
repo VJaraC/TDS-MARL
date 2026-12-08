@@ -2952,6 +2952,123 @@ Tabla completa en `resultados_llm/comparacion_modelos_v4/comparacion_e21_e24.md`
   pruebas OK**.
 - `git diff --exit-code 41eedc7 -- '*.java'` vacío.
 
+## 2026-12-08 · E31. Pipeline P3, etapa 1: plan aprobado y lanzador en vivo
+
+### Encargo (**[decisión]**, del usuario)
+
+- Construir P3 (reinicio) y verificarlo con 1 corrida real. Rama `llm-p3`,
+  sin `.java`, sin modificar `correr_lote.py` ni `interfaz_lotes.py`, sin
+  volver a correr las corridas base y sin push.
+- Flujo:
+  1. corrida nueva con el deadline vigente (5000), sin tope y con
+     `USAR_PLAN_INICIAL_FIJO` false;
+  2. disparador opción A al cerrar N = 40 / 150 / 400 (configurable),
+     contando en el orden del archivo y sin reloj;
+  3. resumen de las primeras N (`en_curso`) con la plantilla vigente v4,
+     configurable (no la v5, descartada en E30), y qwen3 con temperatura 0,
+     semilla 42, precalentamiento, 3 intentos, rango [2001, 15000] y
+     respaldo;
+  4. si el deadline es igual al vigente, no reinicia ("sin reinicio");
+  5. si es distinto, detiene la corrida, libera el puerto y relanza desde
+     cero con el nuevo deadline: máximo 1 reinicio, y la corrida reiniciada
+     no vuelve a disparar;
+  6. el plan de P3 es el de la última corrida.
+- Fuera de alcance: P2, la interfaz, la regla simple, la medición de
+  sensibilidad a la redacción y los experimentos con repeticiones.
+
+### Hallazgos al leer el código (**[leído]**)
+
+- `correr_lote.correr` espera a que cada corrida termine
+  (`correr_lote.py:509-519`): no sirve para vigilar ni detener a mitad.
+- `configuracion.json` se escribe solo al cerrar el plan
+  (`EstadisticasPlanInicial.java:103`, desde `CierrePlanInicial.java:69`).
+  La corrida que P3 detiene no lo tiene. Lo que sí queda es la línea
+  `[ConfiguracionCorrida]` que Java escribe al arrancar
+  (`ConfiguracionCorrida.java:244-248`).
+- El CSV en vivo `<prefijo>negotiations.csv` está en la raíz del repo, y
+  Java lo borra al arrancar (`MainContainer.java:35` →
+  `InicializadorSimulador.java:37-55`). Mientras tanto contiene la corrida
+  anterior.
+  - Java no avisa si `File.delete()` devuelve false (`:49`).
+  - Escribe y vacía el buffer fila por fila
+    (`CsvNegotiationsLogger.java:66-67`).
+- JADE escucha en **1099** (`MainContainer.java:44`) y en **7778**
+  (HTTP-MTP, visible en el log). `correr_lote.terminar` termina el proceso:
+  en Windows no hay cierre ordenado de JADE sin tocar Java.
+- En vivo, `resumir` deja `parametros_negociacion` en null
+  (`resumen_logs.py:493-495`). En P1 y E30 venían de `configuracion.json`.
+
+### Respuestas del usuario al plan (**[decisión]**)
+
+1. La corrida detenida se verifica con la línea `[ConfiguracionCorrida]`
+   del log.
+2. Los parámetros del resumen en vivo se llenan desde esa línea, para que
+   el prompt tenga la misma forma que en P1 y E30. Palas y camiones se leen
+   de los archivos de entrada del escenario; si no se puede, se usa una
+   tabla fija y se anota.
+3. Si el LLM cae en respaldo: categoría `sin_reinicio_respaldo`.
+4. Sin `--retomar` por ahora.
+5. Se pasa `pid_java` al cliente y se mide la CPU de Java mientras responde
+   el LLM.
+6. Si en la verificación los puertos quedan ocupados, se reporta, sin
+   buscar un rodeo.
+
+### Lo hecho en P3-1 (**[ejecutado]**), en `llm/pipelines.py`
+
+- **`LanzadorJadeVivo`** (subclase de `LanzadorJade`, para reutilizar
+  `armar_lote`):
+  - arma el comando con `correr_lote.validar_datos` y `comando` y lanza con
+    `subprocess`, igual que `correr_lote`;
+  - repite solo el seguro de `tiempo_maximo_min` y Ctrl-C;
+  - si `corridas/<etiqueta>/` ya existe, `ErrorLote` (P3 no retoma);
+  - si algún puerto de JADE ya está ocupado, no lanza: estado
+    `puertos_ocupados`.
+  - **Lectura en vivo** con `n_disparo`: `LectorIncremental` + regla `cada_n`
+    (un disparo), revisados cada `intervalo_s` (1 s).
+    - Empieza cuando el log trae `[ConfiguracionCorrida]` y el CSV ya no es
+      el anterior: Java lo borró, ya no existe, o se modificó después del
+      lanzamiento.
+    - Como seguro, descarta las negociaciones que empezaron antes del
+      lanzamiento.
+  - Al disparar llama a `al_disparar(primeras N, disparo, contexto)`, con
+    `contexto` = pid de Java, línea de configuración y hora de lanzamiento.
+    Si devuelve `"detener"`:
+    - termina la JVM;
+    - cuenta las negociaciones que había al detener;
+    - copia los CSV crudos a `crudos_detenida/`;
+    - espera hasta 60 s a que 1099 y 7778 dejen de escuchar (`psutil`, o
+      `netstat` si no está).
+  - Estados: OK / NO VALIDA / fallida / colgada / detenida / interrumpida /
+    puertos_ocupados. Escribe `corrida.json` en la carpeta del lote.
+- **`leer_linea_configuracion`** y **`verificar_log_configuracion`**.
+  - Probado con el log real de P1 (E27): los nueve parámetros y su origen
+    leídos del log son **idénticos** a
+    `resumen_logs.leer_configuracion()["parametros"]` del `configuracion.json`
+    de esa corrida.
+  - `usar_plan_inicial_fijo` no está en la línea: es la constante false de
+    `ParametrosSimulador.java:137`.
+- **`contar_escenario(owl)`:** palas = `rdf:ID` distintos de `mine:Shovel`,
+  camiones = elementos `trans:Truck`, como Java
+  (`InicializadorSimulador.registrarPalas`, `MainContainer.java:122-123`).
+  - Da 5/15, 10/50 y 15/105, igual que `configuracion.json` de las corridas
+    base. Se lee del archivo de entrada: no hace falta una tabla fija.
+
+### Pruebas
+
+- 8 pruebas nuevas en `pruebas/test_pipelines.py` con un java falso **en
+  vivo**, que imprime la línea de configuración, borra el CSV previo y
+  escribe fila por fila:
+  - `LanzadorVivo`: sin vigilar; dispara y sigue; dispara y detiene (puerto
+    liberado, crudos copiados, orden del archivo); CSV de la corrida
+    anterior, borrado y no borrado; corrida fallida; puertos ocupados y
+    carpeta existente; Ctrl-C;
+  - `LineaConfiguracion`: lectura de la línea y conteo del `.owl`.
+- Un error encontrado al probar: si Java no borra el CSV previo y no lo
+  avisa, la lectura no empezaba nunca. Se corrigió: también empieza si el
+  archivo se modificó después del lanzamiento.
+- `test_pipelines`: 26 pruebas OK, tres veces seguidas.
+- `git diff --exit-code 41eedc7 -- '*.java'` vacío.
+
 ## Pendientes y decisiones abiertas (al 2026-12-08, después de E30)
 
 ### Decide el usuario

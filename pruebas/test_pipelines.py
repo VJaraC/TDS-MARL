@@ -423,6 +423,226 @@ class P1(RepoFalso):
         self.assertEqual(self.llamadas(), [])
 
 
+# Java falso EN VIVO (P3): imprime la linea [ConfiguracionCorrida] como Java, borra el CSV en vivo de la
+# corrida anterior ("[sim] borrado: ..."), escribe <prefijo>negotiations.csv fila por fila y, al final,
+# corridas/<etiqueta>/ con configuracion.json, resumen_plan.json y los registros crudos.
+# Variables: JAVA_VIVO_FILAS (defecto 30), JAVA_VIVO_PAUSA (s entre filas, defecto 0.03), JAVA_VIVO_PUERTO
+# (escucha en ese puerto mientras corre), JAVA_VIVO_NO_BORRA (no borra el CSV previo).
+# Por la etiqueta o el deadline: _falla / 2222 sale con codigo 3 despues de 3 filas, sin resumen;
+# 4444 -> corrida_valida false. Toneladas = 20000 + deadline.
+JAVA_VIVO = r"""
+import json, os, shutil, socket, sys, time
+args = sys.argv[1:]
+props = dict(a[2:].split("=", 1) for a in args if a.startswith("-D"))
+et = props["tds.etiqueta"]
+with open("llamadas.txt", "a") as f:
+    f.write(json.dumps(args) + "\n")
+dl = int(props.get("tds.deadlineMs", "5000"))
+tope = props.get("tds.topeNegociacionMin", "90")
+esc = props["tds.escenario"]
+print("[ConfiguracionCorrida] etiqueta=%s escenario=%s deadline_ms=%d tope_negociacion=%s umbral_confirmacion_ms=60000 "
+      "prob_disconfirm=0.5 peso_espera_pala=2.0 peso_viaje_vacio=1.0 peso_viaje_cargado=1.0 peso_espera_descarga=1.5 "
+      "peso_capacidad=1000.0 paso_reoferta_ms=60000 (sin dialogo) (sin ventana) origen={deadline_ms=%s, "
+      "umbral_confirmacion_ms=codigo, prob_disconfirm=codigo, peso_espera_pala=codigo, peso_viaje_vacio=codigo, "
+      "peso_viaje_cargado=codigo, peso_espera_descarga=codigo, peso_capacidad=codigo, paso_reoferta_ms=codigo, "
+      "escenario=propiedad, etiqueta=propiedad, tope_negociacion_min=propiedad}" % (
+          et, esc, dl, "sin tope" if tope == "null" else tope + " min",
+          "propiedad" if "tds.deadlineMs" in props else "codigo"), flush=True)
+pre = esc[:esc.index(".")] + "SinRL"
+csv_vivo = pre + "negotiations.csv"
+if os.path.exists(csv_vivo) and not os.environ.get("JAVA_VIVO_NO_BORRA"):
+    os.remove(csv_vivo)
+    print("[sim] borrado: " + csv_vivo, flush=True)
+srv = None
+if os.environ.get("JAVA_VIVO_PUERTO"):
+    srv = socket.socket()
+    srv.bind(("127.0.0.1", int(os.environ["JAVA_VIVO_PUERTO"])))
+    srv.listen(1)
+filas = int(os.environ.get("JAVA_VIVO_FILAS", "30"))
+pausa = float(os.environ.get("JAVA_VIVO_PAUSA", "0.03"))
+motivos = ["recibi inform. ganador acepto", "recibi Disconfirm", "No hubieron propuestas",
+           "deadline cumplido. No hubieron propuestas"]
+nuevo = not os.path.exists(csv_vivo)
+with open(csv_vivo, "a", encoding="utf-8", newline="") as f:
+    if nuevo:
+        f.write("timestamp,agent,inicioNegociacion,finNegociacion,conversationId,content, duracion, ganador, "
+                "proposesRecibidas, refusesRecibidas, informRecibidos, cancelRecibidos, t_sim_ms\n")
+    for i in range(filas):
+        if ("_falla" in et or dl == 2222) and i == 3:
+            sys.exit(3)
+        ini = int(time.time() * 1000)
+        dur = dl if i % 3 == 0 else 1000
+        m = motivos[i % 4]
+        marca = time.strftime("%Y-%m-%d %H:%M:%S.000", time.localtime((ini + dur) / 1000.0))
+        f.write(",".join([marca, "PA0%d" % (i % 3 + 1), str(ini), str(ini + dur), "PA0%d CNP-%d" % (i % 3 + 1, i), m,
+                          str(dur), "Truck1" if i % 4 == 0 else "null", "1", "0", "1" if i % 4 == 0 else "0", "0",
+                          "-1"]) + "\n")
+        f.flush()
+        time.sleep(pausa)
+d = os.path.join("corridas", et)
+os.makedirs(os.path.join(d, "registros_negociacion"))
+for suf in ("negotiations.csv",):
+    shutil.copy(pre + suf, os.path.join(d, "registros_negociacion", pre + suf))
+cfg = {"etiqueta": et, "escenario": esc, "palas": 3, "camiones": 15, "deadline_ms": dl, "usar_plan_inicial_fijo": False,
+       "tope_negociacion_min": None if tope == "null" else float(tope),
+       "origen_parametros": {"deadline_ms": "propiedad", "tope_negociacion_min": "propiedad"}}
+json.dump(cfg, open(os.path.join(d, "configuracion.json"), "w"))
+palas = [{"pala": "PA0%d" % i, "solapes": 0} for i in (1, 2, 3)]
+plan = {"etiqueta": et, "motivo_fin_negociacion": "negociacion_completa", "corrida_valida": dl != 4444,
+        "toneladas_descargadas_en_turno": 20000 + dl, "toneladas_planificadas_en_turno": 21000 + dl,
+        "ciclos_planificados_en_turno": 80, "plan_vacio": False, "palas": palas, "solapes_total": 0,
+        "duracion_negociacion_inicial_ms": 1000, "negociaciones_total": filas}
+json.dump(plan, open(os.path.join(d, "resumen_plan.json"), "w"))
+"""
+
+
+def puerto_libre():
+    import socket
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    p = s.getsockname()[1]
+    s.close()
+    return p
+
+
+class RepoVivo(RepoFalso):
+    """Como RepoFalso, con el java falso EN VIVO."""
+
+    def setUp(self):
+        super().setUp()
+        (self.d / "java_vivo.py").write_text(JAVA_VIVO)
+        p = mock.patch.dict(os.environ, {"TDS_JAVA_CMD": json.dumps([sys.executable, str(self.d / "java_vivo.py")]),
+                                         "JAVA_VIVO_FILAS": "30", "JAVA_VIVO_PAUSA": "0.03"})
+        p.start()
+        self.addCleanup(p.stop)
+        self.puerto = puerto_libre()
+
+    def lanzador(self, **kw):
+        kw.setdefault("puertos", (self.puerto,))
+        return pl.LanzadorJadeVivo(compilar=False, intervalo_s=0.02, espera_puertos_s=5, **kw)
+
+    def csv_vivo(self):
+        return self.d / "datosShovelTrucksPequenoSinRLnegotiations.csv"
+
+
+class LanzadorVivo(RepoVivo):
+
+    def test_sin_vigilar(self):
+        r = self.lanzador().correr("p3_pequeno_x_c01_ini", "pequeno", {"deadline_ms": 5000}, self.d / "lote")
+        self.assertEqual((r["estado"], r["detenida"], r["disparo"]), ("OK", False, None))
+        self.assertEqual((r["config_log"]["deadline_ms"], r["config_log"]["tope_negociacion_min"]), (5000, None))
+        self.assertTrue(pl.verificar_log_configuracion(r["config_log"], 5000)["ok"])
+        self.assertEqual(r["puertos_despues"]["libres"], True)
+        self.assertIn("-Dtds.topeNegociacionMin=null", self.llamadas()[0])
+        self.assertTrue((self.d / "lote" / "corrida.json").is_file())
+
+    def test_dispara_y_sigue(self):
+        vistos = []
+
+        def al_disparar(negs, d, ctx):
+            vistos.append((len(negs), d["n_vistas"], ctx["config_log"]["deadline_ms"], ctx["pid"] > 0))
+            return None
+        r = self.lanzador().correr("p3_pequeno_x_c01_ini", "pequeno", {"deadline_ms": 5000}, self.d / "lote",
+                                   n_disparo=5, al_disparar=al_disparar)
+        self.assertEqual(vistos, [(5, 5, 5000, True)])
+        self.assertEqual(r["estado"], "OK")
+        self.assertGreaterEqual(r["disparo"]["negociaciones_leidas"], 5)
+        self.assertIsNone(r["disparo"]["decision"])
+
+    def test_dispara_y_detiene(self):
+        primeras = []
+
+        def al_disparar(negs, d, ctx):
+            primeras.extend(n.conversacion for n in negs)
+            return pl.DETENER
+        with mock.patch.dict(os.environ, {"JAVA_VIVO_PUERTO": str(self.puerto), "JAVA_VIVO_FILAS": "400",
+                                          "JAVA_VIVO_PAUSA": "0.02"}):
+            r = self.lanzador().correr("p3_pequeno_x_c01_ini", "pequeno", {"deadline_ms": 5000}, self.d / "lote",
+                                       n_disparo=5, al_disparar=al_disparar)
+        self.assertEqual((r["estado"], r["detenida"]), ("detenida", True))
+        self.assertEqual(primeras, ["PA0%d CNP-%d" % (i % 3 + 1, i) for i in range(5)])   # orden del archivo
+        self.assertFalse(Path(r["carpeta"]).exists())                      # no llego a cerrar el plan
+        self.assertGreaterEqual(r["negociaciones_al_detener"], 5)
+        self.assertLess(r["negociaciones_al_detener"], 400)
+        self.assertEqual(r["puertos_despues"]["libres"], True)            # el puerto del java falso se libero
+        self.assertIn("datosShovelTrucksPequenoSinRLnegotiations.csv", r["crudos_detenida"]["archivos"])
+        self.assertTrue((self.d / "lote" / "crudos_detenida" / "datosShovelTrucksPequenoSinRLnegotiations.csv").is_file())
+        self.assertIsNotNone(r["detencion_epoch_ms"])
+
+    def test_csv_de_la_corrida_anterior(self):
+        viejas = ["2026-01-01 00:00:00.000,PA09,1000,2000,PA09 CNP-%d,No hubieron propuestas,1000,null,0,0,0,0,-1" % i
+                  for i in range(50)]
+        for no_borra in ("", "1"):
+            self.csv_vivo().write_text("timestamp,agent,inicioNegociacion,finNegociacion,conversationId,content, duracion, "
+                                       "ganador, proposesRecibidas, refusesRecibidas, informRecibidos, cancelRecibidos, "
+                                       "t_sim_ms\n" + "\n".join(viejas) + "\n")
+            vistos = []
+            with mock.patch.dict(os.environ, {"JAVA_VIVO_NO_BORRA": no_borra}):
+                r = self.lanzador().correr("p3_pequeno_x_c0%d_ini" % (1 + len(no_borra)), "pequeno",
+                                           {"deadline_ms": 5000}, self.d / ("lote" + no_borra), n_disparo=5,
+                                           al_disparar=lambda negs, d, ctx: vistos.extend(n.pala for n in negs))
+            self.assertEqual(r["estado"], "OK")
+            self.assertTrue(r["csv_previo_existia"])
+            self.assertNotIn("PA09", vistos)                                # las viejas no cuentan
+            self.assertEqual(len(vistos), 5)
+
+    def test_fallida_y_puertos_ocupados(self):
+        r = self.lanzador().correr("p3_pequeno_x_falla_c01_ini", "pequeno", {"deadline_ms": 5000}, self.d / "l1",
+                                   n_disparo=10, al_disparar=lambda *a: pl.DETENER)
+        self.assertEqual((r["estado"], r["disparo"], r["codigo_salida"]), ("fallida", None, 3))
+        import socket
+        s = socket.socket()
+        s.bind(("127.0.0.1", self.puerto))
+        s.listen(1)
+        try:
+            n = len(self.llamadas())
+            r = self.lanzador().correr("p3_pequeno_x_c02_ini", "pequeno", {"deadline_ms": 5000}, self.d / "l2")
+            self.assertEqual(r["estado"], "puertos_ocupados")
+            self.assertEqual(len(self.llamadas()), n)                        # no se lanzo
+        finally:
+            s.close()
+        (self.d / "corridas" / "p3_pequeno_x_c03_ini_r01").mkdir(parents=True)
+        with self.assertRaises(pl.ErrorLote):
+            self.lanzador().correr("p3_pequeno_x_c03_ini", "pequeno", {"deadline_ms": 5000}, self.d / "l3")
+
+    def test_ctrl_c(self):
+        def al_disparar(negs, d, ctx):
+            raise KeyboardInterrupt
+        with mock.patch.dict(os.environ, {"JAVA_VIVO_FILAS": "400", "JAVA_VIVO_PAUSA": "0.02"}):
+            r = self.lanzador().correr("p3_pequeno_x_c01_ini", "pequeno", {"deadline_ms": 5000}, self.d / "lote",
+                                       n_disparo=5, al_disparar=al_disparar)
+        self.assertEqual((r["estado"], r["detenida"]), ("interrumpida", True))
+        self.assertEqual(r["puertos_despues"]["libres"], True)
+
+
+class LineaConfiguracion(unittest.TestCase):
+
+    def test_linea_real(self):
+        linea = ("[ConfiguracionCorrida] etiqueta=p1_x_r01 escenario=datosShovelTrucksPequeno.owl deadline_ms=8000 "
+                 "tope_negociacion=90.0 min umbral_confirmacion_ms=60000 prob_disconfirm=0.5 peso_espera_pala=2.0 "
+                 "peso_viaje_vacio=1.0 peso_viaje_cargado=1.0 peso_espera_descarga=1.5 peso_capacidad=1000.0 "
+                 "paso_reoferta_ms=60000 (sin dialogo) (sin ventana) origen={deadline_ms=propiedad, "
+                 "umbral_confirmacion_ms=codigo, prob_disconfirm=codigo, peso_espera_pala=codigo, peso_viaje_vacio=codigo, "
+                 "peso_viaje_cargado=codigo, peso_espera_descarga=codigo, peso_capacidad=codigo, paso_reoferta_ms=codigo, "
+                 "escenario=propiedad, etiqueta=propiedad, tope_negociacion_min=codigo}")
+        info = pl.leer_linea_configuracion("levantando mapa\n" + linea + "\n[sim] borrado: x")
+        self.assertEqual((info["etiqueta"], info["escenario"], info["deadline_ms"], info["tope_negociacion_min"]),
+                         ("p1_x_r01", "datosShovelTrucksPequeno.owl", 8000, 90))
+        self.assertEqual(info["parametros"]["peso_espera_pala"], 2)
+        self.assertIsInstance(info["parametros"]["peso_espera_pala"], int)
+        self.assertEqual(info["parametros"]["prob_disconfirm"], 0.5)
+        self.assertEqual(info["parametros"]["origen"]["deadline_ms"], "propiedad")
+        v = pl.verificar_log_configuracion(info, 8000)
+        self.assertFalse(v["ok"])
+        self.assertEqual(len(v["problemas"]), 2)                     # tope 90 y su origen "codigo"
+        self.assertIsNone(pl.leer_linea_configuracion("sin la linea"))
+        self.assertFalse(pl.verificar_log_configuracion(None, 5000)["ok"])
+
+    def test_escenario_y_prefijo(self):
+        self.assertEqual(pl.contar_escenario(REPO / "datosShovelTrucksPequeno.owl"), {"palas": 5, "camiones": 15})
+        self.assertEqual(pl.prefijo_registros("datosShovelTrucksGrande_original.owl"), "datosShovelTrucksGrande_originalSinRL")
+
+
 class Ayudas(unittest.TestCase):
 
     def test_validaciones(self):
