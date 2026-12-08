@@ -2564,7 +2564,99 @@ Tabla completa en `resultados_llm/comparacion_modelos_v4/comparacion_e21_e24.md`
     Java en null y no se tocan (duda 25);
   - el registro está en `caso.json`.
 
-## Pendientes y decisiones abiertas (al 2026-12-07, después de E24)
+## 2026-12-08 · E27. Primera corrida real de P1 (verificación, no es un resultado de la tesis)
+
+- **[decisión]** El usuario autorizó una corrida real de prueba de P1:
+  escenario pequeño, 1 repetición, con qwen3. **No es un resultado de la
+  tesis**: es una verificación del pipeline. Pidió revisar en el
+  `configuracion.json` de las dos corridas el deadline aplicado y el tope null,
+  y reportar la duración del caso, la latencia y el precalentamiento del LLM.
+- **[ejecutado] Preparación:**
+  - se cerró Steam;
+  - se comprobó Ollama 0.40.21 con `qwen3:4b-instruct-2507-q4_K_M` instalado
+    (digest `0edcdef3…`), sin modelos cargados;
+  - Java/javac 21.0.12.1;
+  - el equipo quedó sin suspenderse durante la corrida.
+- **[ejecutado] Comando** (14:10:58, rama `llm-p1`, commit `a7ba080`, el de
+  E26):
+  `python -m llm.pipeline_p1 --escenario pequeno --deadline 5000 --repeticiones 1 --nombre verificacion`.
+  Salida en `corridas/_p1/verificacion_20261208_141058/` (no está en git); las
+  corridas, en `corridas/p1_pequeno_verificacion_c01_ini_r01/` y `..._llm_r01/`.
+- **[ejecutado] Después de la respuesta del LLM**, durante la segunda corrida,
+  descargué qwen3 de la memoria (`keep_alive` 0). No cambia nada medido: el
+  LLM ya había respondido. Con `keep_alive` "5m", Ollama lo habría descargado
+  solo a los 5 minutos.
+
+### Verificación de `configuracion.json` (**[leído]**)
+
+| campo | corrida inicial (`_ini_r01`) | corrida con el LLM (`_llm_r01`) |
+|---|---|---|
+| `deadline_ms` | 5000 | 8000 (= `llm_deadline_aplicado_ms`) |
+| `origen_parametros.deadline_ms` | "propiedad" | "propiedad" |
+| `tope_negociacion_min` | null | null |
+| `origen_parametros.tope_negociacion_min` | "propiedad" | "propiedad" |
+| `tope_negociacion_inicial_ms` | null | null |
+| `usar_plan_inicial_fijo` | false | false |
+| `git_commit` / `git_sucio` | `a7ba080…` / false | `a7ba080…` / false |
+| `llm_modelo`, `llm_recomendacion` | null | null (los escribe Java; ver E26) |
+
+- `verificacion.ok` = true en las dos, sin problemas. Los 6 pasos de
+  "Verificación de la primera corrida real" del LEEME se cumplen.
+
+### Duración y LLM (**[ejecutado]**, de `caso.json`)
+
+| | valor |
+|---|---|
+| caso completo | **4439,7 s = 74,0 min** (14:11:02 → 15:25:02) |
+| corrida inicial (5000 ms) | 1495,0 s = 24,9 min (negociación inicial 1485,2 s) |
+| resumen | 0,015 s (versión 3; 2407 caracteres, ~688 tokens estimados) |
+| **precalentamiento** | **7,6 s** (7583 ms; `precalentado` = true) |
+| **latencia del LLM** | **10,8 s** (10 750 ms; 1 intento) |
+| Ollama `total_duration` | 8,73 s: carga 5,7 ms, prompt 5,70 s (1449 tokens), generación 3,01 s (202 tokens, 67 tokens/s) |
+| corrida con el LLM (8000 ms) | 2916,5 s = 48,6 min (negociación inicial 2904,6 s) |
+| GPU durante la llamada | 748 J estimados; VRAM máx. 3592 MiB; modelo 3,0 GiB en VRAM |
+
+- **[deducido]** El precalentamiento funcionó: la carga dentro de la llamada
+  fue de 5,7 ms. En E24, la primera llamada sin precalentar tardó 17,8 s.
+- **[leído]** `carga_ms` del precalentamiento quedó null: Ollama 0.40.21 no
+  devolvió `load_duration` en la respuesta de carga. El tiempo medido (7,6 s)
+  sí está.
+- **[deducido]** Los ~2 s entre la latencia (10,75 s) y el `total_duration`
+  de Ollama (8,73 s) quedan fuera del servidor (HTTP y lectura de la
+  respuesta). No lo medí por separado.
+- **[leído]** La segunda corrida tardó casi el doble (negociación de 48,4 min
+  contra 24,8 min). Mi estimación de "~50 min por caso" valía solo si el LLM
+  dejaba 5000. Corregí el texto en `llm/LEEME.md` y en `--simular`.
+
+### Recomendación y resultado (**[leído]**)
+
+- qwen3 recomendó **8000 ms** en el primer intento, sin respaldo ni avisos,
+  con la plantilla v4.
+- **Justificación** (resumida): subir el deadline haría que más camiones
+  respondan a tiempo y bajaría `pct_llega_deadline` (0,9). Lee el 93 % de
+  respuestas sin propuesta válida como algo que más plazo arreglaría.
+  - **[deducido]** Es la misma lectura de "sin propuesta válida" que se vio en
+    E21 y E24.
+  - No la etiqueté con el criterio de revisión manual: queda para el usuario
+    si la quiere contar.
+- **Resultado del caso** (categoría `principal`, las dos válidas, 0 solapes en
+  las 5 palas):
+
+  | | inicial (5000) | con LLM (8000) |
+  |---|---:|---:|
+  | `toneladas_descargadas_en_turno` | 25 752 | 25 452 (−300; −1,17 %) |
+  | `toneladas_planificadas_en_turno` | 27 625 | 27 398 |
+  | ciclos en el turno | 86 | 85 |
+  | negociaciones | 1524 | 1486 |
+
+  - **[leído]** 25 752 t es el mismo valor de 4 de las 5 corridas base de
+    pequeño (r01, r02, r04, r05; r03 dio 27 252).
+  - **[deducido]** Con un solo caso no se concluye nada sobre 8000 contra 5000.
+- **Conclusión de la verificación:** P1 corre de punta a punta con JADE y
+  Ollama reales. Aplica el deadline pedido sin tope en las dos corridas y deja
+  completos `caso.json`, `p1_casos.csv`, `p1_tabla.md` y `llm_registro.json`.
+
+## Pendientes y decisiones abiertas (al 2026-12-08, después de E27)
 
 ### Decide el usuario
 
@@ -2584,11 +2676,14 @@ Tabla completa en `resultados_llm/comparacion_modelos_v4/comparacion_e21_e24.md`
 - **Corridas reales con un deadline distinto de 5000** (opción (a) de E19).
   La sonda (b) ya se hizo en E21; la decisión del usuario fue no hacer todavía
   el barrido de sensibilidad (E20).
-- **P1 con una corrida no válida** (`corrida_valida` = false): ¿se llama al
-  LLM o no? Decisión de los pipelines (E19).
-- **P1:** cuántas repeticiones; cómo se cuenta el tiempo (1ª corrida + LLM +
-  2ª corrida). Ya decidido (E20): reutilizar las 15 corridas base, correr la
-  2ª corrida aunque sugiera 5000, y usar el LLM falso hasta la ronda corta.
+- ~~**P1 con una corrida no válida**~~: **decidido en E25**: se sigue, pero el
+  caso se excluye de la comparación principal y se informa aparte.
+- **P1:** cuántas repeticiones y en qué escenarios para la tesis. P1 está
+  construido y verificado (E25–E27); usa corridas nuevas (ya no las 15 base,
+  E25) y hace la 2ª corrida aunque el LLM deje el mismo deadline. Ojo con el
+  tiempo: un caso de pequeño tomó 74 min con 8000 ms (E27).
+- **P1, corrida de verificación (E27):** si cuenta la justificación de qwen3
+  (misma lectura de "sin propuesta válida" que en E24) en la revisión manual.
 - **P3:** el máximo de reinicios (propuesto: 1) y cómo se cuenta el tiempo
   descartado (E20).
 - **P2:** si se autoriza tocar Java (`ShovelAgent.java:412` y `:461`, más el
@@ -2611,7 +2706,9 @@ Tabla completa en `resultados_llm/comparacion_modelos_v4/comparacion_e21_e24.md`
 ### Hago yo
 
 - **Construir los pipelines en el orden P1 → P3 → P2** (E20), cuando el usuario
-  lo pida. Junto con P1, el script de evaluación de tiempo de viaje y t/h.
+  lo pida. **P1: hecho** (E25–E27). P3 y P2 deben seguir el patrón de
+  `llm/pipelines.py`. El script de tiempo de viaje y t/h quedó fuera del
+  encargo de P1.
 - **Script de evaluación de tiempo de viaje de la flota y t/h** desde
   `plan_inicial.csv` (definición aprobada en E19; no implementado).
 - **Al construir P3:** si el LLM devuelve exactamente el deadline vigente, no

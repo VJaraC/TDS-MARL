@@ -508,7 +508,8 @@ def simular(config=None, retomar=None, avisar=print):
         plan.append({"caso": n, "inicial": e_ini, "con_llm": e_llm})
         avisar("  caso %d: corridas/%s (deadline %d)  ->  LLM  ->  corridas/%s (deadline del LLM)"
                % (n, e_ini, cfg["deadline_inicial"], e_llm))
-    avisar("Duracion: 2 corridas por caso + el LLM (en pequeno, ~24 min cada corrida).")
+    avisar("Duracion: 2 corridas por caso + el LLM. En pequeno, ~25 min con 5000 ms; con deadlines mayores, "
+           "mas (49 min con 8000 ms en la verificacion de la bitacora E27).")
     return plan
 
 

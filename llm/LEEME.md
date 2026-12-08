@@ -427,8 +427,10 @@ mirando el resumen y corre otra simulación con ese valor. Siempre usa corridas
 5. comparación: `toneladas_descargadas_en_turno` (principal); válida =
    `corrida_valida` y 0 solapes por pala.
 
-Una corrida de pequeño tarda ~24 min: un caso son ~50 min. Una sola corrida a
-la vez (JADE usa el puerto 1099); conviene cerrar los programas pesados antes.
+Una corrida de pequeño con 5000 ms tarda ~25 min; con un deadline mayor tarda
+más (con 8000 ms, 49 min): en la verificación (bitácora E27) un caso tomó 74 min.
+Una sola corrida a la vez (JADE usa el puerto 1099); conviene cerrar los
+programas pesados antes, porque el deadline se mide en tiempo real.
 
 ### Uso
 
