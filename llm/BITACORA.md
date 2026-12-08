@@ -2785,7 +2785,51 @@ Tabla completa en `resultados_llm/comparacion_modelos_v4/comparacion_e21_e24.md`
   `test_correr_lote`).
 - `git diff --exit-code 41eedc7 -- '*.java'` vacío.
 
-## Pendientes y decisiones abiertas (al 2026-12-08, después de E28)
+## 2026-12-08 · E29. Decisión: N del disparador (opción A) = 160 / 150 / 400
+
+### Decisión (**[decisión]**, del usuario)
+
+- Si se usa la opción A (disparar al cerrar N negociaciones), N =
+  **160 en pequeño, 150 en mediano y 400 en grande**.
+- Cambia solo el pequeño, de 40 (recomendación de E28) a 160, para cubrir
+  también la corrida pequeño r03: con N = 40 el LLM no vería todo su
+  arranque, porque su 90 % de DISCONFIRM cae en la negociación 153.
+- Con eso, la regla queda la misma en los tres escenarios: el mayor **fin de
+  la fase inicial** de las 5 corridas (máx. del 90 % de DISCONFIRM y del 90 %
+  de "llega al deadline"), redondeado hacia arriba a 10 / 50 / 50.
+  - Pequeño: 153 → 160. Mediano: 146 → 150. Grande: 400 → 400.
+- La condición de E28 sigue: P3 tiene que decirle al LLM que el resumen es
+  del comienzo de la corrida, o mostrarle otra cosa (diseño de P3).
+- Esta decisión fija el N. No dice cuándo se construyen P3 ni el
+  disparador.
+
+### Qué implica en pequeño (**[ejecutado]**, mismas corridas y lectura que E28)
+
+- N = 160 es el 10,0–10,8 % de la corrida (2,2–2,3 de ~24 min), frente al
+  2,5–2,7 % con 40.
+- Lo que vería el LLM, rango entre las 5 corridas, frente al valor final:
+
+  | N | llega | sin propuesta válida | DISCONFIRM | con ganador |
+  |---|---|---|---|---|
+  | 40 | 27,5–40 % | 10–32,5 % | 17,5–30 % | 32,5–37,5 % |
+  | 160 | 7,5–10 % | 73,1–78,8 % | 4,4–7,5 % | 11,9–15,6 % |
+  | final | 0,8–1,1 % | 92,6–93,2 % | 0,5–0,8 % | 5,8–5,9 % |
+
+- **[deducido]** En pequeño, con 160 el LLM ve el arranque completo y unas
+  130 negociaciones normales después. El resumen queda más cerca del final
+  que en mediano (150) y grande (400), donde N cae justo al terminar la
+  fase. Los tres escenarios no quedan en la misma situación: hay que
+  tenerlo en cuenta al escribir el aviso para el LLM.
+
+### Lo que no cambia
+
+- `resultados_llm/n_disparador/` (`tabla.md`, CSV y gráficos) y la página
+  HTML siguen mostrando la regla de E28 (40 en pequeño). Son el resultado
+  del análisis; la decisión queda en esta entrada.
+- Pendiente aparte: el 90 % es una convención (propuesta en E10). No se
+  midió cuánto cambia N con 80 % o 95 %.
+
+## Pendientes y decisiones abiertas (al 2026-12-08, después de E29)
 
 ### Decide el usuario
 
@@ -2818,11 +2862,12 @@ Tabla completa en `resultados_llm/comparacion_modelos_v4/comparacion_e21_e24.md`
 - **P2:** si se autoriza tocar Java (`ShovelAgent.java:412` y `:461`, más el
   verificador) y el mecanismo para cambiar el deadline en vivo: archivo o
   mensaje JADE (E20).
-- **Criterio del disparador**: qué regla y con qué parámetros, con los datos
-  de `resultados_llm/calibracion/` y, para la opción A (N fijo),
-  `resultados_llm/n_disparador/` (E28: recomendado 40 / 150 / 400 con la
-  condición de que el resumen describe el arranque). No he tomado ninguna
-  decisión.
+- **Criterio del disparador:** para la opción A (N fijo), **N decidido en
+  E29: 160 / 150 / 400**, con la condición de avisarle al LLM que el resumen
+  es del arranque. Queda por decidir:
+  - si P3 usa la opción A o otra regla de `resultados_llm/calibracion/`;
+  - cómo se le presenta el arranque al LLM;
+  - si se mide la sensibilidad al 90 % (80 / 95 %).
 - **Regla simple de la línea base** (la función de `LLMFalso`): hoy solo
   existe el mecanismo `funcion=` **[decisión, duda 22]**.
 - **Confirmar que `LLMFalso` no mida costo por defecto** (E9).
