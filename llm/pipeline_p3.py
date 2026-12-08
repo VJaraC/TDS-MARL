@@ -266,7 +266,14 @@ def ejecutar_caso(cfg, n, dir_caso, lanzador, cliente, avisar=print):
     tiempos = caso.setdefault("tiempos", {})
     _guardar(dir_caso, caso)
 
+    def cerrar_medicion(contexto=None):
+        """Cierra la medicion de costo diferida (VRAM del modelo y registro): si hubo reinicio, apenas se
+        relanza JADE (al_lanzar), fuera del tiempo descartado; si no, al final del caso."""
+        if cliente.cerrar_medicion():
+            _guardar(dir_caso, caso)
+
     def cerrar(categoria, motivo=None):
+        cerrar_medicion()
         caso["categoria"] = categoria
         caso["motivo"] = motivo
         caso["fin"] = pl.cl.ahora()
@@ -286,6 +293,11 @@ def ejecutar_caso(cfg, n, dir_caso, lanzador, cliente, avisar=print):
             avisar("AVISO: no se pudo precalentar (%s); la carga quedara dentro de la latencia." % pre["motivo"])
     caso["precalentamiento"] = pre
     tiempos["precalentamiento_ms"] = pre.get("tiempo_ms") if pre else None
+    # datos del modelo (version de Ollama, digest): se leen ahora y quedan guardados en el cliente, para que
+    # esas consultas no caigan entre el disparo y la detencion (bitacora E33-E34)
+    ti = time.perf_counter()
+    cliente.info_modelo()
+    tiempos["datos_modelo_ms"] = round((time.perf_counter() - ti) * 1000, 1)
     _guardar(dir_caso, caso)
 
     vigente = cfg["deadline_inicial"]
@@ -319,13 +331,16 @@ def ejecutar_caso(cfg, n, dir_caso, lanzador, cliente, avisar=print):
                 n, d["n_vistas"], d["segundos_desde_lanzamiento"]))
             cliente.pid_java = ctx.get("pid")
             r = cliente.recomendar(resumen, vigente, contexto={"pipeline": "P3", "caso": n, "disparo": k,
-                                                               "corrida": nombre + "_r01", "nombre": cfg["nombre"]})
+                                                               "corrida": nombre + "_r01", "nombre": cfg["nombre"]},
+                                   diferir_cierre=True)
             aplicado = r["llm_deadline_aplicado_ms"]
             disparo["llm"] = r
             disparo["reinicia"] = aplicado != vigente
             caso["disparos"].append(disparo)
             estado_disparo["aplicado"] = aplicado
             _guardar(dir_caso, caso)
+            if aplicado == vigente:                  # JADE sigue igual: no hay apuro, se cierra ya
+                cerrar_medicion()
             avisar("Caso %d: LLM -> %s ms%s (latencia %.1f s): %s" % (
                 n, aplicado, " (RESPALDO: %s)" % r["llm_motivo_respaldo"] if r["llm_uso_respaldo"] else "",
                 r["llm_latencia_ms"] / 1000.0, "se reinicia" if aplicado != vigente else "sin reinicio"))
@@ -335,7 +350,7 @@ def ejecutar_caso(cfg, n, dir_caso, lanzador, cliente, avisar=print):
             n, nombre + "_r01", vigente, ", disparo en N = %d" % cfg["n_efectivo"] if vigilar else ", sin disparo"))
         r = lanzador.correr(nombre, cfg["escenario_archivo"], {"deadline_ms": vigente}, dir_caso / ("jade_" + sufijo),
                             tope_negociacion_min=None, n_disparo=cfg["n_efectivo"] if vigilar else None,
-                            al_disparar=al_disparar if vigilar else None)
+                            al_disparar=al_disparar if vigilar else None, al_lanzar=cerrar_medicion)
         r["deadline_pedido_ms"] = vigente
         r["vigilada"] = vigilar
         r["verificacion"] = _verificar(r, vigente)

@@ -429,8 +429,9 @@ class LanzadorJadeVivo(LanzadorJade):
         self.espera_puertos_s = espera_puertos_s
 
     def correr(self, nombre, escenario, parametros, dir_lote, tope_negociacion_min=None, n_disparo=None,
-               al_disparar=None):
-        """Corre <nombre>_r01. Devuelve un dict con
+               al_disparar=None, al_lanzar=None):
+        """Corre <nombre>_r01. al_lanzar(contexto) se llama una vez, apenas arranca la JVM (contexto =
+        {"pid", "t0_epoch_ms"}); P3 lo usa para terminar trabajo pendiente fuera del tiempo descartado. Devuelve un dict con
         etiqueta, carpeta, estado, motivo, duracion_s, dir_lote, log, plan_vacio, codigo_salida,
         inicio_epoch_ms, fin_epoch_ms, config_log, disparo, detenida, negociaciones_al_detener,
         crudos_detenida, puertos_antes, puertos_despues, lectura (avisos y filas del lector).
@@ -461,11 +462,11 @@ class LanzadorJadeVivo(LanzadorJade):
                 cl.compilar(gen, escribir)
                 self._compilado = True
             return self._correr(c, gen, et, carpeta, dir_lote, escribir, n_disparo, al_disparar,
-                                tope_negociacion_min)
+                                tope_negociacion_min, al_lanzar)
         finally:
             archivo_log.close()
 
-    def _correr(self, c, gen, et, carpeta, dir_lote, escribir, n_disparo, al_disparar, tope):
+    def _correr(self, c, gen, et, carpeta, dir_lote, escribir, n_disparo, al_disparar, tope, al_lanzar=None):
         res = {"etiqueta": et, "carpeta": str(carpeta), "estado": None, "motivo": None, "duracion_s": None,
                "dir_lote": str(dir_lote), "log": None, "plan_vacio": False, "codigo_salida": None,
                "inicio_epoch_ms": None, "fin_epoch_ms": None, "config_log": None, "disparo": None,
@@ -500,6 +501,8 @@ class LanzadorJadeVivo(LanzadorJade):
             proc = subprocess.Popen(cmd, cwd=str(cl.REPO), stdout=salida, stderr=subprocess.STDOUT, **cl.SIN_VENTANA)
             res["pid"] = proc.pid
             try:
+                if al_lanzar is not None:
+                    al_lanzar({"pid": proc.pid, "t0_epoch_ms": t0_ms})
                 while proc.poll() is None:
                     if tmax is not None and time.time() - t0 > tmax * 60:
                         motivo_fin = "colgada"

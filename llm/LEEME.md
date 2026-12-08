@@ -559,6 +559,26 @@ En las corridas base, la negociación N cierra a ~40 s (pequeño), ~80 s
 así que el modelo precalentado sigue cargado. Cada disparo registra
 `segundos_desde_precalentamiento` para comprobarlo.
 
+Para acortar el tramo entre el disparo y la detención (bitácora E34), P3
+saca de ese tramo las consultas a Ollama que no son la recomendación:
+
+- los datos del modelo (versión de Ollama, digest) se leen al precalentar,
+  antes de lanzar JADE (`tiempos.datos_modelo_ms`);
+- la llamada usa `recomendar(..., diferir_cierre=True)`. Los muestreadores
+  se detienen igual al terminar la latencia, así que la ventana medida y
+  `llm_latencia_ms` no cambian respecto de P1. El resumen del costo, la VRAM
+  del modelo (`/api/ps`) y el registro se completan con
+  `cliente.cerrar_medicion()`:
+  - si hubo reinicio, apenas arranca la JVM de la corrida nueva
+    (`al_lanzar` de `LanzadorJadeVivo`);
+  - si no, enseguida;
+  - el momento queda en `marcas_tiempo.medicion_cierre_epoch_ms`.
+
+En este equipo cada consulta a `http://localhost:11434` tarda ~2 s más que a
+`127.0.0.1`: Windows prueba primero `::1` y Ollama escucha solo en IPv4.
+Eso también va dentro de `llm_latencia_ms`, igual en P1, E24, E30 y P3. No
+se cambió la URL, para no romper la comparación (bitácora E34).
+
 ### Uso
 
 ```

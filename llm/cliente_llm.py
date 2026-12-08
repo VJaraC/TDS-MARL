@@ -241,6 +241,7 @@ class ClienteLLM:
         self.version_plantilla = leer_version_plantilla(plantilla)
         self.texto_reintento = leer_plantilla(plantilla_reintento)
         self._info = None
+        self._pendientes = []          # llamadas con diferir_cierre=True aun sin cerrar_medicion()
 
     # -- a definir en cada cliente --
     def _llamar(self, prompt, timeout_s, resumen, deadline_actual):
@@ -281,8 +282,12 @@ class ClienteLLM:
                     % (self.techo_ms, self.tope_negociacion_min)]
         return []
 
-    def recomendar(self, resumen, deadline_actual, contexto=None):
-        """Recomienda DEADLINE_MS a partir del resumen (llm/resumen_logs.py). Devuelve el resultado (dict)."""
+    def recomendar(self, resumen, deadline_actual, contexto=None, diferir_cierre=False):
+        """Recomienda DEADLINE_MS a partir del resumen (llm/resumen_logs.py). Devuelve el resultado (dict).
+
+        diferir_cierre (P3): los muestreadores se detienen igual al terminar la latencia (la ventana medida
+        no cambia), pero el resumen del costo, la VRAM del modelo (una consulta a Ollama) y el registro se
+        dejan para cerrar_medicion(). Mientras tanto llm_costo = None y llm_costo_pendiente = True."""
         marcas = {"llamada_inicio_epoch_ms": _ahora_ms()}
         info = self.info_modelo()
         medicion = mc.Medicion(self.medir_costo, self.intervalo_muestreo_s, self.linea_base_s, self.pid_java,
@@ -320,8 +325,7 @@ class ClienteLLM:
         latencia_ms = round((time.perf_counter() - t0) * 1000, 3)
         marcas["latencia_fin_epoch_ms"] = _ahora_ms()
         medicion.detener()
-        costo = medicion.resultado()
-        costo["vram_modelo_bytes"] = self._vram_modelo() if self.medir_costo else None
+        costo = None if diferir_cierre else self._costo(medicion)
 
         avisos = list(info.get("avisos", [])) + self.avisos_de_configuracion()
         if recomendado is not None and recomendado > AVISO_RESERVA_MS:
@@ -369,9 +373,32 @@ class ClienteLLM:
             "contexto": contexto or {},
         }
         marcas["llamada_fin_epoch_ms"] = _ahora_ms()
+        if diferir_cierre:
+            resultado["llm_costo_pendiente"] = True
+            self._pendientes.append((resultado, medicion))
+            return resultado
         if self.registro is not None:
             self.registro.agregar(resultado)
         return resultado
+
+    def _costo(self, medicion):
+        costo = medicion.resultado()
+        costo["vram_modelo_bytes"] = self._vram_modelo() if self.medir_costo else None
+        return costo
+
+    def cerrar_medicion(self):
+        """Cierra las llamadas hechas con diferir_cierre=True: completa llm_costo (y la VRAM del modelo),
+        marca medicion_cierre_epoch_ms y las agrega al registro. Devuelve los resultados cerrados."""
+        cerrados = []
+        while self._pendientes:
+            resultado, medicion = self._pendientes.pop(0)
+            resultado["llm_costo"] = self._costo(medicion)
+            resultado["llm_costo_pendiente"] = False
+            resultado["marcas_tiempo"]["medicion_cierre_epoch_ms"] = _ahora_ms()
+            if self.registro is not None:
+                self.registro.agregar(resultado)
+            cerrados.append(resultado)
+        return cerrados
 
 
 def _suma(valores):
@@ -520,9 +547,9 @@ class LLMFalso(ClienteLLM):
         self.nombre = nombre or ("valor=%s" % valor if funcion is None else getattr(funcion, "__name__", "funcion"))
         self._n = 0
 
-    def recomendar(self, resumen, deadline_actual, contexto=None):
+    def recomendar(self, resumen, deadline_actual, contexto=None, diferir_cierre=False):
         self._n = 0
-        return super().recomendar(resumen, deadline_actual, contexto)
+        return super().recomendar(resumen, deadline_actual, contexto, diferir_cierre)
 
     def _llamar(self, prompt, timeout_s, resumen, deadline_actual):
         falla = self.fallas[self._n] if self._n < len(self.fallas) else None

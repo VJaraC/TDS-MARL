@@ -654,8 +654,10 @@ class LanzadorSimulado:
         self.llamadas = []
 
     def correr(self, nombre, escenario, parametros, dir_lote, tope_negociacion_min=None, n_disparo=None,
-               al_disparar=None):
+               al_disparar=None, al_lanzar=None):
         g = self.guiones.pop(0)
+        if al_lanzar is not None:
+            al_lanzar({"pid": 4321, "t0_epoch_ms": 1000})
         self.llamadas.append({"nombre": nombre, "deadline": parametros["deadline_ms"], "tope": tope_negociacion_min,
                               "n_disparo": n_disparo})
         et = nombre + "_r01"
@@ -693,10 +695,24 @@ class P3(RepoVivo):
         self.clientes = []
 
     def fabrica(self, valor=None, funcion=None, fallas=()):
+        marcas = self.marcas = {"info": [], "vram": []}
+
+        class Marcado(cll.LLMFalso):
+            """Anota cuando se consultan los datos del modelo y la VRAM (las dos consultas a Ollama que P3 saca
+            del tramo disparo -> detencion)."""
+            def _info_modelo(self):
+                marcas["info"].append(cll._ahora_ms())
+                return super()._info_modelo()
+
+            def _vram_modelo(self):
+                marcas["vram"].append(cll._ahora_ms())
+                return 1
+
         def crear(cfg):
-            c = cll.LLMFalso(valor=valor, funcion=funcion, fallas=fallas, medir_costo=False, linea_base_s=0,
-                             ruta_registro=cfg["_ruta_registro"], tope_negociacion_min=None,
-                             plantilla=cfg["plantilla_ruta"])
+            c = Marcado(valor=valor, funcion=funcion, fallas=fallas, medir_costo=True, linea_base_s=0,
+                        comando_gpu=None, modulo_psutil=None,
+                        ruta_registro=cfg["_ruta_registro"], tope_negociacion_min=None,
+                        plantilla=cfg["plantilla_ruta"])
             self.clientes.append(c)
             return c
         return crear
@@ -755,6 +771,13 @@ class P3(RepoVivo):
         self.assertEqual(caso["descartado"]["segundos"], 0)
         self.assertIsNotNone(caso["tiempos"]["caso_s"])
         self.assertIn("precalentamiento", caso)
+        # datos del modelo leidos antes de lanzar; la medicion se cierra en el mismo caso (sin reinicio)
+        self.assertEqual(len(self.marcas["info"]), 1)
+        self.assertLess(self.marcas["info"][0], caso["corridas"][0]["inicio_epoch_ms"])
+        self.assertIsNotNone(caso["tiempos"]["datos_modelo_ms"])
+        self.assertFalse(llm["llm_costo_pendiente"])
+        self.assertEqual(llm["llm_costo"]["vram_modelo_bytes"], 1)
+        self.assertEqual(len(json.loads((carpeta / "llm_registro.json").read_text(encoding="utf-8"))["llamadas"]), 1)
         self.assertGreaterEqual(caso["disparos"][0]["segundos_desde_precalentamiento"], 0)
         for f in ("p3_config.json", "p3_casos.csv", "p3_tabla.md", "llm_registro.json"):
             self.assertTrue((carpeta / f).is_file(), f)
@@ -785,6 +808,18 @@ class P3(RepoVivo):
         self.assertGreaterEqual(caso["descartado"]["negociaciones"], 5)
         self.assertGreater(caso["descartado"]["segundos"], 0)
         self.assertGreaterEqual(caso["descartado"]["segundos_hasta_relanzar"], caso["descartado"]["segundos"])
+        # las consultas a Ollama quedan fuera del tramo disparo -> detencion: datos del modelo antes de lanzar,
+        # VRAM y registro despues de relanzar
+        llm = caso["disparos"][0]["llm"]
+        self.assertLess(self.marcas["info"][0], ini["inicio_epoch_ms"])
+        self.assertEqual(len(self.marcas["vram"]), 1)
+        self.assertGreaterEqual(self.marcas["vram"][0], rei["inicio_epoch_ms"])
+        self.assertGreaterEqual(llm["marcas_tiempo"]["medicion_cierre_epoch_ms"], rei["inicio_epoch_ms"])
+        self.assertLessEqual(llm["marcas_tiempo"]["llamada_fin_epoch_ms"], ini["detencion_epoch_ms"])
+        self.assertFalse(llm["llm_costo_pendiente"])
+        self.assertIsNotNone(llm["llm_costo"])
+        self.assertEqual(len(json.loads((Path(r["carpeta"]) / "llm_registro.json").read_text(encoding="utf-8"))
+                             ["llamadas"]), 1)
         with open(Path(r["carpeta"]) / "p3_casos.csv", encoding="utf-8") as f:
             fila = next(csv.DictReader(f))
         self.assertEqual((fila["categoria"], fila["hubo_reinicio"], fila["puertos_libres"], fila["configuracion_ok"]),
@@ -838,6 +873,7 @@ class P3(RepoVivo):
         caso = self.correr(self.config(nombre="b"), valor=8000, lanzador=sim)["casos"][0]
         self.assertEqual(caso["categoria"], "puertos_ocupados")
         self.assertIn("siguen ocupados", caso["motivo"])
+        self.assertFalse(caso["disparos"][0]["llm"]["llm_costo_pendiente"])      # se cerro al cerrar el caso
         self.assertEqual(len(sim.llamadas), 1)
         self.assertEqual(sim.llamadas[0]["tope"], None)
 

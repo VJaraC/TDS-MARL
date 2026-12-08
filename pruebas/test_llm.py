@@ -1090,6 +1090,33 @@ class LLMFalsoPruebas(Temporal):
         self.assertLessEqual(m["latencia_inicio_epoch_ms"], m["latencia_fin_epoch_ms"])
         self.assertLessEqual(m["latencia_fin_epoch_ms"], m["llamada_fin_epoch_ms"])
 
+    def test_cierre_diferido(self):
+        """P3: el costo, la VRAM y el registro se cierran despues; la latencia y la ventana medida no cambian."""
+        ruta = self.ruta("diferido.json")
+        llamadas_vram = []
+
+        class ConVram(cl.LLMFalso):
+            def _vram_modelo(self):
+                llamadas_vram.append(cl._ahora_ms())
+                return 123
+        c = ConVram(valor=6000, ruta_registro=ruta, medir_costo=True, linea_base_s=0, comando_gpu=None,
+                    modulo_psutil=None)
+        r = c.recomendar(RESUMEN, 5000, diferir_cierre=True)
+        self.assertEqual((r["llm_costo"], r["llm_costo_pendiente"], llamadas_vram), (None, True, []))
+        self.assertFalse(os.path.exists(ruta))                              # aun no se registra
+        self.assertIsNotNone(r["llm_latencia_ms"])
+        cerrados = c.cerrar_medicion()
+        self.assertEqual(cerrados, [r])
+        self.assertEqual((r["llm_costo_pendiente"], r["llm_costo"]["vram_modelo_bytes"], len(llamadas_vram)),
+                         (False, 123, 1))
+        m = r["marcas_tiempo"]
+        self.assertLessEqual(m["llamada_fin_epoch_ms"], m["medicion_cierre_epoch_ms"])
+        self.assertEqual(len(leer_json(ruta)["llamadas"]), 1)
+        self.assertEqual(c.cerrar_medicion(), [])                           # nada pendiente
+        r2 = c.recomendar(RESUMEN, 5000)                                    # sin diferir: igual que antes
+        self.assertEqual((r2["llm_costo"]["vram_modelo_bytes"], "llm_costo_pendiente" in r2), (123, False))
+        self.assertEqual(len(leer_json(ruta)["llamadas"]), 2)
+
     def test_linea_de_comandos(self):
         armar_corrida(self.ruta("corrida"), negociaciones_ejemplo())
         salida = io.StringIO()

@@ -3283,7 +3283,114 @@ tiempo del resultado:
   promedio). En este equipo, la llamada no compitió de forma visible con la
   negociación. Es una sola medición.
 
-## Pendientes y decisiones abiertas (al 2026-12-08, después de E33)
+## 2026-12-08 · E34. P3: tiempo del cliente fuera de la latencia
+
+### Encargo (**[decisión]**, del usuario)
+
+- Reducir en P3 los ~7 s de E33:
+  - leer los datos del modelo al precalentar;
+  - cerrar la medición de la GPU después de detener y relanzar JADE.
+- No cambiar cómo se mide la latencia del LLM, para que siga siendo
+  comparable con P1, E24 y E30.
+- Pruebas sin JADE ni Ollama, commit y bitácora.
+- El push lo hace el usuario.
+
+### Causa de los ~7 s (**[ejecutado]**, sin Ollama ni JADE)
+
+- Los muestreadores son rápidos: nvidia-smi y psutil tardan menos de
+  0,02 s en arrancar y en detenerse. La línea base de la GPU dura su
+  1,0 s fijo.
+- **Cada consulta HTTP a `http://localhost` tarda ~2,05 s más que a
+  `127.0.0.1`.**
+  - Se probó con un servidor propio que escucha solo en 127.0.0.1:
+    2,07 s y 2,05 s con `localhost`, 0,001 s con `127.0.0.1`.
+  - `localhost` se resuelve primero a `::1` (IPv6), y Ollama escucha solo
+    en 127.0.0.1:11434 (`Get-NetTCPConnection`).
+  - **[deducido]** Windows intenta `::1`, espera ~2 s y recién después
+    prueba IPv4.
+- Eso explica E33 casi al milisegundo:
+
+  | Tramo | Medido | Explicación |
+  |---|---:|---|
+  | antes de la llamada | 5,2 s | 2 consultas de datos del modelo (`/api/version`, `/api/tags`) ≈ 4,1 s, más la línea base de 1 s |
+  | después de la llamada | 2,1 s | 1 consulta de la VRAM (`/api/ps`) |
+
+### Hallazgo: la latencia incluye ~2 s de conexión (**[ejecutado]**)
+
+La misma demora está **dentro** de `llm_latencia_ms`, porque la llamada a
+`/api/chat` también va a `localhost`. En los registros guardados, la
+diferencia entre la latencia de cada intento y el `total_ms` que informa
+Ollama es:
+
+| Registro | Intentos | Diferencia |
+|---|---:|---|
+| comparación v3 (E21), qwen3 y phi4-mini | 135 + 135 | mediana 2,03 s (2,01–2,08) |
+| sonda v3 | 27 + 27 | mediana 2,04 s |
+| comparación v4 (E24) | 135 | mediana 2,04 s (2,01–2,07) |
+| aviso de arranque (E30), v4 y v5 | 90 + 90 | mediana 2,04 s (2,01–2,08) |
+| P1, verificación (E27) | 1 | 2,02 s |
+| P3, verificación (E33) | 1 | 2,03 s |
+
+- Es casi constante, así que las latencias siguen siendo comparables entre
+  sí.
+- Pero todas las latencias informadas hasta ahora tienen ~2 s de conexión
+  que no son del modelo. Por ejemplo, en E33 fueron 11,4 s, de los que
+  Ollama informa 9,4 s.
+- Como pidió el usuario, **no se cambió la URL** (`http://localhost:11434`
+  en `cliente_llm`, `comparar_modelos` y `pipeline_p1`): cambiarla rompería
+  la comparación.
+- Cómo informarlo en la tesis queda como decisión del usuario.
+
+### Lo hecho (**[ejecutado]**)
+
+- **`llm/cliente_llm.py`:**
+  - `recomendar(..., diferir_cierre=False)`. Con `True`, los muestreadores
+    se detienen **igual** al terminar la latencia, así que la ventana
+    medida y `llm_latencia_ms` no cambian. El resumen del costo, la VRAM
+    del modelo y el registro quedan pendientes (`llm_costo` = null,
+    `llm_costo_pendiente` = true).
+  - `cerrar_medicion()` los completa y anota
+    `marcas_tiempo.medicion_cierre_epoch_ms`.
+  - Sin `diferir_cierre`, todo funciona igual que antes (P1, comparar
+    modelos).
+  - Nota: el encargo decía "cerrar la medición de la GPU después". Lo que se
+    difiere es el cierre (resumen, VRAM y registro), no el muestreo. Seguir
+    muestreando hasta relanzar habría cambiado la ventana medida y el costo
+    no sería comparable con P1.
+- **`llm/pipelines.py`:** `LanzadorJadeVivo.correr(..., al_lanzar=None)`,
+  que se llama una vez apenas arranca la JVM.
+- **`llm/pipeline_p3.py`:**
+  - lee `cliente.info_modelo()` después de precalentar y antes de lanzar
+    JADE (`tiempos.datos_modelo_ms`). Queda guardado en el cliente;
+  - llama a `recomendar(..., diferir_cierre=True)`;
+  - cierra la medición:
+    - sin reinicio, enseguida (JADE sigue con el mismo deadline, no hay
+      apuro);
+    - con reinicio, en `al_lanzar` de la corrida nueva;
+    - en cualquier otro final, al cerrar el caso.
+- **[deducido]** Con esto, entre el disparo y la detención quedan solo la
+  línea base de la GPU (1 s) y la latencia. En E33 habrían sido ~12,4 s en
+  vez de 18,6. No se midió con JADE real.
+- La línea base de 1 s se dejó como está, porque el encargo no la
+  mencionaba.
+
+### Pruebas
+
+- Nueva `test_cierre_diferido` (`pruebas/test_llm.py`):
+  - con `diferir_cierre`, no hay costo, consulta de VRAM ni registro;
+  - `cerrar_medicion` los completa una sola vez;
+  - sin diferir, todo funciona igual que antes.
+- Pruebas de P3 con un `LLMFalso` que anota cuándo se consultan los datos
+  del modelo y la VRAM:
+  - datos del modelo antes del lanzamiento;
+  - con reinicio, la VRAM y el cierre después del lanzamiento de la
+    reiniciada, y el fin de la llamada antes de la detención;
+  - sin reinicio y con puertos ocupados, la medición queda cerrada.
+  - El registro tiene 1 llamada.
+- Suite completa con `TDS_CORRIDAS`: 217 pruebas OK (1 omitida).
+- `git diff --exit-code 41eedc7 -- '*.java'` vacío.
+
+## Pendientes y decisiones abiertas (al 2026-12-08, después de E34)
 
 ### Decide el usuario
 
@@ -3315,10 +3422,16 @@ tiempo del resultado:
   El tiempo descartado se registra de dos formas (hasta la detención y
   hasta el relanzamiento, E32); falta decidir cuál se informa en la tesis
   (E20).
-- **P3, tiempo del cliente fuera de la latencia (E33):** ~7 s por llamada
-  (datos del modelo, línea base de la GPU y cierre de la medición) en que
-  JADE sigue con el deadline viejo. Decidir si se reduce (por ejemplo,
-  leyendo los datos del modelo al precalentar) o se deja y se informa.
+- ~~**P3, tiempo del cliente fuera de la latencia (E33)**~~: **reducido en
+  E34** (datos del modelo al precalentar; VRAM y registro después de
+  relanzar). Queda 1 s de línea base de la GPU; no se ha medido con JADE
+  real.
+- **Latencia con ~2 s de conexión (E34):** todas las latencias medidas
+  (E21, E24, E27, E30, E33) incluyen ~2,03 s de la demora de Windows con
+  `localhost` (Ollama escucha solo en IPv4). Decidir cómo se informa en la
+  tesis: tal cual, restándola o con el `total_ms` de Ollama. Si se cambia la
+  URL a `127.0.0.1`, las mediciones nuevas dejan de ser comparables con
+  las anteriores.
 - **P3:** cuántas repeticiones y en qué escenarios para la tesis. Está
   construido y verificado (E31–E33).
 - **P2:** si se autoriza tocar Java (`ShovelAgent.java:412` y `:461`, más el
