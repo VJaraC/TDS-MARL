@@ -3190,7 +3190,100 @@ Resultados:
 
 Es verificación, no un resultado de la tesis.
 
-## Pendientes y decisiones abiertas (al 2026-12-08, después de E32)
+## 2026-12-08 · E33. Pipeline P3, etapa 3: corrida real de verificación
+
+**Es verificación, no un resultado de la tesis.** La recomendación de qwen3
+en N puede depender de la redacción del prompt (E30): una frase que no
+aplicaba cambió respuestas. Por eso el deadline que salió aquí (8000) no es
+evidencia de nada, ni tampoco las toneladas de la corrida reiniciada.
+
+### Encargo (**[decisión]**, del usuario)
+
+- Autorizó 1 corrida real: pequeño, 1 repetición, qwen3, con
+  `python -m llm.pipeline_p3 --escenario pequeno --repeticiones 1 --nombre verif`.
+- Si algo fallaba (puertos, lectura en vivo), había que reportarlo sin
+  buscar un rodeo.
+
+### Antes de lanzar (**[ejecutado]**)
+
+- No había Java corriendo.
+- 1099 y 7778 estaban libres.
+- Ollama estaba arriba (11434).
+- No había programas pesados abiertos aparte de la app de Claude.
+
+### Resultado (**[ejecutado]**)
+
+Carpeta: `corridas/_p3/verif_20261208_180824/` (ignorada por git).
+Categoría: **`reinicio`**.
+
+| | |
+|---|---|
+| Reinicio | **sí**: qwen3 recomendó 8000 ms (vigente 5000), 1 intento, sin respaldo, plantilla v4 |
+| Disparo | en la negociación **40**, a los **49,1 s** del lanzamiento y **0,09 s** después del cierre de esa negociación en el CSV; se habían leído 41 |
+| Resumen | vio **exactamente 40** negociaciones, `en_curso`, 0,7 min de negociación. Parámetros desde la línea del log. 5 palas y 15 camiones desde el `.owl`. 653 tokens estimados (1404 reales en el prompt) |
+| Precalentamiento → disparo | **55,6 s** (precalentar tomó 4,4 s). La carga del modelo en la llamada fue de 5 ms: seguía cargado |
+| Latencia del LLM | **11,4 s**: 5,3 s leyendo el prompt y 4,1 s generando 273 tokens |
+| CPU de Java mientras respondía el LLM | promedio **2,2 %**, máximo **28,5 %** (100 % = 1 núcleo; hay 12). RAM de Java ~260 MiB |
+| GPU durante la llamada | uso promedio 72 %, VRAM 3,5 GiB, ~794 J estimados |
+| Puertos al detener | **1099 y 7778 libres** de inmediato (espera 0,0 s). Libres también antes de lanzar la reiniciada y al terminar |
+| Lo descartado | **67,8 s** y **63 negociaciones** (la corrida detenida). Relanzamiento 0,05 s después de la detención |
+| Corrida reiniciada | 8000 ms, no vigilada (sin disparo), OK en 48,2 min: 25 452 t, 0 solapes en las 5 palas, válida |
+| Duración total del caso | **49,4 min** (18:08:28 → 18:57:54) |
+
+### Verificación de la configuración (**[ejecutado]**)
+
+- **Corrida detenida** (`p3_pequeno_verif_c01_ini_r01`), con la línea
+  `[ConfiguracionCorrida]` del log:
+  - `deadline_ms` = 5000, origen `propiedad`;
+  - tope = `sin tope` (null), origen `propiedad`;
+  - `verificacion.ok` = true.
+  - Como se esperaba, no dejó carpeta en `corridas/`. Sus CSV crudos
+    (negotiations, messages, schedules) están en `jade_ini/crudos_detenida/`.
+- **Corrida reiniciada** (`p3_pequeno_verif_c01_rei_r01`):
+  - en `configuracion.json`: `deadline_ms` = 8000, `tope_negociacion_min` =
+    null (los dos con origen `propiedad`) y `usar_plan_inicial_fijo` =
+    false;
+  - la línea del log dice lo mismo.
+- **Lectura en vivo:**
+  - empezó 1,0 s después del lanzamiento, aunque el CSV de una corrida
+    anterior existía (Java lo borró);
+  - 0 filas malas, 0 filtradas, sin reinicios del lector.
+  - Es la primera vez que se lee el CSV mientras el Java real lo escribe
+    en Windows, y funcionó.
+- `git diff --exit-code 41eedc7 -- '*.java'` vacío.
+
+### Hallazgo: tiempo del cliente fuera de la latencia (**[ejecutado]**)
+
+Del disparo a la detención pasaron **18,6 s**, no 11,4. Según las marcas de
+tiempo del resultado:
+
+| Tramo | Segundos |
+|---|---:|
+| antes de la llamada: datos del modelo (`info_modelo`) y línea base de la GPU (1 s) | 5,2 |
+| latencia del LLM | 11,4 |
+| después: cerrar la medición y leer la VRAM del modelo | 2,1 |
+
+- En P1 esto no importa.
+- En P3, JADE sigue negociando durante esos ~7 s de más. Eso alarga el
+  tiempo descartado y deja más negociaciones con el deadline viejo.
+- **[deducido]** Se podría reducir, por ejemplo leyendo los datos del modelo
+  al precalentar. Queda como decisión del usuario.
+- No se cambió nada: la verificación era con el código tal cual.
+
+### Interpretación (**[deducido]**)
+
+- El flujo completo funciona con JADE y qwen3 reales:
+  - disparo en N;
+  - resumen con exactamente N;
+  - recomendación;
+  - detención limpia, con los puertos liberados;
+  - relanzamiento con el deadline nuevo y sin tope;
+  - corrida final válida.
+- La CPU de Java mientras responde el LLM fue baja (2,2 % de un núcleo en
+  promedio). En este equipo, la llamada no compitió de forma visible con la
+  negociación. Es una sola medición.
+
+## Pendientes y decisiones abiertas (al 2026-12-08, después de E33)
 
 ### Decide el usuario
 
@@ -3222,6 +3315,12 @@ Es verificación, no un resultado de la tesis.
   El tiempo descartado se registra de dos formas (hasta la detención y
   hasta el relanzamiento, E32); falta decidir cuál se informa en la tesis
   (E20).
+- **P3, tiempo del cliente fuera de la latencia (E33):** ~7 s por llamada
+  (datos del modelo, línea base de la GPU y cierre de la medición) en que
+  JADE sigue con el deadline viejo. Decidir si se reduce (por ejemplo,
+  leyendo los datos del modelo al precalentar) o se deja y se informa.
+- **P3:** cuántas repeticiones y en qué escenarios para la tesis. Está
+  construido y verificado (E31–E33).
 - **P2:** si se autoriza tocar Java (`ShovelAgent.java:412` y `:461`, más el
   verificador) y el mecanismo para cambiar el deadline en vivo: archivo o
   mensaje JADE (E20).
@@ -3256,17 +3355,17 @@ Es verificación, no un resultado de la tesis.
 ### Hago yo
 
 - **Construir los pipelines en el orden P1 → P3 → P2** (E20), cuando el usuario
-  lo pida. **P1: hecho** (E25–E27). **P3: construido** (E31–E32); falta la
-  corrida real de verificación (P3-3), con autorización del usuario. P2 debe
-  seguir el patrón de `llm/pipelines.py`. El script de tiempo de viaje y t/h quedó fuera del
+  lo pida. **P1: hecho** (E25–E27). **P3: hecho y verificado** (E31–E33).
+  P2 debe seguir el patrón de `llm/pipelines.py`. El script de tiempo de viaje y t/h quedó fuera del
   encargo de P1.
 - **Script de evaluación de tiempo de viaje de la flota y t/h** desde
   `plan_inicial.csv` (definición aprobada en E19; no implementado).
 - ~~**Al construir P3:** si el LLM devuelve exactamente el deadline vigente,
   no se reinicia~~: **hecho en E32** (`sin_reinicio`).
 - **Medir la contención con JADE**: el modelo elegido respondiendo mientras
-  corre una negociación (`pid_java`). P3 ya lo registra (E32); la primera
-  medición real será la verificación P3-3.
+  corre una negociación (`pid_java`). Primera medición real en E33: CPU de
+  Java 2,2 % promedio (máx. 28,5 % de un núcleo) durante 11,4 s. Es una sola
+  medición.
 - **Cliente contra Ollama real: hecho** (E16 y E17). Versión, digest,
   tiempos, tokens y `num_ctx` funcionan; la descarga con `keep_alive` 0
   funcionó entre modelos. Lo único sin probar es `think`, porque ningún
@@ -3274,11 +3373,8 @@ Es verificación, no un resultado de la tesis.
 
 **No probado todavía** (**[deducido]** que funciona, sin comprobarlo):
 
-- El monitor en vivo durante una corrida real de JADE: solo reproduciendo
-  archivos ya escritos, en trozos, y con el java falso en vivo (E31–E32).
-  Se probará en P3-3.
-- La lectura del CSV mientras Java lo escribe en Windows. **[deducido]** Java
-  abre el archivo permitiendo lectura compartida; no se comprobó.
+- ~~El monitor en vivo con JADE real y la lectura del CSV mientras Java lo
+  escribe en Windows~~: **comprobados en E33**.
 - Una corrida que cruce un cambio de horario (afectaría el cálculo del
   desfase de la captura, E5).
 
