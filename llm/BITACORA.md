@@ -3390,7 +3390,29 @@ Ollama es:
 - Suite completa con `TDS_CORRIDAS`: 217 pruebas OK (1 omitida).
 - `git diff --exit-code 41eedc7 -- '*.java'` vacío.
 
-## Pendientes y decisiones abiertas (al 2026-12-08, después de E34)
+## 2026-12-08 · E35. Decisión: URL de Ollama y latencias que se informan
+
+### Decisión (**[decisión]**, del usuario)
+
+- Antes de los experimentos de la tesis se cambiará la URL de Ollama a
+  `http://127.0.0.1` (puerto 11434). **No ahora**: la URL sigue siendo
+  `http://localhost:11434` en `cliente_llm`, `comparar_modelos` y
+  `pipeline_p1` (y P3, que usa la de `cliente_llm`).
+- Las corridas y rondas E21–E33 son **pruebas y verificaciones, no
+  resultados**. Que su latencia incluya ~2 s de conexión (E34) no afecta a
+  la tesis.
+- En la tesis se informarán **dos latencias**:
+  - la de Ollama (`total_duration`, guardada como `llm_ollama.total_ms` en
+    cada intento);
+  - la total de punta a punta (`llm_latencia_ms`).
+
+### Pendiente asociado (**[deducido]**)
+
+- Al cambiar la URL, hay que revisar dos cosas:
+  - que las tablas y los resúmenes muestren las dos latencias;
+  - que `llm_latencia_ms` incluya todos los intentos, como ahora.
+
+## Pendientes y decisiones abiertas (al 2026-12-08, después de E35)
 
 ### Decide el usuario
 
@@ -3426,12 +3448,10 @@ Ollama es:
   E34** (datos del modelo al precalentar; VRAM y registro después de
   relanzar). Queda 1 s de línea base de la GPU; no se ha medido con JADE
   real.
-- **Latencia con ~2 s de conexión (E34):** todas las latencias medidas
-  (E21, E24, E27, E30, E33) incluyen ~2,03 s de la demora de Windows con
-  `localhost` (Ollama escucha solo en IPv4). Decidir cómo se informa en la
-  tesis: tal cual, restándola o con el `total_ms` de Ollama. Si se cambia la
-  URL a `127.0.0.1`, las mediciones nuevas dejan de ser comparables con
-  las anteriores.
+- ~~**Latencia con ~2 s de conexión (E34)**~~: **decidido en E35**. La URL
+  pasará a `http://127.0.0.1` antes de los experimentos de la tesis (no
+  ahora). E21–E33 son pruebas, no resultados. Se informarán dos latencias:
+  la de Ollama (`total_duration`) y la de punta a punta.
 - **P3:** cuántas repeticiones y en qué escenarios para la tesis. Está
   construido y verificado (E31–E33).
 - **P2:** si se autoriza tocar Java (`ShovelAgent.java:412` y `:461`, más el
@@ -3471,6 +3491,9 @@ Ollama es:
   lo pida. **P1: hecho** (E25–E27). **P3: hecho y verificado** (E31–E33).
   P2 debe seguir el patrón de `llm/pipelines.py`. El script de tiempo de viaje y t/h quedó fuera del
   encargo de P1.
+- **Antes de los experimentos de la tesis:** cambiar la URL de Ollama a
+  `http://127.0.0.1:11434` (defectos de `cliente_llm`, `comparar_modelos`
+  y `pipeline_p1`) y mostrar las dos latencias en las tablas (E35).
 - **Script de evaluación de tiempo de viaje de la flota y t/h** desde
   `plan_inicial.csv` (definición aprobada en E19; no implementado).
 - ~~**Al construir P3:** si el LLM devuelve exactamente el deadline vigente,
