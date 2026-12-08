@@ -34,6 +34,7 @@ from llm import cliente_llm as cl  # noqa: E402
 from llm import comparar_modelos as cm  # noqa: E402
 from llm import disparador as dp  # noqa: E402
 from llm import medicion_costo as mc  # noqa: E402
+from llm import prueba_aviso_arranque as pa  # noqa: E402
 from llm import resumen_logs as rl  # noqa: E402
 
 ENCABEZADO_CRUDO = ("timestamp,agent,inicioNegociacion,finNegociacion,conversationId,content, duracion, "
@@ -1615,6 +1616,87 @@ class AnalisisNDisparador(Temporal):
         self.assertEqual(svg.count("<path "), 2)                  # una linea por corrida
         with self.assertRaises(ValueError):
             an.analizar(self.ruta("vacia"), avisar=lambda m: None)
+
+
+class AvisoArranque(Temporal):
+    """llm/prueba_aviso_arranque.py: plantilla v4 contra v5 (aviso de arranque), con el LLM falso."""
+    CORTES = {"pequeno": 4, "mediano": 5}
+
+    def armar(self):
+        armar_corrida(self.ruta("corr", "base_pequeno_r01"), negociaciones_ejemplo())                # 12
+        armar_corrida(self.ruta("corr", "base_mediano_r01"), negs_con_eventos(BANDERAS, "disconfirm"),
+                      escenario="datosShovelTrucksMediano.owl")                                     # 16
+        return self.ruta("corr")
+
+    def test_plantilla_v5(self):
+        resumen = {"motivo_fin_negociacion": "en_curso"}
+        v4 = cl.LLMFalso(valor=5000, plantilla=pa.PLANTILLAS["v4"], **SIN_COSTO)
+        v5 = cl.LLMFalso(valor=5000, plantilla=pa.PLANTILLAS["v5"], **SIN_COSTO)
+        self.assertEqual((v4.version_plantilla, v5.version_plantilla), ("v4", "v5"))
+        p4, p5 = v4.armar_prompt(resumen, 5000), v5.armar_prompt(resumen, 5000)
+        aviso = ("Si motivo_fin_negociacion es 'en_curso', el resumen cubre solo las primeras negociaciones de la "
+                 "corrida. Al comienzo suelen concentrarse las negociaciones que llegan al deadline y los DISCONFIRM, "
+                 "por lo que pct_llega_deadline y pct_disconfirm suelen ser mayores que al final de la corrida. ")
+        self.assertNotIn("suelen ser mayores", p4)
+        self.assertEqual(p5.replace(aviso, ""), p4)              # la v5 es la v4 mas el aviso, nada mas
+
+    def test_preparar(self):
+        items = pa.preparar(self.armar(), self.CORTES)
+        self.assertEqual([(i["corrida"], i["corte"], i["n"], i["total"], i["resumen"]["cobertura"]["negociaciones_vistas"],
+                           i["resumen"]["motivo_fin_negociacion"], i["resumen"]["plan"] is None) for i in items],
+                         [("base_mediano_r01", "N", 5, 16, 5, "en_curso", True),
+                          ("base_mediano_r01", "100", 16, 16, 16, "negociacion_completa", False),
+                          ("base_pequeno_r01", "N", 4, 12, 4, "en_curso", True),
+                          ("base_pequeno_r01", "100", 12, 12, 12, "negociacion_completa", False)])
+        with self.assertRaises(ValueError):
+            pa.preparar(self.ruta("corr"), {"pequeno": 12, "mediano": 5})       # N debe ser < total
+        with self.assertRaises(ValueError):
+            pa.preparar(self.ruta("corr"), {"pequeno": 4})                       # falta el N del mediano
+
+    def test_ronda_y_analisis(self):
+        items = pa.preparar(self.armar(), self.CORTES)
+
+        def v4(resumen, deadline):
+            return 7000 if resumen["motivo_fin_negociacion"] == "en_curso" else 6000
+
+        def v5(resumen, deadline):
+            return 4500 if resumen["motivo_fin_negociacion"] == "en_curso" else 6000
+        clientes = {"v4": cl.LLMFalso(funcion=v4, plantilla=pa.PLANTILLAS["v4"], **SIN_COSTO),
+                    "v5": cl.LLMFalso(funcion=v5, plantilla=pa.PLANTILLAS["v5"], **SIN_COSTO)}
+        filas = pa.correr(clientes, items, repeticiones=2)
+        self.assertEqual(len(filas), 2 * 4 * 2)
+        self.assertEqual([f["primera_llamada"] for f in filas].count(True), 1)
+        self.assertEqual({f["plantilla_version"] for f in filas if f["plantilla"] == "v5"}, {"v5"})
+        c = {(x["plantilla"], x["corrida"]): x for x in pa.por_corrida(filas)}
+        x = c[("v4", "base_pequeno_r01")]
+        self.assertEqual((x["rec_n"], x["rec_100"], x["dif_n_menos_100"], x["sube_en_n"], x["estable_n"]),
+                         (7000, 6000, 1000, True, True))
+        x = c[("v5", "base_mediano_r01")]
+        self.assertEqual((x["rec_n"], x["dif_n_menos_100"], x["sube_en_n"], x["n"]), (4500, -1500, False, 5))
+        e = pa.por_escenario(pa.por_corrida(filas))
+        self.assertEqual((e[("v4", "pequeno")]["suben_n"], e[("v5", "pequeno")]["suben_n"]), (1, 0))
+        self.assertEqual(pa.control_100(filas), (4, []))
+        otra = [dict(f, recomendacion=5500) if (f["plantilla"], f["corte"], f["repeticion"]) == ("v5", "100", 2)
+                else f for f in filas]
+        self.assertEqual(pa.control_100(otra)[1], [("base_mediano_r01", 2, 6000, 5500), ("base_pequeno_r01", 2, 6000, 5500)])
+        self.assertIn("Difieren en 2 de 4 pares", pa.tabla_md(otra, {"cortes_n": self.CORTES}))
+
+    def test_menciones_y_salidas(self):
+        self.assertTrue(pa.menciona_arranque("Como el resumen esta en_curso, los valores del arranque son altos"))
+        self.assertTrue(pa.menciona_arranque("Son las primeras negociaciones"))
+        self.assertFalse(pa.menciona_arranque("El 60 % llega al deadline: conviene subirlo"))
+        items = pa.preparar(self.armar(), self.CORTES)
+        clientes = {k: cl.LLMFalso(valor=6000, plantilla=v, **SIN_COSTO) for k, v in pa.PLANTILLAS.items()}
+        salida = self.ruta("salida")
+        pa.escribir_salidas(salida, pa.correr(clientes, items, 1), {"cortes_n": self.CORTES, "modelo": "falso"})
+        self.assertEqual(sorted(os.listdir(salida)), ["parametros.json", "por_corrida.csv", "respuestas.csv", "tabla.md"])
+        with open(os.path.join(salida, "conclusion.md"), "w", encoding="utf-8") as f:
+            f.write("## Conclusion de prueba")
+        self.assertEqual(pa.main(["--analizar", salida]), 0)
+        with open(os.path.join(salida, "tabla.md"), encoding="utf-8") as f:
+            tabla = f.read()
+        self.assertLess(tabla.index("## Conclusion de prueba"), tabla.index("## Por escenario"))
+        self.assertIn("Iguales en los 2 pares", tabla)
 
 
 def a_negs(carpeta):

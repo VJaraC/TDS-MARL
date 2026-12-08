@@ -185,3 +185,31 @@ python3 -m llm.analisis_n_disparador --corridas "<carpeta con base_*>" --salida 
 | `fase_y_candidatos.csv` | Una fila por corrida × N candidato (`cada_n` de la grilla, fin de la fase inicial, recomendado, "cerca" con ±2 pp): tasas en N y finales. |
 | `curvas.csv` | Las tasas según N, ~200 puntos por corrida (espaciados en escala logarítmica). |
 | `graficos/<escenario>_<tasa>.svg` | Cada tasa según N, una línea por corrida, con la banda del valor final ±2 pp y el fin de la fase inicial. |
+
+## `aviso_arranque/`: aviso de "arranque" en la plantilla, v4 contra v5 (E30)
+
+Prueba si la plantilla v5 (`llm/plantillas/prompt_deadline_v5.txt`: la v4 más
+un aviso de que, con `motivo_fin_negociacion` "en_curso", `pct_llega_deadline`
+y `pct_disconfirm` suelen ser mayores que al final) cambia lo que recomienda
+qwen3 cuando ve solo las primeras N negociaciones (N = 40 / 150 / 400, E29).
+Las 15 corridas base, cortadas en N y al 100 %, con las dos plantillas y 3
+repeticiones: 180 llamadas (~32 min). Al 100 % el aviso no aplica, así que
+v4 y v5 deberían dar lo mismo (control).
+
+**Comando:**
+
+```
+python3 -m llm.prueba_aviso_arranque --corridas "<carpeta con base_*>" --salida resultados_llm/aviso_arranque --registros resultados_llm/registros_locales/aviso_arranque
+python3 -m llm.prueba_aviso_arranque --analizar resultados_llm/aviso_arranque   # rehace tabla.md sin Ollama
+```
+
+| Archivo | Contenido |
+|---|---|
+| `tabla.md` | **Conclusión en lenguaje simple** (copiada de `conclusion.md`), tabla por escenario, control al 100 %, tabla por corrida y 4 justificaciones de la v5 en N. |
+| `conclusion.md` | La conclusión, escrita a mano después de leer las justificaciones; `--analizar` la pone al comienzo de `tabla.md`. |
+| `respuestas.csv` | Una fila por llamada, con la justificación completa (sin cortar a 300 caracteres). |
+| `por_corrida.csv` | Una fila por corrida y plantilla: recomendado en N y al 100 % (mediana de las repeticiones), diferencia, si sube en N, estabilidad y menciones del arranque. |
+| `parametros.json` | Modelo, cortes, repeticiones, versiones de las plantillas y de Ollama, duración. |
+
+Los registros completos (prompt, respuesta cruda y costo de cada llamada,
+2,6 MB) están en `registros_locales/aviso_arranque/`, ignorada por git.

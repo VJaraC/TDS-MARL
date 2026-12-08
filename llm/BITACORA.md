@@ -2827,7 +2827,132 @@ Tabla completa en `resultados_llm/comparacion_modelos_v4/comparacion_e21_e24.md`
 - Pendiente aparte: el 90 % es una convención (propuesta en E10). No se
   midió cuánto cambia N con 80 % o 95 %.
 
-## Pendientes y decisiones abiertas (al 2026-12-08, después de E29)
+## 2026-12-08 · E30. Aviso de "arranque" en la plantilla: v4 contra v5 (ronda con qwen3)
+
+### Encargo (**[decisión]**, del usuario)
+
+- Probar una plantilla v5, una sola para P1/P2/P3, con un aviso para el
+  resumen cortado (`motivo_fin_negociacion` "en_curso"). Rama `llm-p3`, sin
+  `.java`, sin JADE y sin push.
+- Ronda con qwen3 (temperatura 0, semilla 42, como E24): las 15 corridas
+  base cortadas en N = 40/150/400 (E29) y al 100 %, con v4 y v5, 3
+  repeticiones.
+- Medir: recomendado en N y al 100 %, su diferencia, si en N sube respecto
+  de 5000, v4 contra v5, y 3–4 justificaciones de la v5 en N.
+- Al aprobar, el usuario agregó:
+  - un control: al 100 % la v4 y la v5 deberían dar lo mismo; si difieren,
+    reportarlo;
+  - si la v5 resulta mejor, reemplaza a la v4 como plantilla única. Eso se
+    hará en otro paso, con su aprobación; no conviven dos plantillas.
+
+### Revisión de la frase antes de aprobar (**[leído]** / **[ejecutado]**)
+
+- **"en_curso" → solo las primeras negociaciones:** lo respalda el código.
+  Se marca así cuando el resumen se corta (`resumen_logs.py:427-433`) y en
+  vivo (`resumir`, `:486`). Las 15 corridas completas traen
+  `"negociacion_completa"`.
+  - Detalle: por línea de comandos, un CSV suelto queda marcado `en_curso`
+    aunque esté completo (`:609`). No afecta a los pipelines.
+- **"Al comienzo se concentran":** no lo dice el código, es una medición.
+  Viene de las 15 corridas base con `DEADLINE_MS` 5000 (E10, E12, E28), y la
+  causa no está verificada (E12).
+- **"serán mayores":** en los N elegidos se cumple en 15 de 15 corridas
+  ("llega" 27,5–64 % frente a 0,8–5,5 %; DISCONFIRM 17,5–42,7 % frente a
+  0,5–3,1 %), pero los datos respaldan "suelen ser", no "serán".
+- **[decisión]** Dos ajustes aprobados: "suelen ser mayores" y nombrar los
+  campos `pct_llega_deadline` y `pct_disconfirm`. No se toca nada sobre "sin
+  propuesta válida".
+
+### Lo hecho (**[ejecutado]**)
+
+- **`llm/plantillas/prompt_deadline_v5.txt`:** la v4 más el aviso, después
+  de la definición de `tramos`. Texto que recibe el modelo:
+  "Si motivo_fin_negociacion es 'en_curso', el resumen cubre solo las
+  primeras negociaciones de la corrida. Al comienzo suelen concentrarse las
+  negociaciones que llegan al deadline y los DISCONFIRM, por lo que
+  pct_llega_deadline y pct_disconfirm suelen ser mayores que al final de la
+  corrida."
+  - Una prueba comprueba que, quitando el aviso, el prompt v5 es idéntico
+    al v4.
+  - `prompt_deadline.txt` (v4) sigue siendo la plantilla vigente.
+- **`llm/prueba_aviso_arranque.py`** (nuevo):
+  - usa el cliente y `comparar_modelos` (`verificar_ollama`,
+    `descargar_modelos_cargados`) sin modificarlos;
+  - el corte N es el de `comparar_modelos` (`resumir_corrida` con fracción
+    N / total), y se comprueba que vea exactamente N negociaciones
+    "en_curso";
+  - `--analizar` rehace `tabla.md` desde `respuestas.csv` y pone al
+    comienzo `conclusion.md`, escrita a mano.
+- **Ronda** de 16:50:25 a 17:22:47 (1.936 s): **180 llamadas**, todas
+  válidas al primer intento, sin reintentos ni respaldo.
+  - PC limpio antes de lanzar: solo la app de Claude abierta, GPU con 399 MiB
+    y 6 %, Ollama 0.40.21 sin modelos cargados.
+  - Prompt: mediana de 1.609 tokens con v4 y 1.684 con v5.
+  - Salidas en `resultados_llm/aviso_arranque/` (120 KB). Registros
+    completos en `resultados_llm/registros_locales/aviso_arranque/`
+    (2,6 MB, ignorados).
+  - Corregido después de la ronda: `parametros.json` guardaba la ruta de las
+    plantillas sin `llm/`. Se arregló en el script y en el archivo.
+
+### Resultados (**[ejecutado]**, mediana de las 3 repeticiones por corrida)
+
+| Escenario | En N, v4 | En N, v5 | Suben en N (v4 → v5) | Al 100 %, v4 | Al 100 %, v5 |
+|---|---|---|---|---|---|
+| Pequeño | 8.000 | 8.000 | 4 → 5 de 5 | 8.000 | 4.000 [3.000–4.000] |
+| Mediano | 4.000 | 4.000 | 0 → 0 de 5 | 4.000 | 4.000 |
+| Grande | 4.000 [4.000–8.000] | 7.000 [4.000–8.000] | 1 → 3 de 5 | 4.000 [3.000–8.000] | 8.000 |
+
+- **El modelo no usa el aviso.** Leí a mano las 45 justificaciones de la v5
+  en N (22 textos distintos):
+  - ninguna dice que el resumen sea parcial o del comienzo;
+  - las que citan "llega al deadline" lo leen como el estado actual, por
+    ejemplo "(actualmente 40%)";
+  - una (pequeño r02) menciona "los primeros tramos", pero para describir
+    los datos, no como aviso.
+- **El control al 100 % falló.** La v4 y la v5 difieren en **28 de 45**
+  pares (corrida, repetición), en 10 de 15 corridas; en 9 de ellas cambian
+  las 3 repeticiones.
+  - Pequeño: con v5 baja de 8.000 a 3.000–4.000.
+  - Grande r02–r05: con v5 sube de 3.000–4.000 a 8.000.
+  - Mediano r01: difiere en 1 repetición.
+- **Variación del modelo sin cambiar el prompt** (para comparar): la v4 al
+  100 % dio valores distintos a E24 en 4 de 15 corridas. En una de ellas
+  (mediano r01: 4.000 → 8.000) cambiaron las 3 repeticiones; en las otras 3
+  (grande r03 y r05, pequeño r01), una. En esta ronda, ninguna de las
+  corridas de la v4 varió entre repeticiones.
+- El modelo solo propone 3.000, 4.000, 7.000 u 8.000.
+
+### Interpretación (**[deducido]**)
+
+- La recomendación de qwen3 depende más de la redacción del prompt que de
+  los datos: una frase que al 100 % no aplica invierte la recomendación en
+  pequeño y en grande. El cambio es mucho mayor que la variación del modelo
+  con el mismo prompt, y sistemático.
+- El razonamiento es inconsistente: con "llega al deadline" alto propone
+  subir en pequeño y bajar en mediano y grande. Al 100 %, la v4 sigue
+  leyendo "sin propuesta válida" como falta de tiempo (por ejemplo, pequeño
+  r02: "reduciendo la probabilidad de que se cumpla el límite sin una
+  propuesta válida (... 92.9%)"), como en E24.
+- Una frase de aviso **no resuelve** el problema de disparar en N. Si P3 usa
+  la opción A, habría que cambiar lo que se le muestra al LLM, no solo
+  avisarle.
+- **La v5 no resultó mejor:** no reemplaza a la v4, salvo que el usuario
+  decida otra cosa. No se sabe si alguna recomendación da un plan mejor:
+  eso requiere JADE.
+
+### Pruebas
+
+- 4 pruebas nuevas en `pruebas/test_llm.py` (`AvisoArranque`):
+  - la v5 es la v4 más el aviso;
+  - el corte N y sus errores;
+  - ronda y análisis con el LLM falso, incluido el control que detecta
+    diferencias;
+  - menciones y salidas, incluido `--analizar` con `conclusion.md`.
+- Suite completa con `TDS_CORRIDAS`: 30 + 38 + 19 + 93 + 18 = **198
+  pruebas OK**.
+- `git diff --exit-code 41eedc7 -- '*.java'` vacío.
+
+## Pendientes y decisiones abiertas (al 2026-12-08, después de E30)
 
 ### Decide el usuario
 
@@ -2864,8 +2989,18 @@ Tabla completa en `resultados_llm/comparacion_modelos_v4/comparacion_e21_e24.md`
   E29: 40 / 150 / 400**, con la condición de avisarle al LLM que el resumen
   es del arranque. Queda por decidir:
   - si P3 usa la opción A o otra regla de `resultados_llm/calibracion/`;
-  - cómo se le presenta el arranque al LLM;
+  - cómo se le presenta el arranque al LLM. **E30:** un aviso en la
+    plantilla (v5) no funcionó: el modelo no lo usa y cambia sus respuestas
+    aunque el aviso no aplique. Faltaría probar mostrarle otros datos (por
+    ejemplo, solo los tramos recientes) u otra regla de disparo;
   - si se mide la sensibilidad al 90 % (80 / 95 %).
+- **Plantilla v5 (E30):** no resultó mejor y la v4 sigue vigente. Decidir si
+  `llm/plantillas/prompt_deadline_v5.txt` se queda en el repo como registro
+  del experimento (lo usa `prueba_aviso_arranque.py`) o se borra.
+- **Sensibilidad del LLM a la redacción (E30):** una frase que no aplica
+  invierte recomendaciones al 100 %. Esto afecta también a P1, que usa la
+  misma plantilla. Decidir si se mide (por ejemplo, la v4 con cambios
+  neutros de redacción) antes de las corridas de la tesis.
 - **Regla simple de la línea base** (la función de `LLMFalso`): hoy solo
   existe el mecanismo `funcion=` **[decisión, duda 22]**.
 - **Confirmar que `LLMFalso` no mida costo por defecto** (E9).

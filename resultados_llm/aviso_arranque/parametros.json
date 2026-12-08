@@ -1,0 +1,35 @@
+{
+  "modelo": "qwen3:4b-instruct-2507-q4_K_M",
+  "corridas": 15,
+  "cortes_n": {
+    "pequeno": 40,
+    "mediano": 150,
+    "grande": 400
+  },
+  "repeticiones": 3,
+  "llamadas": 180,
+  "num_ctx": 4096,
+  "semilla": 42,
+  "temperatura": 0,
+  "keep_alive": "5m",
+  "techo_ms": 15000,
+  "timeout_s": 120.0,
+  "medir_costo": true,
+  "linea_base_s": 1.0,
+  "ollama_version": "0.40.21",
+  "falso": null,
+  "plantillas": {
+    "v4": {
+      "archivo": "llm/plantillas/prompt_deadline.txt",
+      "version": "v4"
+    },
+    "v5": {
+      "archivo": "llm/plantillas/prompt_deadline_v5.txt",
+      "version": "v5"
+    }
+  },
+  "resumen_version": 3,
+  "registros": "resultados_llm/registros_locales/aviso_arranque",
+  "fecha": "2026-12-08 16:50:29",
+  "duracion_s": 1935.9
+}
