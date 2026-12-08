@@ -2468,6 +2468,102 @@ Tabla completa en `resultados_llm/comparacion_modelos_v4/comparacion_e21_e24.md`
   30 + 38 + 19 + 86 + 7 = **180 pruebas OK** (7 saltadas que piden
   corridas reales o pantalla). `git diff --exit-code 41eedc7 -- '*.java'` vacío.
 
+## 2026-12-08 · E26. Pipeline P1, etapa 2: `llm/pipeline_p1.py`, comando y pruebas
+
+- **[ejecutado]** El commit de P1-1 (E25) es `d5efa12`.
+
+### Lo hecho (**[ejecutado]**)
+
+- **`llm/pipeline_p1.py`** (nuevo):
+  - `validar_config_p1(datos)`: completa con los defectos (`DEFECTOS`) y junta
+    **todos** los errores en un `ValueError`. Defectos: deadline inicial 5000,
+    1 repetición, qwen3, temperatura 0, semilla 42, techo 15000, 3 intentos,
+    `precalentar` = true, `omitir_si_igual` = false,
+    `seguir_si_inicial_no_valida` = true, tiempo máximo por corrida 360 min.
+  - `ejecutar_p1(config, *, retomar, lanzador, fabrica_cliente, avisar)`: la
+    función de entrada única. `lanzador` y `fabrica_cliente` se pueden cambiar
+    (las pruebas usan el java falso y `LLMFalso`); `avisar` recibe los mensajes
+    de avance (para la interfaz más adelante). Con el cliente por defecto
+    comprueba antes de correr nada que Ollama tenga el modelo.
+  - `ejecutar_caso`: los 5 pasos del encargo. Guarda `caso.json` después de
+    cada paso, para poder retomar.
+  - `simular`: muestra las corridas que haría, sin ejecutar nada.
+  - Comando: `python -m llm.pipeline_p1` con `--escenario`, `--deadline`,
+    `--repeticiones`, `--nombre`, `--modelo`, `--salida`, `--config`,
+    `--retomar` y `--simular`.
+- **Salidas**:
+  - `corridas/_p1/<nombre>_<fecha_hora>/` con `p1_config.json`,
+    `caso_cNN/caso.json`, `caso_cNN/resumen.json`, `jade_ini/` y `jade_llm/`,
+    `llm_registro.json`, `p1_casos.csv` y `p1_tabla.md`;
+  - la carpeta queda bajo `corridas/` (ignorada por git).
+- **Lo que queda registrado por caso** en `caso.json`, según el encargo:
+  - modelo, versión de la plantilla, prompt, respuestas crudas de cada
+    intento, recomendación, deadline aplicado, uso del respaldo y su motivo,
+    latencia, precalentamiento y carpetas de las dos corridas;
+  - además, la verificación de `configuracion.json`, los datos del plan, la
+    comparación y los tiempos (corrida inicial, resumen, latencia del LLM,
+    segunda corrida y caso).
+- **Categorías** (**[decisión]**, sobre lo aprobado):
+  - solo `principal` entra en la comparación principal;
+  - el resto se informa aparte en `p1_tabla.md`, una sección por categoría.
+  - `inicial_no_valida` sigue (LLM y segunda corrida) pero se excluye, como
+    pidió el usuario. "No válida" para P1 = `corrida_valida` false **o** con
+    solapes.
+  - Agregué estas categorías, que el plan no nombraba:
+    - `inicial_fallida`: sin `resumen_plan.json`; no se llama al LLM;
+    - `llm_no_valida`;
+    - `llm_fallida`;
+    - `omitida_igual`;
+    - `configuracion_no_verificada`.
+  - Si la configuración de la corrida inicial no se verifica, el caso se
+    cierra sin llamar al LLM. **[deducido]** Sin eso, la comparación no
+    tendría sentido.
+- **Retomar** (`--retomar <carpeta>`):
+  - los casos terminados se saltan;
+  - una corrida cuya carpeta ya existe se toma tal cual, y se conserva su
+    duración anterior;
+  - si el LLM ya respondió en ese caso, se usa esa respuesta y no se le
+    vuelve a preguntar. Así la segunda corrida no cambia de deadline al
+    retomar.
+  - En una ejecución nueva, si ya existen corridas con ese `nombre`, se
+    detiene antes de empezar.
+- **Detener:** el archivo `DETENER` en la carpeta de P1 detiene la ejecución
+  después del caso en curso (igual que correr_lote).
+- **Pruebas:** 11 de P1 en `pruebas/test_pipelines.py` (18 en el archivo).
+  - En el java falso, el desenlace depende del deadline: 2222 falla, 3333
+    deja solapes y 4444 da NO VÁLIDA.
+  - Copia registros de negociación sintéticos (`armar_corrida`), para que el
+    resumen se arme de verdad.
+  - Casos cubiertos:
+    - caso principal con todo el registro, `p1_casos.csv` y `p1_tabla.md`;
+    - respaldo (3 JSON inválidos → 5000, y la segunda corrida igual se hace);
+    - `omitir_si_igual`;
+    - inicial no válida, siguiendo y sin seguir;
+    - LLM con solapes, LLM fallida e inicial fallida;
+    - detener y retomar;
+    - retomar después de un Ctrl+C con la respuesta del LLM ya guardada;
+    - nombre repetido y validación de la configuración;
+    - `--simular` y el comando;
+    - Ollama sin el modelo (falla antes de correr).
+- **`llm/LEEME.md`:**
+  - sección "Pipeline P1" (uso, claves, salidas, categorías);
+  - **paso de verificación para la primera corrida real**, como pidió el
+    usuario: revisar en `configuracion.json` de las dos corridas
+    `deadline_ms`, su origen "propiedad", `tope_negociacion_min` null y
+    `usar_plan_inicial_fijo` false.
+  - Corregí la limitación "no probado contra un Ollama real", que ya no era
+    cierta (E16, E17, E21, E24).
+- **Resultado:**
+  - `python pruebas/correr_pruebas.py` da 30 + 38 + 19 + 86 + 18 =
+    **191 pruebas OK** (7 saltadas que piden corridas reales o pantalla);
+  - `git diff --exit-code 41eedc7 -- '*.java'` sale vacío;
+  - `python -m llm.pipeline_p1 --escenario pequeno --nombre prueba --simular`
+    funciona en el repo real y no crea nada.
+- **No hecho, a propósito** (**[decisión]**, abierto):
+  - P1 no escribe los campos `llm_*` de `configuracion.json`: los escribe
+    Java en null y no se tocan (duda 25);
+  - el registro está en `caso.json`.
+
 ## Pendientes y decisiones abiertas (al 2026-12-07, después de E24)
 
 ### Decide el usuario

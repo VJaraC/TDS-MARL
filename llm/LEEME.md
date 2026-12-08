@@ -2,7 +2,7 @@
 
 Este paquete tiene las piezas que usarán los tres pipelines que recomiendan
 `DEADLINE_MS` con un LLM: **P1** post-hoc, **P2** ajuste en curso y **P3**
-reinicio. Los pipelines **no** están aquí.
+reinicio, y el pipeline **P1** (P2 y P3 todavía no existen).
 
 | Pieza | Archivo | Para qué |
 |---|---|---|
@@ -12,6 +12,7 @@ reinicio. Los pipelines **no** están aquí.
 | 4. LLM falso | `llm/cliente_llm.py` (`LLMFalso`) | Mismo resultado y registro que el cliente real, sin modelo: para pruebas y para la línea base "regla simple". |
 | Plantillas | `llm/plantillas/` | Texto del prompt y del reintento (borradores), editables sin tocar el código. |
 | Comparar modelos | `llm/comparar_modelos.py` | Correr varios modelos candidatos sobre los resúmenes de corridas hechas, para elegir cuál usar. |
+| Pipeline P1 | `llm/pipeline_p1.py`, `llm/pipelines.py` | Corrida inicial → LLM → corrida con el deadline recomendado → comparar. `pipelines.py` tiene las piezas que comparten los pipelines. |
 
 El porqué de cada decisión está en `llm/BITACORA.md`. Los resultados de la
 calibración y los ejemplos del resumen están en `resultados_llm/`.
@@ -408,14 +409,127 @@ se hizo con la v1 de la plantilla, que no tenía objetivo.
   - El nombre y la definición cambian juntos: si mejora, no se puede atribuir
     a uno solo (`llm/BITACORA.md`, E24).
 
+## Pipeline P1 (`llm/pipeline_p1.py`, piezas comunes en `llm/pipelines.py`)
+
+P1 es post-hoc: corre una simulación completa, le pide al LLM un `DEADLINE_MS`
+mirando el resumen y corre otra simulación con ese valor. Siempre usa corridas
+**nuevas** (no reutiliza las corridas base). Por cada caso (repetición):
+
+1. corrida inicial con `deadline_inicial` (defecto 5000), **sin tope** de la
+   negociación inicial (`tope_negociacion_min` = null) y con
+   `USAR_PLAN_INICIAL_FIJO` = false (fijo en Java);
+2. resumen de la corrida (`resumen_logs.resumir_corrida`, plantilla vigente);
+3. precalentamiento del modelo (medido aparte) y recomendación del LLM: entero
+   en [2001, `techo_ms`]; si los 3 intentos fallan, **respaldo** = se mantiene
+   el deadline inicial, y queda registrado;
+4. segunda corrida con el deadline aplicado (aunque sea el mismo, salvo
+   `omitir_si_igual` = true);
+5. comparación: `toneladas_descargadas_en_turno` (principal); válida =
+   `corrida_valida` y 0 solapes por pala.
+
+Una corrida de pequeño tarda ~24 min: un caso son ~50 min. Una sola corrida a
+la vez (JADE usa el puerto 1099); conviene cerrar los programas pesados antes.
+
+### Uso
+
+```
+python -m llm.pipeline_p1 --escenario pequeno --deadline 5000 --repeticiones 1 --nombre prueba --simular
+python -m llm.pipeline_p1 --escenario pequeno --deadline 5000 --repeticiones 1 --nombre prueba
+python -m llm.pipeline_p1 --config p1.json
+python -m llm.pipeline_p1 --retomar corridas/_p1/prueba_20261208_150000
+```
+
+- `--simular` muestra las corridas que haría, sin compilar, correr ni llamar
+  al LLM.
+- `--config`: JSON con cualquiera de estas claves (las opciones de la línea de
+  comandos la sobrescriben). Defectos:
+
+  | clave | defecto | |
+  |---|---|---|
+  | `escenario` | — | obligatorio: `pequeno`, `mediano`, `grande` o un `.owl` |
+  | `deadline_inicial` | 5000 | ms |
+  | `repeticiones` | 1 | casos (máx. 99) |
+  | `nombre` | `prueba` | va en las etiquetas; no puede repetirse |
+  | `salida` | `corridas/_p1` | |
+  | `modelo` | `qwen3:4b-instruct-2507-q4_K_M` | |
+  | `url`, `semilla`, `temperatura`, `keep_alive`, `num_ctx` | Ollama local, 42, 0, `"5m"`, 4096 | |
+  | `techo_ms`, `intentos`, `timeout_s` | 15000, 3, 120 | |
+  | `precalentar` | true | cargar el modelo antes de cada llamada |
+  | `medir_costo` | true | GPU/CPU durante la llamada |
+  | `omitir_si_igual` | false | true = no hacer la 2ª corrida si el deadline no cambia |
+  | `seguir_si_inicial_no_valida` | true | ver categorías |
+  | `tiempo_maximo_por_corrida_min` | 360 | seguro contra corridas colgadas (no es el tope de la negociación) |
+  | `compilar` | true | compilar `src/` antes de la primera corrida |
+
+- Desde Python (para conectarlo a la interfaz más adelante):
+  `pipeline_p1.ejecutar_p1(config, retomar=None, lanzador=None, fabrica_cliente=None, avisar=print)`.
+  Con el cliente por defecto comprueba antes que Ollama tenga el modelo.
+- **Retomar:** relanzar con `--retomar <carpeta>`. Los casos terminados se
+  saltan; una corrida cuya carpeta `corridas/<etiqueta>/` ya existe se toma
+  tal cual; si el LLM ya respondió en ese caso, se usa esa respuesta. Si una
+  corrida quedó a medias (Ctrl+C), hay que mover su carpeta para que se repita.
+- **Detener** después del caso en curso: crear el archivo `DETENER` en la
+  carpeta de P1.
+
+### Salida
+
+`corridas/_p1/<nombre>_<fecha_hora>/` (ignorada por git):
+
+| Archivo | Contenido |
+|---|---|
+| `p1_config.json` | configuración completa e inicio |
+| `caso_cNN/caso.json` | todo el caso: las dos corridas (estado, carpeta, duración, verificación de `configuracion.json`, datos del plan), el resumen, el precalentamiento, el resultado del LLM (modelo, versión de la plantilla, prompt, respuestas crudas, recomendación, respaldo, latencia), la comparación, la categoría y los tiempos |
+| `caso_cNN/resumen.json` | el resumen que vio el LLM |
+| `caso_cNN/jade_ini/`, `jade_llm/` | registro de `correr_lote` de cada corrida (`lote.json`, logs) |
+| `llm_registro.json` | todas las llamadas al LLM (formato de `cliente_llm`) |
+| `p1_casos.csv` | una fila por caso |
+| `p1_tabla.md` | comparación principal y, aparte, los casos excluidos |
+
+Las corridas quedan en `corridas/p1_<escenario>_<nombre>_cNN_ini_r01/` y
+`..._llm_r01/`.
+
+**Categorías** (solo `principal` entra en la comparación principal; las demás
+se informan aparte en `p1_tabla.md`):
+
+| Categoría | Cuándo |
+|---|---|
+| `principal` | las dos corridas válidas y la configuración verificada |
+| `inicial_no_valida` | la corrida inicial es NO VÁLIDA o tiene solapes. Con `seguir_si_inicial_no_valida` = true se llama al LLM y se hace la 2ª corrida, pero el caso se excluye |
+| `inicial_fallida` | la corrida inicial no dejó `resumen_plan.json`; no se llama al LLM |
+| `llm_no_valida` | la corrida con el deadline del LLM no es válida (incluye solapes) |
+| `llm_fallida` | la corrida con el deadline del LLM no dejó `resumen_plan.json` |
+| `omitida_igual` | `omitir_si_igual` = true y el LLM devolvió el deadline inicial |
+| `configuracion_no_verificada` | `configuracion.json` no muestra lo pedido |
+
+### Verificación de la primera corrida real
+
+P1 revisa solo el `configuracion.json` de cada corrida (ver
+`pipelines.verificar_configuracion`) y marca el caso como
+`configuracion_no_verificada` si algo no calza. En la **primera** corrida real
+con P1, revisarlo también a mano en las dos corridas:
+
+1. Abrir `corridas/p1_<escenario>_<nombre>_c01_ini_r01/configuracion.json` y
+   `..._llm_r01/configuracion.json`.
+2. `deadline_ms`: 5000 (o el `deadline_inicial` pedido) en la inicial, y el
+   `llm_deadline_aplicado_ms` de `caso.json` en la segunda.
+3. `origen_parametros.deadline_ms` = `"propiedad"` (Java leyó el `-D`).
+4. `tope_negociacion_min` = `null` y `origen_parametros.tope_negociacion_min`
+   = `"propiedad"` (sin el tope de 90 min).
+5. `usar_plan_inicial_fijo` = `false`.
+6. En `caso.json`, `inicial.verificacion.ok` y `con_llm.verificacion.ok` = true.
+
+Los campos `llm_*` de `configuracion.json` los escribe Java y quedan en `null`:
+el registro del LLM está en `caso.json` (llenarlos es una decisión abierta).
+
 ## Pruebas
 
 ```
 python3 pruebas/correr_pruebas.py
 ```
 
-Las pruebas de estas piezas están en `pruebas/test_llm.py` (paso 5) y no
-necesitan Ollama. Las que usan corridas reales se activan con la variable de
+Las pruebas de estas piezas están en `pruebas/test_llm.py` (paso 5) y las
+de los pipelines en `pruebas/test_pipelines.py` (paso 6, con un java falso y
+el LLM falso). Ninguna necesita Ollama ni levanta JADE. Las que usan corridas reales se activan con la variable de
 entorno `TDS_CORRIDAS`, apuntando a la carpeta de las corridas base. En
 PowerShell:
 
@@ -426,8 +540,8 @@ python pruebas/correr_pruebas.py
 
 ## Limitaciones conocidas
 
-- **No probado contra un Ollama real.** Solo con un servidor HTTP falso que
-  imita la documentación.
+- **Cliente contra Ollama real:** probado en E16, E17, E21 y E24 (ver la
+  bitácora). `think` no se ha probado con un modelo real.
 - **No probado durante una corrida real de JADE.** El monitor y la lectura en
   vivo se probaron reproduciendo archivos escritos en trozos.
 - **No probado con carga real.** Las métricas de GPU solo se probaron con un
@@ -435,4 +549,4 @@ python pruebas/correr_pruebas.py
   procesos de Python.
 - **El release no incluye `llm/`** (`empaquetar_release.py` copia una lista
   fija de archivos). `correr_pruebas.py` omite el paso 5 cuando falta
-  `pruebas/test_llm.py`.
+  `pruebas/test_llm.py` (y el paso 6 cuando falta `pruebas/test_pipelines.py`).
