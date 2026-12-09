@@ -14,6 +14,7 @@ reinicio, y los pipelines **P1** y **P3** (P2 todavía no existe).
 | Comparar modelos | `llm/comparar_modelos.py` | Correr varios modelos candidatos sobre los resúmenes de corridas hechas, para elegir cuál usar. |
 | Pipeline P1 | `llm/pipeline_p1.py`, `llm/pipelines.py` | Corrida inicial → LLM → corrida con el deadline recomendado → comparar. `pipelines.py` tiene las piezas que comparten los pipelines. |
 | Pipeline P3 | `llm/pipeline_p3.py`, `llm/pipelines.py` (`LanzadorJadeVivo`) | Corrida vigilada en vivo → al cerrar N negociaciones, LLM → si cambia el deadline, detener y relanzar desde cero. |
+| Pipeline P2 | `llm/pipeline_p2.py`, `src/DeadlineEnVivo.java` | Igual que P3 hasta el LLM → si cambia el deadline, se aplica en vivo, sin detener la corrida, a las negociaciones que empiezan después. |
 
 El porqué de cada decisión está en `llm/BITACORA.md`. Los resultados de la
 calibración y los ejemplos del resumen están en `resultados_llm/`.
@@ -660,6 +661,109 @@ false de `ParametrosSimulador.java`.
 | `puertos_ocupados` | puertos de JADE ocupados antes de lanzar o después de detener |
 | `interrumpido` | Ctrl+C |
 
+
+## Pipeline P2 (`llm/pipeline_p2.py`, Java en `src/DeadlineEnVivo.java`)
+
+P2 es "ajuste en vivo". Es igual que P3 hasta la recomendación: corrida
+nueva, disparo al cerrar N, resumen `en_curso`, LLM. La diferencia es que,
+si el deadline cambia, **no detiene la corrida**: el valor nuevo se aplica
+en la misma corrida a las negociaciones que empiezan después. Máximo
+**1 cambio** por corrida, fijo; no hay segundo disparo (bitácora E36).
+
+Por caso:
+
+1. precalentamiento y datos del modelo, antes de lanzar JADE, como en P3;
+2. corrida con `deadline_inicial` (defecto 5000), sin tope y con
+   `-Dtds.archivoDeadline=<caso_cNN/deadline_en_vivo.txt>`.
+   - `LanzadorJadeVivo` agrega esa opción antes de `-cp`, sin tocar
+     `correr_lote`.
+   - Con ella, `DeadlineEnVivo` (Java) vigila el archivo cada 200 ms.
+3. disparo al cerrar N, resumen y recomendación, como en P3;
+4. si el deadline aplicado es igual al vigente: no se escribe nada ("sin
+   cambio");
+5. si es distinto:
+   - P2 escribe el valor en el archivo de una vez (temporal y renombrar);
+   - espera en el log la línea de Java
+     `[DeadlineEnVivo] cambio aplicado: deadline_ms 5000 -> 8000 epoch_ms=...`,
+     hasta `espera_confirmacion_s`;
+   - si no llega: `cambio_no_confirmado`, sin rodeos;
+   - el resumen del costo y el registro del LLM se cierran después de
+     escribir, para no atrasar el cambio.
+6. al terminar, P2 analiza `messages.csv` (`caso.json` → `analisis_cambio`).
+   Cada pala anota el deadline que usa al iniciar cada negociación
+   (`ShovelAgent.java:424`). Con eso se registra:
+   - cuántas negociaciones hubo con cada deadline;
+   - por pala, la primera con el valor nuevo;
+   - las cerradas y las **abiertas** al momento del cambio. Las abiertas
+     terminan con el valor viejo: su `replyBy` y su `WakerBehaviour` ya
+     quedaron fijos;
+   - las que empezaron a menos de `margen_mezcla_ms` del cambio. Entre ellas
+     se marcan las **mezcladas**:
+     - la pala lee `DEADLINE_MS` tres veces al iniciar (`:412`, `:424` y
+       `:461`), y si el cambio cae entre esas lecturas la negociación usa
+       dos valores;
+     - se detecta cuando la fecha límite del CFP no calza con el valor
+       anotado, o cuando cerró por deadline con la duración del otro valor;
+     - se acepta, no se corrige (E36).
+7. el plan de P2 es el de esa corrida.
+
+**`configuracion.json` de una corrida de P2:**
+- `deadline_ms` es el valor **inicial**;
+- `deadline_cambios` = `[{de, a, epoch_ms}]` (siempre presente, `[]` sin
+  cambio).
+- P2 verifica las dos claves y que el log traiga la línea
+  `[DeadlineEnVivo] vigilando`.
+- Ojo: un resumen de la corrida completa con un solo `deadline_ms` mezcla
+  dos deadlines. Para analizar, hay que separarla por el deadline anotado de
+  cada negociación.
+
+### Uso
+
+```
+python -m llm.pipeline_p2 --escenario pequeno --repeticiones 1 --nombre prueba --simular
+python -m llm.pipeline_p2 --escenario pequeno --repeticiones 1 --nombre prueba
+python -m llm.pipeline_p2 --config p2.json
+```
+
+- **Opciones:** `--escenario --deadline --n --repeticiones --nombre --modelo
+  --plantilla --salida --simular`.
+- **Claves de `--config`:** las mismas de P3 salvo `max_reinicios`, más:
+
+  | clave | defecto | |
+  |---|---|---|
+  | `espera_confirmacion_s` | 10 | espera máxima a la línea "cambio aplicado" de Java |
+  | `margen_mezcla_ms` | 1000 | ventana alrededor del cambio para revisar mezcladas |
+
+- **Detener, Ctrl+C y puertos ocupados:** como en P3, con `DETENER` en la
+  carpeta de P2.
+
+### Salida
+
+`corridas/_p2/<nombre>_<fecha_hora>/` (ignorada por git):
+- `p2_config.json`;
+- `caso_cNN/caso.json`;
+- `caso_cNN/resumen.json`;
+- `caso_cNN/deadline_en_vivo.txt` (solo si hubo cambio);
+- `caso_cNN/jade/` (log de Java y `corrida.json`);
+- `llm_registro.json`;
+- `p2_casos.csv` y `p2_tabla.md`.
+
+La corrida queda en `corridas/p2_<escenario>_<nombre>_cNN_r01/`.
+
+**Categorías:**
+
+| Categoría | Cuándo |
+|---|---|
+| `cambio` | el LLM cambió el deadline, Java lo aplicó en vivo y la corrida es válida |
+| `sin_cambio` | el LLM devolvió el deadline vigente; la corrida siguió y es válida |
+| `sin_cambio_respaldo` | el LLM falló los intentos (respaldo = vigente) |
+| `sin_disparo` | la corrida terminó antes de cerrar N negociaciones |
+| `fallida` | la corrida no dejó `resumen_plan.json` |
+| `cambio_no_confirmado` | se escribió el cambio y Java no lo confirmó en el log |
+| `no_valida` | la corrida es NO VÁLIDA o tiene solapes |
+| `configuracion_no_verificada` | `configuracion.json` no muestra el deadline inicial o el cambio |
+| `puertos_ocupados` | puertos de JADE ocupados antes de lanzar |
+| `interrumpido` | Ctrl+C |
 
 ## Pruebas
 

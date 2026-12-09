@@ -13,6 +13,7 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -24,6 +25,7 @@ if str(REPO) not in sys.path:
 import correr_lote  # noqa: E402
 from llm import cliente_llm as cll  # noqa: E402
 from llm import pipeline_p1 as p1  # noqa: E402
+from llm import pipeline_p2 as p2  # noqa: E402
 from llm import pipeline_p3 as p3  # noqa: E402
 from llm import pipelines as pl  # noqa: E402
 from pruebas.test_llm import ServidorOllamaFalso, armar_corrida, negociaciones_ejemplo  # noqa: E402
@@ -431,6 +433,10 @@ class P1(RepoFalso):
 # (escucha en ese puerto mientras corre), JAVA_VIVO_NO_BORRA (no borra el CSV previo).
 # Por la etiqueta o el deadline: _falla / 2222 sale con codigo 3 despues de 3 filas, sin resumen;
 # 4444 -> corrida_valida false. Toneladas = 20000 + deadline.
+# P2: con -Dtds.archivoDeadline vigila ese archivo entre filas como DeadlineEnVivo (mismas lineas en el log) y
+# el deadline nuevo vale para las filas siguientes; escribe tambien <prefijo>messages.csv con las filas
+# "Iniciando negociacion" de ShovelAgent. JAVA_VIVO_NO_VIGILA: no vigila (Java no confirma);
+# JAVA_VIVO_MEZCLA: la primera negociacion despues del cambio queda mezclada (fecha limite con el viejo).
 JAVA_VIVO = r"""
 import json, os, shutil, socket, sys, time
 args = sys.argv[1:]
@@ -459,6 +465,17 @@ if os.environ.get("JAVA_VIVO_PUERTO"):
     srv = socket.socket()
     srv.bind(("127.0.0.1", int(os.environ["JAVA_VIVO_PUERTO"])))
     srv.listen(1)
+archivo_dl = props.get("tds.archivoDeadline")
+if archivo_dl and not os.environ.get("JAVA_VIVO_NO_VIGILA"):
+    print("[DeadlineEnVivo] vigilando %s cada 200 ms (deadline_ms inicial %d)" % (archivo_dl, dl), flush=True)
+else:
+    archivo_dl = None
+dl_inicial, cambios, visto = dl, [], None
+msgs_vivo = pre + "messages.csv"
+if os.path.exists(msgs_vivo):
+    os.remove(msgs_vivo)
+fm = open(msgs_vivo, "w", encoding="utf-8", newline="")
+fm.write("timestamp,agent,agentAction,sender,receivers,performative,conversationId,content,t_sim_ms\n")
 filas = int(os.environ.get("JAVA_VIVO_FILAS", "30"))
 pausa = float(os.environ.get("JAVA_VIVO_PAUSA", "0.03"))
 motivos = ["recibi inform. ganador acepto", "recibi Disconfirm", "No hubieron propuestas",
@@ -471,22 +488,53 @@ with open(csv_vivo, "a", encoding="utf-8", newline="") as f:
     for i in range(filas):
         if ("_falla" in et or dl == 2222) and i == 3:
             sys.exit(3)
+        dl_fecha = None
+        if archivo_dl and os.path.exists(archivo_dl):
+            texto = open(archivo_dl).read().strip()
+            if texto != visto:
+                visto = texto
+                ahora = int(time.time() * 1000)
+                try:
+                    v = int(texto)
+                except ValueError:
+                    v = -1
+                if v <= 0:
+                    print('[DeadlineEnVivo] valor invalido "%s": se ignora (deadline_ms sigue en %d) epoch_ms=%d'
+                          % (texto, dl, ahora), flush=True)
+                elif v == dl:
+                    print("[DeadlineEnVivo] sin cambio: deadline_ms %d epoch_ms=%d" % (dl, ahora), flush=True)
+                else:
+                    print("[DeadlineEnVivo] cambio aplicado: deadline_ms %d -> %d epoch_ms=%d" % (dl, v, ahora), flush=True)
+                    cambios.append({"de": dl, "a": v, "epoch_ms": ahora})
+                    if os.environ.get("JAVA_VIVO_MEZCLA"):
+                        dl_fecha = dl
+                    dl = v
+                    time.sleep(0.005)
         ini = int(time.time() * 1000)
-        dur = dl if i % 3 == 0 else 1000
         m = motivos[i % 4]
+        dur = dl if i % 3 == 0 or (archivo_dl and m.startswith("deadline")) else 1000
+        fecha = time.strftime("%a %b %d %H:%M:%S CLST %Y", time.localtime((ini + (dl_fecha or dl)) / 1000.0))
+        fm.write("%s.%03d,PA0%d, Iniciando negociacion,sin sender,sin receptores,sin performative,PA0%d CNP-%d, "
+                 "deadline: %s (%d ms),-1\n" % (time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(ini / 1000.0)),
+                                                ini % 1000, i % 3 + 1, i % 3 + 1, i, fecha, dl))
+        fm.flush()
         marca = time.strftime("%Y-%m-%d %H:%M:%S.000", time.localtime((ini + dur) / 1000.0))
         f.write(",".join([marca, "PA0%d" % (i % 3 + 1), str(ini), str(ini + dur), "PA0%d CNP-%d" % (i % 3 + 1, i), m,
                           str(dur), "Truck1" if i % 4 == 0 else "null", "1", "0", "1" if i % 4 == 0 else "0", "0",
                           "-1"]) + "\n")
         f.flush()
         time.sleep(pausa)
+fm.close()
 d = os.path.join("corridas", et)
 os.makedirs(os.path.join(d, "registros_negociacion"))
-for suf in ("negotiations.csv",):
+for suf in ("negotiations.csv", "messages.csv"):
     shutil.copy(pre + suf, os.path.join(d, "registros_negociacion", pre + suf))
-cfg = {"etiqueta": et, "escenario": esc, "palas": 3, "camiones": 15, "deadline_ms": dl, "usar_plan_inicial_fijo": False,
+cfg = {"etiqueta": et, "escenario": esc, "palas": 3, "camiones": 15, "deadline_ms": dl_inicial,
+       "deadline_cambios": cambios, "usar_plan_inicial_fijo": False,
        "tope_negociacion_min": None if tope == "null" else float(tope),
        "origen_parametros": {"deadline_ms": "propiedad", "tope_negociacion_min": "propiedad"}}
+if os.environ.get("JAVA_VIVO_SOBRESCRIBE_CFG"):          # P2: configuracion.json que no calza
+    cfg["deadline_cambios"] = []
 json.dump(cfg, open(os.path.join(d, "configuracion.json"), "w"))
 palas = [{"pala": "PA0%d" % i, "solapes": 0} for i in (1, 2, 3)]
 plan = {"etiqueta": et, "motivo_fin_negociacion": "negociacion_completa", "corrida_valida": dl != 4444,
@@ -941,6 +989,255 @@ class P3(RepoVivo):
                 p3.ejecutar_p3(self.config(url=srv.url, modelo="no:instalado"), avisar=self.mensajes.append)
         self.assertIn("ollama pull no:instalado", str(e.exception))
         self.assertEqual(self.llamadas(), [])
+
+
+class P2(RepoVivo):
+    """P2 con el java falso EN VIVO (vigila el archivo del deadline como DeadlineEnVivo) y LLMFalso."""
+    fabrica = P3.fabrica
+    lanzados = P3.lanzados
+
+    def setUp(self):
+        super().setUp()
+        self.mensajes = []
+        self.clientes = []
+
+    def config(self, **kw):
+        c = {"escenario": "pequeno", "nombre": "t", "n_disparo": 5, "compilar": False, "intervalo_lectura_s": 0.02,
+             "espera_puertos_s": 5, "espera_confirmacion_s": 5, "margen_mezcla_ms": 30,
+             "salida": str(self.d / "corridas" / "_p2")}
+        c.update(kw)
+        return c
+
+    def correr(self, config=None, valor=None, funcion=None, fallas=(), avisar=None, filas=150, env=None):
+        if valor is None and funcion is None:
+            valor = 5000
+        e = {"JAVA_VIVO_FILAS": str(filas), "JAVA_VIVO_PAUSA": "0.02", "JAVA_VIVO_PUERTO": str(self.puerto)}
+        e.update(env or {})
+        with self.callado(), mock.patch.dict(os.environ, e):
+            return p2.ejecutar_p2(config or self.config(), lanzador=self.lanzador(),
+                                  fabrica_cliente=self.fabrica(valor, funcion, fallas),
+                                  avisar=avisar or self.mensajes.append)
+
+    def test_cambio_en_vivo_sin_detener(self):
+        r = self.correr(valor=8000)
+        carpeta = Path(r["carpeta"])
+        caso = r["casos"][0]
+        self.assertEqual(caso["categoria"], "cambio", caso.get("motivo"))
+        # una sola corrida, sin detenerla, lanzada con el archivo que vigila Java (antes de -cp)
+        self.assertEqual(self.lanzados(), [(5000, "null")])
+        args = self.llamadas()[0]
+        prop = "-Dtds.archivoDeadline=" + caso["archivo_deadline"]
+        self.assertIn(prop, args)
+        self.assertLess(args.index(prop), args.index("-cp"))
+        self.assertEqual(Path(caso["archivo_deadline"]), (carpeta / "caso_c01" / "deadline_en_vivo.txt").resolve())
+        self.assertEqual(Path(caso["archivo_deadline"]).read_text(encoding="utf-8").strip(), "8000")
+        cor = caso["corridas"][0]
+        self.assertEqual((cor["etiqueta"], cor["estado"], cor["detenida"]), ("p2_pequeno_t_c01_r01", "OK", False))
+        # el cambio: escrito, confirmado por la linea de Java, y registrado
+        d = caso["disparos"][0]
+        self.assertTrue(d["cambia"])
+        c = d["cambio"]
+        self.assertEqual((c["accion"], c["confirmado"], c["de_ms"], c["a_ms"]), ("escrito", True, 5000, 8000))
+        self.assertGreaterEqual(c["ms_escrito_a_java"], 0)
+        self.assertIn("cambio aplicado: deadline_ms 5000 -> 8000", c["linea"])
+        self.assertEqual(cor["lineas_deadline_en_vivo"]["aplicados"][0]["epoch_ms"], c["epoch_ms_java"])
+        self.assertTrue(cor["lineas_deadline_en_vivo"]["vigilando"])
+        # configuracion.json: deadline_ms = el inicial y deadline_cambios con el cambio
+        v = cor["verificacion"]
+        self.assertTrue(v["ok"], v)
+        self.assertEqual((v["deadline_ms"], [(x["de"], x["a"]) for x in v["deadline_cambios"]]), (5000, [(5000, 8000)]))
+        # analisis: las anteriores con 5000, las posteriores con 8000, las abiertas con el viejo
+        an = caso["analisis_cambio"]
+        self.assertEqual(sum(an["por_deadline_declarado"].values()), 150)
+        self.assertEqual(set(an["por_deadline_declarado"]), {"5000", "8000"})
+        self.assertEqual((an["antes_con_otro_valor"], an["despues_con_otro_valor"], an["mezcladas"]), ([], [], []))
+        self.assertGreater(len(an["abiertas_al_cambio"]), 0)
+        self.assertEqual(an["abiertas_con_valor_viejo"], len(an["abiertas_al_cambio"]))
+        self.assertEqual(sorted(an["primera_con_nuevo_por_pala"]), ["PA01", "PA02", "PA03"])
+        self.assertGreaterEqual(an["cerradas_al_cambio"], 0)
+        self.assertEqual((caso["hubo_cambio"], caso["deadline_final_ms"]), (True, 8000))
+        self.assertEqual(caso["cambio_resumen"]["mezcladas"], 0)
+        self.assertEqual(caso["plan_final"]["toneladas_descargadas_en_turno"], 28000)
+        # la medicion (VRAM y registro) se cierra despues de escribir el cambio
+        llm = d["llm"]
+        self.assertEqual(len(self.marcas["vram"]), 1)
+        self.assertGreaterEqual(self.marcas["vram"][0], c["escrito_epoch_ms"])
+        self.assertLess(self.marcas["info"][0], cor["inicio_epoch_ms"])
+        self.assertFalse(llm["llm_costo_pendiente"])
+        self.assertEqual(len(json.loads((carpeta / "llm_registro.json").read_text(encoding="utf-8"))["llamadas"]), 1)
+        with open(carpeta / "p2_casos.csv", encoding="utf-8") as f:
+            fila = next(csv.DictReader(f))
+        self.assertEqual((fila["categoria"], fila["cambio_confirmado"], fila["mezcladas"], fila["deadline_final_ms"]),
+                         ("cambio", "True", "0", "8000"))
+        self.assertIn("| cambio |", (carpeta / "p2_tabla.md").read_text(encoding="utf-8"))
+        self.assertTrue((carpeta / "p2_config.json").is_file())
+        self.assertTrue(any("Java aplico el cambio en vivo" in m for m in self.mensajes))
+
+    def test_sin_cambio(self):
+        r = self.correr(valor=5000)
+        caso = r["casos"][0]
+        self.assertEqual(caso["categoria"], "sin_cambio", caso.get("motivo"))
+        self.assertFalse(Path(caso["archivo_deadline"]).exists())          # no se escribe nada
+        self.assertEqual(caso["disparos"][0]["cambio"], {"accion": "sin_cambio", "valor_ms": 5000})
+        cor = caso["corridas"][0]
+        self.assertTrue(cor["verificacion"]["ok"], cor["verificacion"])
+        self.assertEqual(cor["verificacion"]["deadline_cambios"], [])
+        self.assertEqual((cor["lineas_deadline_en_vivo"]["vigilando"], cor["lineas_deadline_en_vivo"]["aplicados"]),
+                         (True, []))
+        self.assertEqual(caso["analisis_cambio"]["por_deadline_declarado"], {"5000": 150})
+        self.assertNotIn("cambio", caso["analisis_cambio"])
+        self.assertEqual((caso["hubo_cambio"], caso["deadline_final_ms"]), (False, 5000))
+        self.assertFalse(caso["disparos"][0]["llm"]["llm_costo_pendiente"])
+
+    def test_respaldo_no_cambia(self):
+        caso = self.correr(fallas=("json_invalido",) * 3, valor=9000)["casos"][0]
+        self.assertEqual(caso["categoria"], "sin_cambio_respaldo")
+        self.assertFalse(Path(caso["archivo_deadline"]).exists())
+        llm = caso["disparos"][0]["llm"]
+        self.assertEqual((llm["llm_uso_respaldo"], llm["llm_deadline_aplicado_ms"]), (True, 5000))
+
+    def test_cambio_no_confirmado(self):
+        caso = self.correr(self.config(espera_confirmacion_s=0.5), valor=8000,
+                           env={"JAVA_VIVO_NO_VIGILA": "1"})["casos"][0]
+        self.assertEqual(caso["categoria"], "cambio_no_confirmado")
+        self.assertIn("no trae la linea del cambio", caso["motivo"])
+        c = caso["disparos"][0]["cambio"]
+        self.assertEqual((c["accion"], c["confirmado"], c["epoch_ms_java"]), ("escrito", False, None))
+        self.assertGreaterEqual(c["segundos_espera"], 0.5)
+        self.assertEqual(caso["corridas"][0]["estado"], "OK")             # la corrida siguio
+        self.assertEqual(caso["deadline_final_ms"], 5000)
+
+    def test_negociacion_mezclada_se_marca(self):
+        caso = self.correr(valor=8000, env={"JAVA_VIVO_MEZCLA": "1"})["casos"][0]
+        self.assertEqual(caso["categoria"], "cambio", caso.get("motivo"))
+        an = caso["analisis_cambio"]
+        self.assertEqual(len(an["mezcladas"]), 1)
+        m = [x for x in an["cerca_del_cambio"] if x["mezclada"]][0]
+        self.assertEqual((m["declarado_ms"], m["segun_fecha_limite_ms"]), (8000, 5000))
+        self.assertEqual(caso["cambio_resumen"]["mezcladas"], 1)
+
+    def test_configuracion_no_verificada(self):
+        caso = self.correr(valor=8000, env={"JAVA_VIVO_SOBRESCRIBE_CFG": "1"})["casos"][0]
+        self.assertEqual(caso["categoria"], "configuracion_no_verificada")
+        self.assertIn("deadline_cambios = []", caso["motivo"])
+
+    def test_fallida_sin_disparo_y_no_valida(self):
+        caso = self.correr(self.config(deadline_inicial=2222, nombre="f"))["casos"][0]
+        self.assertEqual((caso["categoria"], caso["disparos"]), ("fallida", []))
+        caso = self.correr(self.config(n_disparo=500, nombre="s"), filas=20)["casos"][0]
+        self.assertEqual(caso["categoria"], "sin_disparo")
+        caso = self.correr(self.config(nombre="n"), valor=4444)["casos"][0]      # el java falso: 4444 -> no valida
+        self.assertEqual(caso["categoria"], "no_valida")
+        self.assertEqual(self.lanzados(), [(2222, "null"), (5000, "null"), (5000, "null")])
+
+    def test_puertos_ocupados(self):
+        import socket
+        s = socket.socket()
+        s.bind(("127.0.0.1", self.puerto))
+        s.listen(1)
+        try:
+            caso = self.correr()["casos"][0]
+        finally:
+            s.close()
+        self.assertEqual(caso["categoria"], "puertos_ocupados")
+        self.assertEqual(self.llamadas(), [])
+
+    def test_ctrl_c_y_detener(self):
+        def corta(resumen, actual):
+            raise KeyboardInterrupt
+        with self.assertRaises(KeyboardInterrupt):
+            self.correr(self.config(nombre="k"), funcion=corta, filas=400)
+        carpeta = next((self.d / "corridas" / "_p2").glob("k_*"))
+        caso = json.loads((carpeta / "caso_c01" / "caso.json").read_text(encoding="utf-8"))
+        self.assertEqual(caso["categoria"], "interrumpido")
+        self.assertIn("interrumpido", (carpeta / "p2_casos.csv").read_text(encoding="utf-8"))
+
+        def avisar(m):
+            self.mensajes.append(m)
+            if m.startswith("Caso 1: SIN_CAMBIO"):
+                (Path([x for x in self.mensajes if "Carpeta: " in x][-1].split("Carpeta: ")[1]) / "DETENER").write_text("")
+        r = self.correr(self.config(nombre="d", repeticiones=2), avisar=avisar)
+        self.assertTrue(r["detenido"])
+        self.assertEqual(len(r["casos"]), 1)
+
+    def test_lanzador_propiedades_extra_y_log_en_contexto(self):
+        vistos = []
+
+        def al_disparar(negs, d, ctx):
+            vistos.append(Path(ctx["log"]).is_file())
+        lz = self.lanzador()
+        r = lz.correr("p2_pequeno_x_c01", "pequeno", {"deadline_ms": 5000}, self.d / "lote", n_disparo=3,
+                      al_disparar=al_disparar, propiedades_extra=["-Dtds.archivoDeadline=a.txt"])
+        self.assertEqual((r["estado"], vistos), ("OK", [True]))
+        args = self.llamadas()[0]
+        self.assertEqual(args[args.index("-cp") - 1], "-Dtds.archivoDeadline=a.txt")
+        self.assertIn("-Dtds.archivoDeadline=a.txt", r["comando"])
+        with self.assertRaises(ValueError):
+            lz.correr("p2_pequeno_y_c01", "pequeno", {"deadline_ms": 5000}, self.d / "lote2", propiedades_extra=["x"])
+
+    def test_configuracion_simular_y_comando(self):
+        with self.assertRaises(ValueError) as e:
+            p2.validar_config_p2({"escenario": "pequeno", "max_reinicios": 2, "margen_mezcla_ms": -1,
+                                  "espera_confirmacion_s": 0, "n_disparo": 0})
+        texto = str(e.exception)
+        for parte in ("de P2", "claves desconocidas: ['max_reinicios']", "margen_mezcla_ms", "espera_confirmacion_s",
+                      "n_disparo"):
+            self.assertIn(parte, texto)
+        cfg = p2.validar_config_p2({"escenario": "grande"})
+        self.assertEqual((cfg["n_efectivo"], cfg["deadline_inicial"], cfg["max_cambios"], cfg["temperatura"],
+                          cfg["semilla"], cfg["espera_confirmacion_s"], cfg["margen_mezcla_ms"]),
+                         (400, 5000, 1, 0, 42, 10, 1000))
+        self.assertNotIn("max_reinicios", cfg)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(p2.main(["--escenario", "pequeno", "--nombre", "s", "--simular",
+                                      "--salida", str(self.d / "x")]), 0)
+        self.assertIn("corridas/p2_pequeno_s_c01_r01", out.getvalue())
+        self.assertIn("maximo 1 cambio en vivo", out.getvalue())
+        self.assertEqual(self.llamadas(), [])
+        self.assertFalse((self.d / "x").exists())
+        (self.d / "corridas" / "p2_pequeno_t_c01_r01").mkdir(parents=True)
+        with self.assertRaises(ValueError) as e:
+            p2.preparar(self.config())
+        self.assertIn("usa otro nombre", str(e.exception))
+
+
+class AnalisisCambio(unittest.TestCase):
+    """analizar_cambio con filas en el formato real de Java (conversationId con milisegundos y Date.toString)."""
+
+    def test_formato_real(self):
+        d = Path(tempfile.mkdtemp(prefix="test_p2_"))
+        self.addCleanup(shutil.rmtree, d, True)
+        e = 1796764200000                                    # hora del cambio 5000 -> 8000
+
+        def fila(pala, ini, declarado, real):
+            fecha = time.strftime("%a %b %d %H:%M:%S CLST %Y", time.localtime((ini + real) / 1000.0))
+            hora = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(ini / 1000.0)) + ".%03d" % (ini % 1000)
+            return ("%s,%s, Iniciando negociacion,sin sender,sin receptores,sin performative,%s CNP-%d, deadline: %s "
+                    "(%d ms),-1\n" % (hora, pala, pala, ini, fecha, declarado))
+        filas = [("PA01", e - 9000, 5000, 5000), ("PA02", e - 3000, 5000, 5000),    # la de PA02 sigue abierta
+                 ("PA03", e + 2, 8000, 5000),                                         # mezclada (:412 viejo)
+                 ("PA01", e + 4000, 8000, 8000)]
+        (d / "m.csv").write_text("timestamp,agent,agentAction,sender,receivers,performative,conversationId,content,"
+                                 "t_sim_ms\n" + "".join(fila(*f) for f in filas), encoding="utf-8")
+        cab = ("timestamp,agent,inicioNegociacion,finNegociacion,conversationId,content, duracion, ganador, "
+               "proposesRecibidas, refusesRecibidas, informRecibidos, cancelRecibidos, t_sim_ms\n")
+        neg = [("PA01", e - 9000, 5000), ("PA02", e - 3000, 5000), ("PA03", e + 2, 8000), ("PA01", e + 4000, 8000)]
+        (d / "n.csv").write_text(cab + "".join(
+            "x,%s,%d,%d,%s CNP-%d,deadline cumplido. No hubieron propuestas,%d,null,0,0,0,0,-1\n" % (
+                p, i, i + du, p, i, du) for p, i, du in neg), encoding="utf-8")
+        an = p2.analizar_cambio(d / "m.csv", d / "n.csv", {"de": 5000, "a": 8000, "epoch_ms": e}, 1000)
+        self.assertEqual(an["por_deadline_declarado"], {"5000": 2, "8000": 2})
+        self.assertEqual(an["cerradas_al_cambio"], 1)
+        self.assertEqual([x["conversacion"] for x in an["abiertas_al_cambio"]], ["PA02 CNP-%d" % (e - 3000)])
+        self.assertEqual(an["abiertas_con_valor_viejo"], 1)
+        self.assertTrue(an["abiertas_al_cambio"][0]["cerro_por_deadline"])
+        self.assertEqual(an["mezcladas"], ["PA03 CNP-%d" % (e + 2)])
+        self.assertEqual(an["primera_con_nuevo_por_pala"]["PA01"]["segundos_despues_del_cambio"], 4.0)
+        self.assertEqual((an["antes_con_otro_valor"], an["despues_con_otro_valor"]), ([], []))
+        # sin cambio: solo la cuenta por deadline
+        self.assertEqual(set(p2.analizar_cambio(d / "m.csv", d / "n.csv", None, 1000)),
+                         {"archivo_mensajes", "negociaciones_iniciadas", "por_deadline_declarado"})
 
 
 class Ayudas(unittest.TestCase):

@@ -3607,7 +3607,130 @@ Sin JADE ni Ollama. Cambio mínimo autorizado (E36): no se toca
 - **Suite completa (`pruebas/correr_pruebas.py`):** verificador OK y **223
   pruebas OK** (1 omitida). Antes eran 217.
 
-## Pendientes y decisiones abiertas (al 2026-12-08, después de E37)
+## 2026-12-08 · E38. Pipeline P2, etapa 2: el pipeline en Python y sus pruebas
+
+Sin JADE ni Ollama.
+
+### Lo hecho (**[ejecutado]**)
+
+- **`llm/pipelines.py`, `LanzadorJadeVivo`:**
+  - `correr(..., propiedades_extra=None)`: opciones `-Dclave=valor` que
+    `correr_lote` no conoce. Se insertan en el comando justo antes de
+    `-cp`, sin tocar `correr_lote.py`.
+  - El `contexto` de `al_disparar` trae además `log`, la ruta del log de
+    Java.
+  - Si `al_disparar` no devuelve `DETENER`, la corrida sigue, como ya era.
+- **`llm/pipeline_p2.py` (nuevo).** Sigue el patrón de P3 y reutiliza sus
+  piezas: validación, escenario, cliente y salidas.
+  - Una corrida por caso, `p2_<esc>_<nombre>_cNN_r01`, lanzada con
+    `-Dtds.archivoDeadline=<caso_cNN/deadline_en_vivo.txt>`. P2 borra ese
+    archivo antes de lanzar.
+  - Precalentamiento y datos del modelo antes de lanzar; disparo al cerrar
+    N; resumen `en_curso`; LLM con `diferir_cierre`. Todo igual que P3.
+  - **Si el valor es igual al vigente,** no escribe nada y anota
+    `cambio = {"accion": "sin_cambio"}`.
+  - **Si es distinto:**
+    - escribe el archivo de una vez (temporal y `os.replace`, con
+      reintentos si Windows lo tiene tomado);
+    - espera la línea `cambio aplicado` de Java (`espera_confirmacion_s`,
+      defecto 10);
+    - después cierra la medición del LLM, para que VRAM y registro no
+      atrasen el cambio.
+  - **Registro en `caso.json` → `disparos[0].cambio`:**
+    - valor viejo y nuevo;
+    - hora de escritura y hora de Java (`epoch_ms_java`);
+    - `ms_escrito_a_java` y `ms_deteccion_a_escrito`;
+    - la línea de Java, y si quedó confirmado.
+  - **`MAX_CAMBIOS = 1`, fijo:** no hay segundo disparo (E36).
+  - **Verificación:**
+    - `configuracion.json` con `deadline_ms` = inicial, sin tope y plan
+      fijo false;
+    - `deadline_cambios` = `[]`, o el único cambio confirmado;
+    - en el log, la línea `[DeadlineEnVivo] vigilando`.
+  - **`analisis_cambio`,** al terminar, desde `messages.csv` y
+    `negotiations.csv` de la corrida:
+    - negociaciones por deadline anotado;
+    - las cerradas y las abiertas al cambio, con su deadline anotado y, si
+      cerraron por deadline, su duración;
+    - la primera negociación con el valor nuevo por pala;
+    - las que tienen otro valor antes o después del cambio (deberían ser
+      0);
+    - las que empezaron a menos de `margen_mezcla_ms` (defecto 1000) y,
+      entre ellas, las **mezcladas**.
+  - **Cómo se detecta una mezclada:**
+    - la fecha límite del CFP (`:412`, sin milisegundos) indica el otro
+      valor, o
+    - cerró por deadline con la duración del otro valor (`:461`).
+    - El momento de `:412` se toma de los milisegundos del
+      `conversationId` (`:413`).
+  - Categorías: `cambio`, `sin_cambio`, `sin_cambio_respaldo`,
+    `sin_disparo`, `fallida`, `cambio_no_confirmado`, `no_valida`,
+    `configuracion_no_verificada`, `puertos_ocupados` e `interrumpido`.
+  - Salida en `corridas/_p2/<nombre>_<fecha>/`, más `--simular` y
+    `DETENER`, igual que P3.
+- **`llm/LEEME.md`:** sección "Pipeline P2".
+
+### Comprobación con una corrida real ya hecha (**[ejecutado]**)
+
+- `leer_inicios` sobre la corrida reiniciada de E33 (8000 ms) lee **1483**
+  negociaciones, las mismas del plan.
+- En las 1483, la fecha límite indica entre 7,5 y 8,5 s: con 5000 y 8000 no
+  hay ambigüedad.
+- Con 3 s de diferencia entre los dos valores, el segundo de la fecha
+  alcanza para distinguirlos. Si la diferencia es menor de 1,5 s, esa
+  comprobación queda "indeterminada" (`None`).
+
+### Pruebas (**[ejecutado]**)
+
+- **Java falso en vivo** (`pruebas/test_pipelines.py`):
+  - con `-Dtds.archivoDeadline` vigila el archivo entre filas, con las
+    mismas líneas de log que `DeadlineEnVivo`, y el valor nuevo vale para
+    las filas siguientes;
+  - escribe `messages.csv` con las filas "Iniciando negociacion";
+  - `configuracion.json` trae el deadline inicial y `deadline_cambios`.
+  - Variables para las fallas: `JAVA_VIVO_NO_VIGILA` (Java no confirma),
+    `JAVA_VIVO_MEZCLA` (una negociación mezclada) y
+    `JAVA_VIVO_SOBRESCRIBE_CFG` (`configuracion.json` que no calza).
+- **12 pruebas nuevas:**
+  - cambio en vivo sin detener (una sola corrida, la opción antes de `-cp`,
+    archivo, confirmación, verificación, análisis, medición cerrada después
+    de escribir, CSV y tabla);
+  - sin cambio (no se escribe nada);
+  - respaldo;
+  - cambio no confirmado;
+  - mezclada marcada;
+  - configuración no verificada;
+  - fallida, sin disparo y no válida;
+  - puertos ocupados;
+  - Ctrl-C y `DETENER`;
+  - propiedades extra y `log` en el contexto;
+  - configuración, `--simular` y nombre repetido;
+  - `analizar_cambio` con filas en el formato real de Java.
+- Las de P2 pasaron tres veces seguidas.
+- **Suite completa:** verificador OK y **235 pruebas OK** (1 omitida). Antes
+  eran 223.
+
+### Qué falta (con autorización del usuario)
+
+- **R2, equivalencia (verificación con 1 corrida, no prueba estadística):**
+  pequeño, 5000 ms, sin tope, con la vigilancia activa y sin escribir
+  ningún cambio. Sin LLM ni disparo: solo `LanzadorJadeVivo` con
+  `propiedades_extra`. Unos 25 min.
+  - **Criterio:** dentro del rango de las 5 corridas base de pequeño:
+    - negociación completa, 0 solapes y unos 24–25 min;
+    - 1479–1593 negociaciones;
+    - 45 375–48 752 mensajes;
+    - 24 318–26 148 envíos;
+    - 25 752 o 27 252 t.
+  - **Además:**
+    - `deadline_cambios` = `[]`;
+    - la línea `vigilando` está en el log;
+    - todas las negociaciones con 5000 en `messages.csv`.
+- **P2-4:** 1 corrida real de P2 (pequeño, 1 repetición, qwen3). Se
+  informará cuántas negociaciones mezcladas hubo. El deadline que salga no
+  es evidencia (E30).
+
+## Pendientes y decisiones abiertas (al 2026-12-08, después de E38)
 
 ### Decide el usuario
 
@@ -3650,9 +3773,13 @@ Sin JADE ni Ollama. Cambio mínimo autorizado (E36): no se toca
 - **P3:** cuántas repeticiones y en qué escenarios para la tesis. Está
   construido y verificado (E31–E33).
 - ~~**P2:** si se autoriza tocar Java y el mecanismo~~: **decidido en E36**
-  (archivo vigilado, sin tocar `ShovelAgent`). El Java está hecho en E37.
-  Faltan P2-2 (Python), R2 (equivalencia, 1 corrida) y P2-4 (verificación);
+  (archivo vigilado, sin tocar `ShovelAgent`). El Java está hecho en E37 y el
+  Python en E38. Faltan R2 (equivalencia, 1 corrida) y P2-4 (verificación);
   cada corrida necesita autorización del usuario.
+- **P2, análisis de una corrida con cambio (E37–E38):** decidir cómo se
+  informan los indicadores (por ejemplo, "llega al deadline") de una corrida
+  con dos deadlines. `analisis_cambio` separa las negociaciones por deadline
+  anotado, pero `resumen_logs` sigue usando un solo `deadline_ms`.
 - **Criterio del disparador:** para la opción A (N fijo), **N decidido en
   E29: 40 / 150 / 400**, con la condición de avisarle al LLM que el resumen
   es del arranque. Queda por decidir:
@@ -3684,7 +3811,7 @@ Sin JADE ni Ollama. Cambio mínimo autorizado (E36): no se toca
 ### Hago yo
 
 - **Construir los pipelines en el orden P1 → P3 → P2** (E20), cuando el usuario
-  lo pida. **P1: hecho** (E25–E27). **P3: hecho y verificado** (E31–E33). **P2: en curso** (E36–E37).
+  lo pida. **P1: hecho** (E25–E27). **P3: hecho y verificado** (E31–E33). **P2: en curso** (E36–E38).
   P2 debe seguir el patrón de `llm/pipelines.py`. El script de tiempo de viaje y t/h quedó fuera del
   encargo de P1.
 - **Antes de los experimentos de la tesis:** cambiar la URL de Ollama a

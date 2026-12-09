@@ -414,9 +414,11 @@ class LanzadorJadeVivo(LanzadorJade):
         del disparador (n = n_disparo, un solo disparo). Sin reloj: intervalo_s es solo la
         frecuencia de lectura.
     Al disparar llama a al_disparar(negociaciones, disparo, contexto) con las primeras N
-    negociaciones; contexto = {"pid", "config_log", "t0_epoch_ms"}. Si devuelve DETENER, termina
+    negociaciones; contexto = {"pid", "config_log", "t0_epoch_ms", "log"}. Si devuelve DETENER, termina
     la JVM, espera los puertos y copia los CSV crudos a <dir_lote>/crudos_detenida/ (la corrida
-    siguiente los borra al arrancar).
+    siguiente los borra al arrancar). Si no, la corrida sigue (P2 cambia el deadline en vivo).
+    propiedades_extra: opciones -D que correr_lote no conoce (P2: -Dtds.archivoDeadline=<ruta>); se
+    agregan al comando antes de -cp, sin tocar correr_lote.
     """
 
     def __init__(self, tiempo_maximo_min=cl.TIEMPO_MAXIMO_POR_DEFECTO_MIN, compilar=True, intervalo_s=1.0,
@@ -429,7 +431,7 @@ class LanzadorJadeVivo(LanzadorJade):
         self.espera_puertos_s = espera_puertos_s
 
     def correr(self, nombre, escenario, parametros, dir_lote, tope_negociacion_min=None, n_disparo=None,
-               al_disparar=None, al_lanzar=None):
+               al_disparar=None, al_lanzar=None, propiedades_extra=None):
         """Corre <nombre>_r01. al_lanzar(contexto) se llama una vez, apenas arranca la JVM (contexto =
         {"pid", "t0_epoch_ms"}); P3 lo usa para terminar trabajo pendiente fuera del tiempo descartado. Devuelve un dict con
         etiqueta, carpeta, estado, motivo, duracion_s, dir_lote, log, plan_vacio, codigo_salida,
@@ -441,6 +443,9 @@ class LanzadorJadeVivo(LanzadorJade):
         ErrorLote si la configuracion es invalida, la compilacion falla o corridas/<etiqueta>/ ya existe."""
         if n_disparo is not None and (not es_entero(n_disparo) or n_disparo < 1):
             raise ValueError("n_disparo debe ser un entero >= 1")
+        extra = list(propiedades_extra or [])
+        if any(not isinstance(x, str) or not x.startswith("-D") or "=" not in x for x in extra):
+            raise ValueError("propiedades_extra debe ser una lista de '-Dclave=valor'")
         datos = self.armar_lote(nombre, escenario, parametros, tope_negociacion_min)
         gen, corridas = cl.validar_datos(datos)
         c = corridas[0]
@@ -462,11 +467,12 @@ class LanzadorJadeVivo(LanzadorJade):
                 cl.compilar(gen, escribir)
                 self._compilado = True
             return self._correr(c, gen, et, carpeta, dir_lote, escribir, n_disparo, al_disparar,
-                                tope_negociacion_min, al_lanzar)
+                                tope_negociacion_min, al_lanzar, extra)
         finally:
             archivo_log.close()
 
-    def _correr(self, c, gen, et, carpeta, dir_lote, escribir, n_disparo, al_disparar, tope, al_lanzar=None):
+    def _correr(self, c, gen, et, carpeta, dir_lote, escribir, n_disparo, al_disparar, tope, al_lanzar=None,
+                extra=()):
         res = {"etiqueta": et, "carpeta": str(carpeta), "estado": None, "motivo": None, "duracion_s": None,
                "dir_lote": str(dir_lote), "log": None, "plan_vacio": False, "codigo_salida": None,
                "inicio_epoch_ms": None, "fin_epoch_ms": None, "config_log": None, "disparo": None,
@@ -486,6 +492,9 @@ class LanzadorJadeVivo(LanzadorJade):
         ruta_csv = Path(cl.REPO) / (prefijo + "negotiations.csv")
         existia = ruta_csv.exists()
         cmd = cl.comando(c, gen)
+        if extra:
+            i = cmd.index("-cp")
+            cmd = cmd[:i] + list(extra) + cmd[i:]
         log = dir_lote / (et + ".log")
         res.update(log=log.name, comando=cmd, prefijo=prefijo, csv_previo_existia=existia)
         escribir("%s: corriendo (log: %s)" % (et, log))
@@ -532,7 +541,7 @@ class LanzadorJadeVivo(LanzadorJade):
                                     et, d["n_vistas"], d["negociaciones_leidas"]))
                                 decision = None
                                 if al_disparar is not None:
-                                    contexto = {"pid": proc.pid, "t0_epoch_ms": t0_ms,
+                                    contexto = {"pid": proc.pid, "t0_epoch_ms": t0_ms, "log": str(log),
                                                 "config_log": leer_linea_configuracion(_leer_texto(log))}
                                     decision = al_disparar(list(negs[:d["n_vistas"]]), d, contexto)
                                 d["decision"] = decision
