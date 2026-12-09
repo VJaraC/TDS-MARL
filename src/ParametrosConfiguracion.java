@@ -5,7 +5,7 @@ public class ParametrosConfiguracion {
 	public static int NUMERODETRUCKS; //en main container se inicializa.
 	// DEADLINE_MS, NOMBRE_ARCHIVO_FLOTA: el valor escrito es el POR DEFECTO; se pueden
 	// entregar al lanzar con -Dtds.deadlineMs y -Dtds.escenario (ver ConfiguracionCorrida y COMO_CORRER.md).
-	public static long DEADLINE_MS=ConfiguracionCorrida.deadlineMs(5000L);
+	public static volatile long DEADLINE_MS=ConfiguracionCorrida.deadlineMs(5000L);
 	// Parametros de la negociacion. El valor escrito es el POR DEFECTO (el mismo que
 	// antes estaba fijo en ShovelAgent / TruckAgent); se pueden entregar al lanzar con
 	// -Dtds.<propiedad> (ver ConfiguracionCorrida y COMO_CORRER.md).

@@ -319,6 +319,7 @@ En Windows, el separador del classpath es `;`.
 | `-Dtds.topeNegociacionMin` | Minutos > 0 o `null` |
 | `-Dtds.sinDialogo=true` | Sin diálogos: el resumen queda en la consola |
 | `-Dtds.sinVentana=true` | No muestra la ventana de la simulación (la mina) |
+| `-Dtds.archivoDeadline` | Ruta de un archivo que Java vigila cada 200 ms para cambiar `DEADLINE_MS` en vivo (lo usa el pipeline P2, `llm/pipeline_p2.py`). El valor nuevo vale para las negociaciones que empiezan después. Sin esta propiedad no se vigila nada |
 
 Si algún valor es inválido, o el escenario no existe, la corrida **no arranca**
 (código de salida 2) y dice por qué. Si `corridas/<etiqueta>/` ya existe,

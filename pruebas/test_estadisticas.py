@@ -40,7 +40,7 @@ def setUpModule():
     libs = [str(REPO / "lib" / "jade.jar"), str(correr_lote.JGRAPHT)]
     if correr_lote.modo_desarrollo() and shutil.which("javac"):
         _TMP = Path(tempfile.mkdtemp(prefix="tds_bin_"))
-        fuentes = [str(p) for p in (REPO / "src").glob("*.java")] + [str(REPO / "pruebas" / "java" / "ArnesEstadisticas.java")]
+        fuentes = [str(p) for p in (REPO / "src").glob("*.java")] + [str(REPO / "pruebas" / "java" / n) for n in ("ArnesEstadisticas.java", "ArnesDeadlineEnVivo.java")]
         r = subprocess.run(["javac", "--release", "8", "-encoding", "UTF-8", "-nowarn", "-d", str(_TMP),
                             "-cp", os.pathsep.join(libs)] + fuentes, capture_output=True, text=True, errors="replace")
         if r.returncode != 0:
@@ -255,6 +255,7 @@ class PlanNormal(Base):
             self.assertIsNone(c[k])
         self.assertEqual((c["deadline_ms"], c["tope_negociacion_min"]), (5000, 90))
         self.assertEqual(c["origen_parametros"]["deadline_ms"], "codigo")
+        self.assertEqual(c["deadline_cambios"], [])                      # siempre presente (P2)
         self.assertEqual(c["pesos_seleccion_pala"]["w_capacidad"], 1000)
         self.assertEqual(c["paso_barrido_ms"], 60000)
         self.assertFalse(c["sin_ventana"])
@@ -392,6 +393,64 @@ class NegociacionProbabilidadUno(ComprobarNegociacion, Base):
     props = ("-Dtds.probDisconfirm=1",)
     esperado = dict(DEFECTO_NEGOCIACION, prob_disconfirm=1.0)
     por_propiedad = ("prob_disconfirm",)
+
+
+class DeadlineCambiadoEnVivo(Base):
+    """P2: con cambios de DEADLINE_MS en vivo, configuracion.json guarda el inicial y los cambios."""
+    props = ("-Dtds.deadlineMs=6000", "-Darnes.cambiosDeadline=6000,abc,8000")
+
+    def test_inicial_y_cambios(self):
+        c = self.cfg
+        self.assertEqual(c["deadline_ms"], 6000)                        # el de arranque, no el ultimo
+        self.assertEqual(c["origen_parametros"]["deadline_ms"], "propiedad")
+        self.assertEqual(len(c["deadline_cambios"]), 1)                 # igual e invalido no cuentan
+        cambio = c["deadline_cambios"][0]
+        self.assertEqual((list(cambio), cambio["de"], cambio["a"]), (["de", "a", "epoch_ms"], 6000, 8000))
+        self.assertGreater(cambio["epoch_ms"], 1.7e12)
+        self.assertEqual(leer_csv(self.dir / "corridas" / "resumen_corridas.csv")[-1]["deadline_ms"], "6000")
+
+
+class DeadlineEnVivoJava(unittest.TestCase):
+    """DeadlineEnVivo (P2) sin JADE: inactivo sin -Dtds.archivoDeadline; activo, aplica el valor del archivo."""
+
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp(prefix="tds_dl_"))
+
+    def tearDown(self):
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def correr(self, props, *valores):
+        r = subprocess.run(java(*props, "ArnesDeadlineEnVivo") + ["deadline.txt"] + list(valores),
+                           cwd=self.dir, capture_output=True, text=True, errors="replace", timeout=60)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        return r.stdout
+
+    def test_inactivo_sin_la_propiedad(self):
+        out = self.correr((), "8000")
+        self.assertNotIn("[DeadlineEnVivo]", out)
+        self.assertIn("DEADLINE_MS=5000", out)
+        self.assertIn("inicial=5000 cambios=0", out)
+
+    def test_activo_aplica_ignora_y_registra(self):
+        out = self.correr(("-Dtds.archivoDeadline=deadline.txt",), "8000", "8000", "abc", "-3", " 3000\n", "3000")
+        self.assertIn("[DeadlineEnVivo] vigilando deadline.txt cada 200 ms (deadline_ms inicial 5000)", out)
+        vistos = [l.split("=")[1] for l in out.splitlines() if l.startswith("DEADLINE_MS=")]
+        self.assertEqual(vistos, ["8000", "8000", "8000", "8000", "3000", "3000"])
+        self.assertRegex(out, r"\[DeadlineEnVivo\] cambio aplicado: deadline_ms 5000 -> 8000 epoch_ms=\d{13}")
+        self.assertRegex(out, r"\[DeadlineEnVivo\] cambio aplicado: deadline_ms 8000 -> 3000 epoch_ms=\d{13}")
+        self.assertIn('valor invalido "abc": se ignora (deadline_ms sigue en 8000)', out)
+        self.assertIn('valor invalido "-3"', out)
+        self.assertEqual(out.count("cambio aplicado"), 2)
+        # el mismo texto dos veces seguidas se lee una sola vez; un valor igual al vigente: "sin cambio"
+        self.assertEqual(out.count("sin cambio"), 0)
+        self.assertIn("inicial=5000 cambios=2", out)
+        cambios = json.loads(out.split("inicial=5000 cambios=2", 1)[1])
+        self.assertEqual([(c["de"], c["a"]) for c in cambios], [(5000, 8000), (8000, 3000)])
+
+    def test_igual_al_vigente_es_sin_cambio(self):
+        out = self.correr(("-Dtds.deadlineMs=7000", "-Dtds.archivoDeadline=deadline.txt"), "7000")
+        self.assertRegex(out, r"\[DeadlineEnVivo\] sin cambio: deadline_ms 7000 epoch_ms=\d{13}")
+        self.assertIn("inicial=7000 cambios=0", out)
 
 
 if __name__ == "__main__":
@@ -557,3 +616,30 @@ class VerificadorCodigoOriginal(unittest.TestCase):
                     self.assertIn(a, texto)
                     mutado = texto.replace(a, b, 1)
                     self.assertNotEqual(self.v.deshacer_sustituciones(nombre, mutado), self.original(nombre))
+
+    def test_cambios_desde_base_llm_solo_autorizados_p2(self):
+        ok, errores = self.v.cambios_desde_base_llm()
+        self.assertEqual(errores, [])
+        self.assertTrue({n for n, *_ in ok} <= set(self.v.AUTORIZADOS_P2))
+        self.assertNotIn("ShovelAgent.java", self.v.AUTORIZADOS_P2)
+        self.assertNotIn("TruckAgent.java", self.v.AUTORIZADOS_P2)
+
+    def test_cambio_no_autorizado_desde_base_llm_se_detecta(self):
+        """Un .java cambiado (o nuevo) desde BASE_LLM que no esta en AUTORIZADOS_P2 hace fallar."""
+        real = self.v.git
+
+        def falso(*args):
+            r = real(*args)
+            if args[:2] == ("diff", "--numstat"):
+                r.stdout = "1\t1\tsrc/ShovelAgent.java\n2\t1\tsrc/EstadisticasPlanInicial.java\n"
+            elif args[0] == "ls-files":
+                r.stdout = ""
+            return r
+        self.v.git = falso
+        try:
+            ok, errores = self.v.cambios_desde_base_llm()
+        finally:
+            self.v.git = real
+        self.assertEqual([n for n, *_ in ok], ["EstadisticasPlanInicial.java"])
+        self.assertEqual(len(errores), 1)
+        self.assertIn("src/ShovelAgent.java", errores[0])

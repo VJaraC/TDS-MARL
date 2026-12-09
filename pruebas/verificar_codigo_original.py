@@ -7,7 +7,9 @@ Falla (codigo de salida 1) si:
   - cambio un archivo PROTEGIDO (agentes, Schedule, Slot, registros, plan,
     reprogramacion, ... : todo lo que no esta en AUTORIZADOS), o
   - se borro un archivo original, o
-  - cambio un valor por defecto de los parametros.
+  - cambio un valor por defecto de los parametros, o
+  - cambio algun .java desde BASE_LLM (antes de los pipelines del LLM) que no
+    este en AUTORIZADOS_P2 (cambio en vivo de DEADLINE_MS del pipeline P2).
 Los archivos AUTORIZADOS solo tienen cambios alrededor de la negociacion
 (arranque, cierre, registros); se listan con su cantidad de lineas cambiadas.
 
@@ -25,8 +27,8 @@ ORIGINAL = "f5a5309"   # "Agrega preprocesador de registros...", antes de cierre
 AUTORIZADOS = {
     "VentanaSimulacion.java": "cierre al capturar el plan inicial y cierre sin slots",
     "InicializadorSimulador.java": "opcion -Dtds.sinVentana (no mostrar la mina)",
-    "MainContainer.java": "valida parametros, verifica etiqueta, guarda el contenedor para apagarlo",
-    "ParametrosConfiguracion.java": "DEADLINE_MS, escenario y parametros de negociacion entregables al lanzar (mismos valores por defecto)",
+    "MainContainer.java": "valida parametros, verifica etiqueta, guarda el contenedor para apagarlo; arranca DeadlineEnVivo (P2)",
+    "ParametrosConfiguracion.java": "DEADLINE_MS, escenario y parametros de negociacion entregables al lanzar (mismos valores por defecto); DEADLINE_MS volatile (P2)",
     "ShovelAgent.java": "parametros de negociacion entregables al lanzar (mismos valores por defecto)",
     "TruckAgent.java": "parametros de negociacion entregables al lanzar (mismos valores por defecto)",
     "ParametrosSimulador.java": "etiqueta y tope entregables; USAR_PLAN_INICIAL_FIJO=false, NINGUNO; interruptor de cierre",
@@ -34,9 +36,20 @@ AUTORIZADOS = {
     "CsvNegotiationsLogger.java": "solo el encabezado proposes/refuses corregido",
 }
 
+# Pipelines del LLM: hasta BASE_LLM no se toco Java. Desde ahi SOLO pueden cambiar estos
+# archivos, y por estos motivos (pipeline P2, cambio minimo autorizado por el usuario, E36).
+# ShovelAgent y TruckAgent no estan: la negociacion no cambia.
+BASE_LLM = "41eedc7"   # "Parametros de negociacion configurables, revision y documentacion"
+AUTORIZADOS_P2 = {
+    "DeadlineEnVivo.java": "nuevo: cambia DEADLINE_MS en vivo leyendo un archivo; inactivo sin -Dtds.archivoDeadline",
+    "MainContainer.java": "+1 llamada a DeadlineEnVivo.iniciar() (no hace nada sin -Dtds.archivoDeadline)",
+    "ParametrosConfiguracion.java": "DEADLINE_MS volatile, para que los hilos de las palas vean el cambio en vivo",
+    "EstadisticasPlanInicial.java": "configuracion.json: deadline_ms = valor inicial, y deadline_cambios",
+}
+
 # Valores por defecto que deben seguir iguales (archivo, patron).
 DEFECTOS = [
-    ("ParametrosConfiguracion.java", r"DEADLINE_MS=ConfiguracionCorrida\.deadlineMs\(5000L\)"),
+    ("ParametrosConfiguracion.java", r"public static (volatile )?long DEADLINE_MS=ConfiguracionCorrida\.deadlineMs\(5000L\)"),
     ("ParametrosConfiguracion.java", r'NOMBRE_ARCHIVO_FLOTA = ConfiguracionCorrida\.escenario\("datosShovelTrucksGrande_original\.owl"\)'),
     ("ParametrosConfiguracion.java", r"SEGUNDO_FINAL_HORARIO = 6\*60\*60\*1000"),
     # Parametros de negociacion: defecto = el valor que estaba fijo en ShovelAgent / TruckAgent.
@@ -118,6 +131,31 @@ def git(*args):
                           encoding="utf-8", errors="replace")
 
 
+def cambios_desde_base_llm():
+    """(lista de (archivo, motivo, +, -) autorizados, lista de errores) de src/*.java desde BASE_LLM."""
+    r = git("diff", "--numstat", BASE_LLM, "--", "src/")
+    if git("rev-parse", "--verify", "--quiet", BASE_LLM + "^{commit}").returncode != 0:
+        return [], ["no se encontro el commit BASE_LLM %s" % BASE_LLM]
+    cambiados = {}
+    for linea in r.stdout.splitlines():
+        partes = linea.split("\t")
+        if len(partes) == 3 and partes[2].endswith(".java"):
+            cambiados[Path(partes[2]).name] = (partes[0], partes[1])
+    nuevos = git("ls-files", "--others", "--exclude-standard", "--", "src/").stdout.split()
+    for p in nuevos:
+        if p.endswith(".java"):
+            n = sum(1 for _ in open(REPO / p, encoding="utf-8", errors="replace"))
+            cambiados[Path(p).name] = (str(n), "0")
+    ok, errores = [], []
+    for nombre in sorted(cambiados):
+        mas, menos = cambiados[nombre]
+        if nombre in AUTORIZADOS_P2:
+            ok.append((nombre, AUTORIZADOS_P2[nombre], mas, menos))
+        else:
+            errores.append("CAMBIO src/%s desde %s (pipelines del LLM) sin estar en AUTORIZADOS_P2" % (nombre, BASE_LLM))
+    return ok, errores
+
+
 def main():
     r = git("ls-tree", "--name-only", ORIGINAL, "src/")
     if r.returncode != 0:
@@ -156,6 +194,11 @@ def main():
         print("     ~   " + x)
     nuevos = sorted(p.name for p in (REPO / "src").glob("*.java") if p.name not in originales)
     print("  nuevos (solo registros/configuracion): %s" % ", ".join(nuevos))
+    p2, errores_p2 = cambios_desde_base_llm()
+    errores.extend(errores_p2)
+    print("\nDesde %s (pipelines del LLM): %d archivos .java cambiados, autorizados para P2" % (BASE_LLM, len(p2)))
+    for nombre, motivo, mas, menos in p2:
+        print("     ~   %-30s +%s -%s  (%s)" % (nombre, mas, menos, motivo))
     if errores:
         print("\nFALLA:")
         for e in errores:

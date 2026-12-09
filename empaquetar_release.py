@@ -131,7 +131,8 @@ def compilar(tmp):
         sys.exit("ERROR: no compila:\n" + r.stdout + r.stderr)
     r = subprocess.run(["javac", "--release", "8", "-encoding", "UTF-8", "-nowarn", "-d", str(arnes),
                         "-cp", os.pathsep.join([str(clases)] + libs),
-                        str(REPO / "pruebas" / "java" / "ArnesEstadisticas.java")], capture_output=True, text=True)
+                        str(REPO / "pruebas" / "java" / "ArnesEstadisticas.java"),
+                        str(REPO / "pruebas" / "java" / "ArnesDeadlineEnVivo.java")], capture_output=True, text=True)
     if r.returncode != 0:
         sys.exit("ERROR: no compila el arnes:\n" + r.stdout + r.stderr)
     return clases, arnes

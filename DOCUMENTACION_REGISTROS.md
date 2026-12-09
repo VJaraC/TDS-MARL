@@ -82,7 +82,8 @@ Con qué se corrió.
 | `fecha_hora` | Fecha y hora de término de la corrida |
 | `escenario` | Archivo OWL de la flota (`NOMBRE_ARCHIVO_FLOTA`) |
 | `palas`, `camiones`, `destinos` | Tamaño de la flota (cantidad) |
-| `deadline_ms` | Plazo que da una pala a los camiones para responder un CFP (ms) |
+| `deadline_ms` | Plazo que da una pala a los camiones para responder un CFP (ms). Es el valor **con que arrancó** la corrida (`-Dtds.deadlineMs` o el del código). Antes de P2 era el valor al cerrar, que es el mismo salvo que haya cambiado en vivo (P2) |
+| `deadline_cambios` | Cambios de `DEADLINE_MS` en vivo (pipeline P2, `DeadlineEnVivo`, `-Dtds.archivoDeadline`): lista de `{de, a, epoch_ms}` en orden. Siempre presente; `[]` si no hubo cambios |
 | `pesos_seleccion_pala` | Los cinco pesos con que la pala elige al camión ganador (`w_espera_pala`, `w_viaje_vacio`, `w_viaje_cargado`, `w_espera_descarga`, `w_capacidad`; ver abajo). Valores efectivamente usados (`W_*` de `ParametrosConfiguracion`, `-Dtds.peso*`) |
 | `paso_reoferta_ms` | Cuánto avanza la pala su oferta cuando una negociación queda sin ganador (`PASO_REOFERTA_MS`, `-Dtds.pasoReofertaMs`; por defecto 60 000 ms) |
 | `paso_barrido_ms` | Mismo valor que `paso_reoferta_ms`; se conserva por compatibilidad con `configuracion.json` anteriores |

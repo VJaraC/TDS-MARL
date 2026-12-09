@@ -3412,7 +3412,202 @@ Ollama es:
   - que las tablas y los resúmenes muestren las dos latencias;
   - que `llm_latencia_ms` incluya todos los intentos, como ahora.
 
-## Pendientes y decisiones abiertas (al 2026-12-08, después de E35)
+## 2026-12-08 · E36. Pipeline P2: plan aprobado
+
+Rama `llm-p2`, creada desde `672c9c7` (último commit de `llm-p3`). Sin push
+de ninguna rama: el push lo hace el usuario.
+
+### Encargo (**[decisión]**, del usuario)
+
+- Construir P2 (ajuste en vivo, sin reiniciar) y verificarlo con 1 corrida
+  real.
+- Igual que P3:
+  - corrida con 5000 y sin tope;
+  - disparador opción A con N = 40/150/400, configurable;
+  - resumen `en_curso` de las primeras N con la plantilla v4;
+  - qwen3 con temperatura 0, semilla 42, precalentamiento, 3 intentos,
+    rango [2001, 15000] y respaldo.
+- **La diferencia con P3:** si el deadline cambia, la corrida **no se
+  detiene**. El nuevo `DEADLINE_MS` se aplica a las negociaciones que
+  empiezan después, en la misma corrida.
+- Si el valor es igual al vigente, no se hace nada y se registra "sin
+  cambio".
+- **Java autorizado, con el cambio mínimo:** solo lo necesario para cambiar
+  `DEADLINE_MS` en vivo. Nada de refactorizar, renombrar ni arreglar otras
+  cosas. Cada `.java` tocado queda en `AUTORIZADOS` del verificador, con
+  su motivo.
+- **Fuera de alcance:** la interfaz, la regla simple, la medición de
+  sensibilidad a la redacción, el cambio de URL y los experimentos con
+  varias repeticiones.
+
+### Hallazgos al leer el código (**[leído]**)
+
+- **`DEADLINE_MS`** es `public static` y no `final`
+  (`ParametrosConfiguracion.java:8`). No había canal para cambiarlo desde
+  afuera.
+- **`ShovelAgent.startNegotiation()` lo lee tres veces**, en
+  milisegundos:
+  - `:412`: fecha límite, que va al CFP como `replyBy` (`:430`);
+  - `:424`: lo anota en `messages.csv` como "deadline: … (X ms)";
+  - `:461`: espera del `WakerBehaviour`.
+- **Las negociaciones abiertas terminan con el valor viejo:**
+  - el `replyBy` queda fijo en el CFP;
+  - los camiones leen `cfp.getReplyByDate()` (`TruckAgent.java:210` y
+    `:231`), no `DEADLINE_MS`;
+  - la espera se copia al crear el `WakerBehaviour`.
+  - Cada pala tiene una sola negociación a la vez: el `TickerBehaviour`
+    inicia una solo si `!isNegotiating` (`ShovelAgent.java:116-119`).
+- **Excepción, la negociación mezclada:** si el cambio cae entre `:412` y
+  `:461`, esa negociación usa dos valores distintos.
+- **`configuracion.json`** lee `DEADLINE_MS` al cerrar el plan
+  (`EstadisticasPlanInicial.java:122`). Con un cambio en vivo escribiría el
+  valor nuevo con origen "propiedad", lo que es engañoso.
+- **`correr_lote`** solo acepta propiedades de una lista fija
+  (`correr_lote.py:112-121`), y no se modifica. `LanzadorJadeVivo` agrega
+  la propiedad nueva al comando.
+
+### Plan aprobado (**[decisión]**, del usuario)
+
+1. **Mecanismo: opción A, un archivo vigilado.**
+   - Clase nueva `src/DeadlineEnVivo.java`, inactiva salvo con
+     `-Dtds.archivoDeadline=<ruta>`.
+   - Un hilo de fondo lee el archivo cada 200 ms y aplica el valor si es un
+     entero > 0 distinto del vigente.
+   - Escribe en el log: valor viejo, valor nuevo y hora.
+   - Más tres cambios:
+     - `MainContainer`: +1 línea;
+     - `ParametrosConfiguracion.java:8`: `volatile`;
+     - `EstadisticasPlanInicial`: `deadline_ms` inicial y `deadline_cambios`.
+   - No se toca `ShovelAgent` ni `TruckAgent`.
+   - Descartadas:
+     - la entrada estándar (sirve, pero deja menos rastro);
+     - un agente JADE de control (cambia la plataforma y arriesga la
+       equivalencia).
+2. **Negociación mezclada:** no se toca `ShovelAgent`. Se acepta, P2 la
+   marca en `caso.json` y en la verificación se informa cuántas hubo.
+3. **`configuracion.json`:**
+   - `deadline_ms` pasa a ser el **valor inicial**;
+   - `deadline_cambios` siempre está presente: una lista de
+     `{de, a, epoch_ms}`, vacía si no hubo cambio.
+4. **`max_cambios` fijo en 1.** No se implementa el segundo disparo.
+5. **Equivalencia:** solo R2, una corrida real con la vigilancia activa y
+   sin cambio. Se declara como **verificación con 1 corrida, no como prueba
+   estadística**.
+6. Si Java no confirma el cambio, la categoría es `cambio_no_confirmado`,
+   sin buscar rodeos.
+7. **Etapas:**
+   - P2-1 (Java, arneses y verificador) y P2-2 (Python y pruebas), sin
+     JADE ni Ollama;
+   - R2 y P2-4 (la corrida de verificación), cada una con autorización
+     del usuario.
+   - En la bitácora se anotará que el deadline que salga de P2-4 no es
+     evidencia (E30).
+
+### Sobre usar el PC durante el trabajo (**[deducido]**)
+
+- **P2-1 y P2-2** no necesitan que el PC quede libre.
+- **R2 y P2-4** sí: JADE mide el deadline con el reloj real, y la carga de
+  CPU cambia los tiempos de negociación y las métricas que se comparan con
+  las corridas base. Durante esas corridas no se debe usar nada pesado ni
+  dejar que el PC se suspenda.
+
+## 2026-12-08 · E37. Pipeline P2, etapa 1: cambio de `DEADLINE_MS` en vivo en Java
+
+Sin JADE ni Ollama. Cambio mínimo autorizado (E36): no se toca
+`ShovelAgent` ni `TruckAgent`.
+
+### Lo hecho en Java (**[ejecutado]**)
+
+- **`src/DeadlineEnVivo.java` (nuevo):**
+  - Inactivo salvo con `-Dtds.archivoDeadline=<ruta>`. Activo:
+    - un hilo de fondo (daemon) lee el archivo cada 200 ms;
+    - si el texto cambió desde la última lectura y es un entero > 0
+      distinto del vigente, lo asigna a `ParametrosConfiguracion.DEADLINE_MS`.
+  - Líneas que escribe en el log:
+    - al arrancar: `[DeadlineEnVivo] vigilando <ruta> cada 200 ms (deadline_ms inicial X)`;
+    - al aplicar: `[DeadlineEnVivo] cambio aplicado: deadline_ms 5000 -> 8000 epoch_ms=...`;
+    - si el valor es igual al vigente: `[DeadlineEnVivo] sin cambio: deadline_ms X epoch_ms=...`;
+    - si no es un entero > 0: `[DeadlineEnVivo] valor invalido "...": se ignora (deadline_ms sigue en X) epoch_ms=...`.
+  - Guarda el valor inicial y la lista de cambios `{de, a, epoch_ms}` para
+    `configuracion.json`.
+  - El mismo texto escrito dos veces seguidas se procesa una sola vez.
+  - Si el archivo ya existe al arrancar, se aplica. P2 debe crear una ruta
+    nueva por corrida.
+  - **"En qué negociación"** no lo sabe Java sin tocar `ShovelAgent`. P2 lo
+    deduce después, de `messages.csv` (`ShovelAgent.java:424`).
+- **Las otras tres ediciones:**
+
+  | Archivo | Cambio |
+  |---|---|
+  | `src/MainContainer.java` | +3 líneas (1 en blanco, 1 comentario y `DeadlineEnVivo.iniciar();`), después de `limpiarArchivosPrevios()` y antes de crear los agentes |
+  | `src/ParametrosConfiguracion.java:8` | `volatile` en `DEADLINE_MS` (1 palabra), para que los hilos de las palas vean el valor nuevo |
+  | `src/EstadisticasPlanInicial.java:122` | `deadline_ms` = `DeadlineEnVivo.inicial()` y la clave nueva `deadline_cambios` = `DeadlineEnVivo.cambios()` (+2 −1 líneas) |
+
+### Cambio de significado de `deadline_ms` (**[decisión]**, del usuario)
+
+- **Antes de P2,** `configuracion.json` → `deadline_ms` era el valor de
+  `DEADLINE_MS` **al cerrar** el plan.
+- **Desde E37** es el valor **con que arrancó** la corrida (`-Dtds.deadlineMs`
+  o el del código). Su origen sigue en `origen_parametros.deadline_ms`.
+- Sin cambio en vivo los dos valores son iguales: las corridas anteriores no
+  cambian de sentido.
+- **`deadline_cambios`** está siempre presente; es `[]` si no hubo cambio.
+- `resumen_corridas.csv` → `deadline_ms` también es el inicial: sale de la
+  misma clave.
+- **Ojo [deducido]:** en una corrida de P2 con cambio, `rl.resumir` sobre la
+  corrida completa con un solo `deadline_ms` mezcla negociaciones con dos
+  deadlines (por ejemplo, en "llega al deadline"). P2 debe separarlas.
+- Documentado en `DOCUMENTACION_REGISTROS.md` (sección de `configuracion.json`).
+  La propiedad nueva está en `COMO_CORRER.md`.
+
+### Verificador (**[ejecutado]**)
+
+- **`AUTORIZADOS`** (archivos originales de `f5a5309`): los motivos de
+  `MainContainer` y `ParametrosConfiguracion` ahora mencionan P2.
+- **Comprobación nueva:**
+  - `BASE_LLM = 41eedc7`, el último cambio de Java antes de los pipelines
+    del LLM;
+  - **`AUTORIZADOS_P2`**: los 4 archivos que pueden cambiar desde ahí, con
+    su motivo: `DeadlineEnVivo`, `MainContainer`, `ParametrosConfiguracion`
+    y `EstadisticasPlanInicial`.
+  - Cualquier otro `.java` cambiado o nuevo desde `41eedc7` hace fallar la
+    verificación. Por eso `ShovelAgent` y `TruckAgent` no pueden cambiar.
+  - Esto cubre también los archivos que no son originales, que antes no se
+    revisaban.
+- La regla de `DEFECTOS` para `DEADLINE_MS` acepta `volatile` y sigue
+  exigiendo el 5000 por defecto.
+- Resultado:
+  - `ShovelAgent` y `TruckAgent` siguen idénticos al original, salvo las
+    sustituciones de siempre;
+  - desde `41eedc7` cambian solo los 4 autorizados: `DeadlineEnVivo` +104,
+    `EstadisticasPlanInicial` +2 −1, `MainContainer` +3, `ParametrosConfiguracion` +1 −1.
+
+### Pruebas (**[ejecutado]**)
+
+- **`pruebas/java/ArnesDeadlineEnVivo.java` (nuevo):** arranca la
+  vigilancia y escribe valores en el archivo como lo hará P2 (temporal y
+  renombrar). Se compila en `test_estadisticas` y en `empaquetar_release.py`.
+- **`ArnesEstadisticas.java`:** con `-Darnes.cambiosDeadline=...` aplica
+  cambios antes de cerrar.
+- **`test_estadisticas`**, pruebas nuevas:
+  - **sin la propiedad**, nada se vigila y `DEADLINE_MS` no cambia;
+  - **con la propiedad:**
+    - aplica 5000 → 8000 y 8000 → 3000;
+    - ignora "abc" y "-3" con aviso;
+    - el texto repetido se lee una vez;
+    - un valor igual al vigente da "sin cambio";
+  - **`configuracion.json`:**
+    - `deadline_ms` es el inicial (6000, origen "propiedad");
+    - `deadline_cambios` = `[{6000 → 8000}]`; el valor igual y el inválido
+      no cuentan;
+    - `resumen_corridas.csv` lleva 6000;
+  - en las corridas normales `deadline_cambios` = `[]`;
+  - **verificador:** el repo actual pasa, y un `ShovelAgent` cambiado desde
+    `41eedc7` se detecta.
+- **Suite completa (`pruebas/correr_pruebas.py`):** verificador OK y **223
+  pruebas OK** (1 omitida). Antes eran 217.
+
+## Pendientes y decisiones abiertas (al 2026-12-08, después de E37)
 
 ### Decide el usuario
 
@@ -3454,9 +3649,10 @@ Ollama es:
   la de Ollama (`total_duration`) y la de punta a punta.
 - **P3:** cuántas repeticiones y en qué escenarios para la tesis. Está
   construido y verificado (E31–E33).
-- **P2:** si se autoriza tocar Java (`ShovelAgent.java:412` y `:461`, más el
-  verificador) y el mecanismo para cambiar el deadline en vivo: archivo o
-  mensaje JADE (E20).
+- ~~**P2:** si se autoriza tocar Java y el mecanismo~~: **decidido en E36**
+  (archivo vigilado, sin tocar `ShovelAgent`). El Java está hecho en E37.
+  Faltan P2-2 (Python), R2 (equivalencia, 1 corrida) y P2-4 (verificación);
+  cada corrida necesita autorización del usuario.
 - **Criterio del disparador:** para la opción A (N fijo), **N decidido en
   E29: 40 / 150 / 400**, con la condición de avisarle al LLM que el resumen
   es del arranque. Queda por decidir:
@@ -3488,7 +3684,7 @@ Ollama es:
 ### Hago yo
 
 - **Construir los pipelines en el orden P1 → P3 → P2** (E20), cuando el usuario
-  lo pida. **P1: hecho** (E25–E27). **P3: hecho y verificado** (E31–E33).
+  lo pida. **P1: hecho** (E25–E27). **P3: hecho y verificado** (E31–E33). **P2: en curso** (E36–E37).
   P2 debe seguir el patrón de `llm/pipelines.py`. El script de tiempo de viaje y t/h quedó fuera del
   encargo de P1.
 - **Antes de los experimentos de la tesis:** cambiar la URL de Ollama a

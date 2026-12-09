@@ -34,6 +34,9 @@ public class MainContainer {
     	// === simulador (plus) === borra CSVs de la corrida anterior para empezar limpio
     	InicializadorSimulador.limpiarArchivosPrevios();
 
+    	// Cambio de DEADLINE_MS en vivo (P2): solo con -Dtds.archivoDeadline; si no, no hace nada.
+    	DeadlineEnVivo.iniciar();
+
     	//crear grafo mina
     	SimpleWeightedGraph<Vertice, DefaultWeightedEdge> grafoMina = new SimpleWeightedGraph<>(DefaultWeightedEdge.class);
     	crearGrafoMina(grafoMina);

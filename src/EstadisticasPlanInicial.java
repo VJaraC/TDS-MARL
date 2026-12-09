@@ -119,7 +119,8 @@ public final class EstadisticasPlanInicial {
         c.put("palas", RegistroSimulacion.getInstancia().getUbicacionPalas().size());
         c.put("camiones", ParametrosConfiguracion.NUMERODETRUCKS);
         c.put("destinos", RegistroSimulacion.getInstancia().getCapacidadDestinos().size());
-        c.put("deadline_ms", ParametrosConfiguracion.DEADLINE_MS);
+        c.put("deadline_ms", DeadlineEnVivo.inicial());            // el de arranque; los cambios en vivo (P2), aparte
+        c.put("deadline_cambios", DeadlineEnVivo.cambios());
         Map<String, Object> pesos = new LinkedHashMap<>();
         pesos.put("w_espera_pala", ParametrosConfiguracion.W_ESPERA_PALA);
         pesos.put("w_viaje_vacio", ParametrosConfiguracion.W_VIAJE_VACIO);
