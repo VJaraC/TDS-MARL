@@ -3730,7 +3730,44 @@ Sin JADE ni Ollama.
   informará cuántas negociaciones mezcladas hubo. El deadline que salga no
   es evidencia (E30).
 
-## Pendientes y decisiones abiertas (al 2026-12-08, después de E38)
+## 2026-12-08 · E39. R2 lanzada y detenida (no es resultado)
+
+### Antes de lanzar (**[ejecutado]**)
+
+- El usuario autorizó R2 y pidió cerrar todo menos el navegador.
+- Se cerraron Discord, WhatsApp y Ollama. Quedaron abiertos:
+  - el navegador;
+  - la app de Claude;
+  - las utilidades del sistema (MSI Center, controladores).
+- No había Java corriendo y 1099, 7778 y 11434 estaban libres.
+
+### Lo que pasó (**[ejecutado]**)
+
+- R2 se lanzó con `LanzadorJadeVivo` y `propiedades_extra`. El script quedó
+  fuera del repo, en la carpeta temporal de la sesión.
+  - Configuración: pequeño, 5000 ms, sin tope, con
+    `-Dtds.archivoDeadline` y sin escribir ningún cambio.
+  - Carpeta: `corridas/_p2/r2_equivalencia_20261208_215755/`.
+- Java se recompiló (50 archivos, incluido `DeadlineEnVivo`). El log
+  muestra:
+  - `[ConfiguracionCorrida] ... deadline_ms=5000 tope_negociacion=sin tope`;
+  - `[DeadlineEnVivo] vigilando <ruta> cada 200 ms (deadline_ms inicial 5000)`.
+  - **Es la primera comprobación con JADE real de que la vigilancia
+    arranca.**
+- **El usuario necesitó el PC**, así que la corrida se detuvo (JVM terminada)
+  a los pocos minutos, con 165 negociaciones en el CSV en vivo.
+  - Los puertos quedaron libres.
+  - No hay carpeta `corridas/p2_pequeno_r2_equivalencia_r01/`, porque Java
+    la crea al cerrar el plan.
+
+### Interpretación (**[deducido]**)
+
+- **R2 no se completó:** no sirve para la equivalencia y no se compara.
+- Mañana se repite desde cero con otro nombre de carpeta, previa
+  autorización y con el PC libre. Después viene P2-4.
+- Antes de P2-4 hay que volver a abrir Ollama: se cerró para R2.
+
+## Pendientes y decisiones abiertas (al 2026-12-08, después de E39)
 
 ### Decide el usuario
 
@@ -3774,7 +3811,7 @@ Sin JADE ni Ollama.
   construido y verificado (E31–E33).
 - ~~**P2:** si se autoriza tocar Java y el mecanismo~~: **decidido en E36**
   (archivo vigilado, sin tocar `ShovelAgent`). El Java está hecho en E37 y el
-  Python en E38. Faltan R2 (equivalencia, 1 corrida) y P2-4 (verificación);
+  Python en E38. Faltan R2 (equivalencia, 1 corrida; la de E39 se detuvo) y P2-4 (verificación);
   cada corrida necesita autorización del usuario.
 - **P2, análisis de una corrida con cambio (E37–E38):** decidir cómo se
   informan los indicadores (por ejemplo, "llega al deadline") de una corrida
