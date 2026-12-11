@@ -3858,7 +3858,90 @@ se suspenda el pc".
 - Mientras tanto se corre P2-4, que verifica el mecanismo del cambio en vivo
   y no depende de esta equivalencia (autorizado en el mismo mensaje).
 
-## Pendientes y decisiones abiertas (al 2026-12-11, después de E40)
+## 2026-12-11 · E41. P2-4: corrida real de verificación de P2
+
+Autorizada por el usuario en el mismo mensaje que R2. Es **verificación
+del mecanismo, no un resultado de la tesis**. **El deadline que recomendó
+el LLM (8000) no es evidencia** de que 8000 sea mejor (E30: el modelo es
+sensible a la redacción y el resumen es solo del arranque).
+
+### Antes de lanzar (**[ejecutado]**)
+
+- Mismas condiciones que R2 (E40): solo la app de Claude abierta y el PC
+  sin suspensión.
+- Se volvió a abrir Ollama (`ollama app.exe`). Tiene qwen3; 1099 y 7778
+  estaban libres y no había Java corriendo.
+- Comando: `python -m llm.pipeline_p2 --escenario pequeno --repeticiones 1 --nombre verif`.
+  - Defectos: 5000 ms inicial, sin tope y N = 40.
+  - qwen3 con temperatura 0, semilla 42 y plantilla v4; precalentamiento;
+    3 intentos.
+- Java ya compilado desde `e096b2a`.
+
+### Resultado (**[ejecutado]**), `corridas/_p2/verif_20261211_171036/`
+
+- **Categoría `cambio`.** Una sola corrida, `corridas/p2_pequeno_verif_c01_r01/`:
+  - OK, válida y 0 solapes;
+  - los puertos quedaron libres al terminar;
+  - caso de 47,8 min.
+- **Disparo:** en la negociación 40 (41 leídas), a los 49,2 s del
+  lanzamiento y 61,4 s después del precalentamiento (5,8 s).
+- **LLM:**
+  - qwen3 recomendó **8000** en 1 intento, sin respaldo;
+  - latencia 10,3 s, de la que Ollama `total_ms` fue 8,25 s;
+  - tokens: 1405 de prompt y 189 generados;
+  - CPU de Java mientras respondía: 3,9 % promedio y 46,2 % máximo de un
+    núcleo (49 muestras).
+- **Cambio en vivo:**
+  - P2 escribió 8000 en `deadline_en_vivo.txt` 11,33 s después de detectar
+    la negociación 40 (≈1 s de preparación + 10,3 s de latencia);
+  - Java lo aplicó **196 ms después de la escritura**:
+    `[DeadlineEnVivo] cambio aplicado: deadline_ms 5000 -> 8000 epoch_ms=1797019913261`;
+  - P2 lo vio a los 0,21 s;
+  - **la corrida no se detuvo**;
+  - la medición del LLM se cerró 2,2 s después de escribir (VRAM y
+    registro).
+- **`configuracion.json`:** `deadline_ms` = 5000 (inicial, origen
+  "propiedad") y `deadline_cambios` = `[{de 5000, a 8000, epoch_ms ...}]`.
+  La verificación de P2 da OK, y el log trae la línea `vigilando`.
+- **Análisis de `messages.csv`** (`caso.json` → `analisis_cambio`):
+  - 1599 negociaciones iniciadas: **57 con 5000 y 1542 con 8000**;
+  - **antes del cambio, ninguna con otro valor que 5000; después, ninguna
+    con otro valor que 8000;**
+  - 52 negociaciones cerradas al momento del cambio;
+  - **5 abiertas** (una por pala), las 5 con 5000 anotado. Terminaron en
+    ≈3,1 s, antes de su plazo, así que ninguna cerró por deadline y su
+    espera (`:461`) no se pudo observar. Su fecha límite (`:412`) sí indica
+    5000;
+  - primera negociación con 8000 por pala: 1,37–1,38 s después del cambio
+    en PA01, PA03, PA04 y PA05, y 3,38 s en PA02 (el siguiente ciclo del
+    `TickerBehaviour` de 2 s);
+  - cerca del cambio (±1000 ms): 1 negociación (PA02, empezó 624 ms antes),
+    coherente: 5000 anotado y fecha límite de 5000;
+  - **negociaciones mezcladas: 0.**
+- **Plan** (es de una corrida con dos deadlines; no se compara con nada):
+  - 1599 negociaciones, 88 ciclos en el turno y **26 352 t** descargadas;
+  - 47,4 min de negociación. Con 8000 desde el arranque fueron 48,4 min
+    (E27) y 48,0 min (E33).
+
+### Interpretación (**[deducido]**)
+
+- **P2 funciona con JADE real:**
+  - el valor llega a Java en vivo (0,2 s) sin detener la corrida;
+  - las negociaciones que empiezan después usan el valor nuevo;
+  - las que estaban abiertas terminan con el viejo, como se confirmó en el
+    código (E36);
+  - todo queda registrado en el log, en `configuracion.json` y en
+    `caso.json`.
+- **Mezcladas: 0 en esta corrida.** Es una sola corrida; la probabilidad
+  sigue siendo una estimación (E36), no una medición.
+- **El tiempo hasta aplicar el cambio** (11,5 s desde la detección) es casi
+  todo la latencia del LLM, que incluye los ~2 s de `localhost` (E34–E35).
+  Durante ese tiempo se iniciaron unas 17 negociaciones más con 5000
+  (57 − 40).
+- **Pendiente del usuario (E40):** cómo resolver R2, cuyo plan quedó fuera
+  del rango base.
+
+## Pendientes y decisiones abiertas (al 2026-12-11, después de E41)
 
 ### Decide el usuario
 
@@ -3902,8 +3985,7 @@ se suspenda el pc".
   construido y verificado (E31–E33).
 - ~~**P2:** si se autoriza tocar Java y el mecanismo~~: **decidido en E36**
   (archivo vigilado, sin tocar `ShovelAgent`). El Java está hecho en E37 y el
-  Python en E38. R2 corrida en E40: la negociación queda dentro del rango base pero el plan **no** (99 ganadores, 28 971 t); **decide el usuario** cómo resolverlo (control con el Java de antes, repetir o aceptar). Falta P2-4 (verificación);
-  cada corrida necesita autorización del usuario.
+  Python en E38. R2 corrida en E40: la negociación queda dentro del rango base pero el plan **no** (99 ganadores, 28 971 t); **decide el usuario** cómo resolverlo (control con el Java de antes, repetir o aceptar). P2-4 hecha en E41: cambio 5000 → 8000 aplicado en vivo en 0,2 s, 5 abiertas con el valor viejo y 0 mezcladas.
 - **P2, análisis de una corrida con cambio (E37–E38):** decidir cómo se
   informan los indicadores (por ejemplo, "llega al deadline") de una corrida
   con dos deadlines. `analisis_cambio` separa las negociaciones por deadline
@@ -3939,7 +4021,7 @@ se suspenda el pc".
 ### Hago yo
 
 - **Construir los pipelines en el orden P1 → P3 → P2** (E20), cuando el usuario
-  lo pida. **P1: hecho** (E25–E27). **P3: hecho y verificado** (E31–E33). **P2: en curso** (E36–E38).
+  lo pida. **P1: hecho** (E25–E27). **P3: hecho y verificado** (E31–E33). **P2: hecho y verificado** (E36–E41), salvo la decisión sobre R2 (E40).
   P2 debe seguir el patrón de `llm/pipelines.py`. El script de tiempo de viaje y t/h quedó fuera del
   encargo de P1.
 - **Antes de los experimentos de la tesis:** cambiar la URL de Ollama a
