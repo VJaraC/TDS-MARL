@@ -3767,7 +3767,98 @@ Sin JADE ni Ollama.
   autorización y con el PC libre. Después viene P2-4.
 - Antes de P2-4 hay que volver a abrir Ollama: se cerró para R2.
 
-## Pendientes y decisiones abiertas (al 2026-12-08, después de E39)
+## 2026-12-11 · E40. R2: equivalencia con la vigilancia activa y sin cambio (1 corrida)
+
+Es una **verificación con 1 corrida, no una prueba estadística** (E36). La
+autorizó el usuario: "cierra todos los procesos y haz las corridas, que no
+se suspenda el pc".
+
+### Antes de lanzar (**[ejecutado]**)
+
+- Se cerraron Discord, Steam, WhatsApp, Teams y Ollama. Quedó abierta solo
+  la app de Claude, más las utilidades del sistema (MSI Center,
+  controladores). No había navegador abierto.
+- No había Java; 1099, 7778 y 11434 estaban libres. El PC quedó sin
+  suspensión mientras dura la sesión.
+- Comando: el mismo script de E39 (fuera del repo), con `LanzadorJadeVivo`:
+  - pequeño, 5000 ms, sin tope;
+  - `propiedades_extra=["-Dtds.archivoDeadline=<carpeta>/deadline_en_vivo.txt"]`;
+  - sin disparo, sin LLM y **sin escribir nunca el archivo**.
+- Java recompilado desde `a78fc7d` (`git_sucio` false).
+
+### Resultado (**[ejecutado]**)
+
+- Carpetas: `corridas/p2_pequeno_r2_equivalencia_r01/` y
+  `corridas/_p2/r2_equivalencia_20261211_164448/`.
+- Estado OK, código 0, 24,4 min de proceso. Los puertos quedaron libres al
+  terminar.
+- **Mecanismo:**
+  - el log trae `[DeadlineEnVivo] vigilando ... (deadline_ms inicial 5000)`
+    y ninguna otra línea de `DeadlineEnVivo`;
+  - el archivo nunca existió;
+  - `configuracion.json`: `deadline_ms` 5000 (origen "propiedad"),
+    `deadline_cambios` = `[]`, tope null y plan fijo false;
+  - la verificación de `pipelines.verificar_configuracion` da OK;
+  - `messages.csv`: las 1507 negociaciones iniciadas anotan 5000 ms.
+- **Comparación con las 5 corridas base de pequeño** (sin tope y 5000 ms):
+
+  | métrica | base r01–r05 | R2 | |
+  |---|---|---|---|
+  | motivo / válida | negociacion_completa / sí | negociacion_completa / sí | dentro |
+  | negociaciones | 1479–1593 | 1507 | dentro |
+  | sin propuestas | 1378–1487 | 1392 | dentro |
+  | mensajes | 45 375–48 752 | 46 295 | dentro |
+  | envíos | 24 318–26 148 | 24 841 | dentro |
+  | duración de la negociación | 24,0–24,4 min | 24,2 min | dentro |
+  | solapes / conversationId repetidos | 0 / 0 | 0 / 0 | dentro |
+  | camiones con trabajo | 13 | 13 | dentro |
+  | **con ganador** | 88–93 | **99** | **fuera** |
+  | **ciclos en el turno** | 86–93 | **97** | **fuera** |
+  | **t descargadas en el turno** | 25 752 (×4), 27 252 (×1) | **28 971** | **fuera** |
+  | t planificadas en el turno | 27 625–29 798 | 31 144 | fuera |
+
+- **Reparto de toneladas por pala:**
+  - en 4 corridas base y en la corrida inicial de P1 (E27, también a
+    5000 ms), PA03 se lleva casi todo (≈24 600–25 200 t);
+  - en `base_r03`, PA04 lleva 21 706 y PA02 5 846;
+  - en R2, PA03 lleva 22 006 y **PA02 7 565**.
+  - R2 se parece al patrón de `base_r03` (una segunda pala con carga
+    importante), más marcado.
+
+### Interpretación (**[deducido]**)
+
+- **El mecanismo funciona como se diseñó:** con la vigilancia activa y sin
+  cambio, Java no tocó `DEADLINE_MS` y todas las negociaciones usaron 5000.
+- **La negociación quedó dentro del rango base** (cantidad, mensajes,
+  envíos, duración y solapes). **El plan resultante no:** más negociaciones
+  con ganador, más ciclos y más toneladas que cualquier corrida previa a
+  5000 ms.
+- **Con una sola corrida no se puede atribuir la diferencia:**
+  - **a favor de variación normal:** la simulación no es determinista
+    (plazos con el reloj real e hilos de JADE). Las corridas base ya tienen
+    resultados discretos distintos (25 752 y 27 252, con dos repartos entre
+    palas), y R2 cae en el segundo patrón. Hasta ahora solo hay 6 corridas
+    previas a 5000 ms.
+  - **en contra:** 28 971 t no apareció nunca, y el cambio en Java
+    (`volatile` y un hilo que revisa un archivo cada 200 ms) es lo único
+    distinto en el código.
+  - No se ha medido si un hilo extra o `volatile` cambian los tiempos de
+    JADE lo suficiente como para mover el resultado.
+- **Por el criterio propuesto en E38, R2 NO cumple la equivalencia.** No se
+  declara equivalente.
+
+### Qué decide el usuario
+
+- Cómo resolverlo, por ejemplo:
+  1. una corrida de control con el Java de antes de P2 (`672c9c7`, igual al
+     de las corridas base) en las mismas condiciones de hoy: si también
+     sale fuera, apunta a variación o a las condiciones del PC;
+  2. repetir R2 (y/o R1, sin la propiedad) para ver si 28 971 se repite;
+  3. aceptarlo como variación e informarlo así.
+- Mientras tanto se corre P2-4, que verifica el mecanismo del cambio en vivo
+  y no depende de esta equivalencia (autorizado en el mismo mensaje).
+
+## Pendientes y decisiones abiertas (al 2026-12-11, después de E40)
 
 ### Decide el usuario
 
@@ -3811,7 +3902,7 @@ Sin JADE ni Ollama.
   construido y verificado (E31–E33).
 - ~~**P2:** si se autoriza tocar Java y el mecanismo~~: **decidido en E36**
   (archivo vigilado, sin tocar `ShovelAgent`). El Java está hecho en E37 y el
-  Python en E38. Faltan R2 (equivalencia, 1 corrida; la de E39 se detuvo) y P2-4 (verificación);
+  Python en E38. R2 corrida en E40: la negociación queda dentro del rango base pero el plan **no** (99 ganadores, 28 971 t); **decide el usuario** cómo resolverlo (control con el Java de antes, repetir o aceptar). Falta P2-4 (verificación);
   cada corrida necesita autorización del usuario.
 - **P2, análisis de una corrida con cambio (E37–E38):** decidir cómo se
   informan los indicadores (por ejemplo, "llega al deadline") de una corrida
