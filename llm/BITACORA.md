@@ -3941,7 +3941,80 @@ sensible a la redacción y el resumen es solo del arranque).
 - **Pendiente del usuario (E40):** cómo resolver R2, cuyo plan quedó fuera
   del rango base.
 
-## Pendientes y decisiones abiertas (al 2026-12-11, después de E41)
+## 2026-12-11 · E42. Control de R2: la misma corrida con el Java de antes de P2
+
+El usuario eligió la opción 1 de E40: una corrida de control con el Java de
+antes de P2, en las mismas condiciones. Es **1 corrida, no una prueba
+estadística**.
+
+### Cómo se hizo (**[ejecutado]**)
+
+- **Sin tocar el checkout de trabajo:** copia temporal del repo
+  (`git worktree`, `../TDS-MARL-control`) en `672c9c7`.
+  - Ese commit tiene el mismo `src/` que `41eedc7`, el de las corridas base
+    (`git diff 41eedc7 -- src/` vacío).
+  - No tiene `DeadlineEnVivo` ni `volatile`.
+  - Java recompilado ahí: 49 archivos (R2 tuvo 50).
+- **Mismas condiciones que R2 (E40):**
+  - solo la app de Claude abierta; Ollama cerrado;
+  - 1099 y 7778 libres; sin suspensión.
+  - Corrida: pequeño, 5000 ms, sin tope y sin LLM, con `LanzadorJadeVivo`
+    de ese commit, sin propiedades extra.
+- **Dónde quedaron los archivos:** copiados a
+  `corridas/_p2/control_java_antiguo_20261211_180202/`:
+  - la corrida `control_pequeno_java_antiguo_r01/`;
+  - el lote en `lote/`;
+  - la fila de `resumen_corridas.csv` de la copia en
+    `resumen_corridas_worktree.csv`.
+  - Después se quitó la copia temporal.
+
+### Resultado (**[ejecutado]**)
+
+- OK, código 0, `git_commit` `672c9c7` sin cambios locales.
+  `configuracion.json` no trae `deadline_cambios`, porque es el Java
+  anterior.
+
+  | métrica | base r01–r05 | **control (Java antiguo)** | R2 (Java de P2) |
+  |---|---|---|---|
+  | motivo / válida | completa / sí | completa / sí | completa / sí |
+  | negociaciones | 1479–1593 | 1593 | 1507 |
+  | con ganador | 88–93 | **88** | **99** (fuera) |
+  | sin propuestas | 1378–1487 | 1486 | 1392 |
+  | mensajes | 45 375–48 752 | **48 825** (fuera, +73) | 46 295 |
+  | envíos | 24 318–26 148 | **26 162** (fuera, +14) | 24 841 |
+  | duración de la negociación | 24,0–24,4 min | **23,5 min** (fuera) | 24,2 min |
+  | ciclos en el turno | 86–93 | 87 | **97** (fuera) |
+  | t descargadas en el turno | 25 752 / 27 252 | **25 752** | **28 971** (fuera) |
+  | solapes | 0 | 0 | 0 |
+
+- **Reparto por pala del control:** PA04 21 633, PA05 5 019, PA02 900,
+  PA01 373 y PA03 373.
+  - Es un reparto que no tenía ninguna corrida base, pero da el mismo
+    total, 25 752 t.
+  - En R2: PA03 22 006 y PA02 7 565.
+
+### Interpretación (**[deducido]**)
+
+- **El Java antiguo tampoco queda entero dentro del rango de las 5 corridas
+  base:** mensajes, envíos y duración salen un poco. El rango de 5 corridas
+  subestima la variación normal. El criterio "dentro del rango base" es
+  estricto para una sola corrida, con cualquiera de los dos Java.
+- **Las toneladas del control (25 752) son las de siempre.** Las de R2
+  (28 971) siguen sin aparecer en ninguna otra corrida a 5000 ms (7 en
+  total con el control).
+- **Con 1 corrida de cada Java no se puede decidir** si la diferencia de R2
+  viene del cambio o de la variación:
+  - **apunta a variación:** el control muestra que el mismo Java cambia de
+    reparto entre palas de una corrida a otra, y que el rango base es
+    estrecho;
+  - **sigue abierto:** el valor de R2 es el único fuera de los dos totales
+    conocidos.
+- **No se declara la equivalencia** ni se descarta. Para decidirlo con
+  datos harían falta varias corridas de cada Java en las mismas condiciones
+  (por ejemplo, 5 y 5) y comparar la distribución de toneladas, ganadores y
+  ciclos. Unos 25 min por corrida.
+
+## Pendientes y decisiones abiertas (al 2026-12-11, después de E42)
 
 ### Decide el usuario
 
@@ -3985,7 +4058,7 @@ sensible a la redacción y el resumen es solo del arranque).
   construido y verificado (E31–E33).
 - ~~**P2:** si se autoriza tocar Java y el mecanismo~~: **decidido en E36**
   (archivo vigilado, sin tocar `ShovelAgent`). El Java está hecho en E37 y el
-  Python en E38. R2 corrida en E40: la negociación queda dentro del rango base pero el plan **no** (99 ganadores, 28 971 t); **decide el usuario** cómo resolverlo (control con el Java de antes, repetir o aceptar). P2-4 hecha en E41: cambio 5000 → 8000 aplicado en vivo en 0,2 s, 5 abiertas con el valor viejo y 0 mezcladas.
+  Python en E38. R2 corrida en E40: la negociación queda dentro del rango base pero el plan **no** (99 ganadores, 28 971 t); control con el Java de antes en E42: 25 752 t y 88 ganadores, pero mensajes, envíos y duración también salen un poco del rango base. Con 1 corrida de cada uno no se decide; **decide el usuario** si se hacen más repeticiones de cada Java o se acepta como variación. P2-4 hecha en E41: cambio 5000 → 8000 aplicado en vivo en 0,2 s, 5 abiertas con el valor viejo y 0 mezcladas.
 - **P2, análisis de una corrida con cambio (E37–E38):** decidir cómo se
   informan los indicadores (por ejemplo, "llega al deadline") de una corrida
   con dos deadlines. `analisis_cambio` separa las negociaciones por deadline
