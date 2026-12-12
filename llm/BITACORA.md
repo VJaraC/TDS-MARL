@@ -1,24 +1,66 @@
-# Bitácora: piezas comunes del componente LLM (rama `llm-piezas-comunes`)
+# Bitácora del componente LLM (ramas `llm-piezas-comunes`, `llm-p1`, `llm-p3` y `llm-p2`)
 
-Registro cronológico de lo que se hizo en esta rama, por qué, qué alternativas
-se descartaron y de dónde sale cada afirmación. El manual de uso está en
-`llm/LEEME.md`; este documento no lo reemplaza.
+Registro cronológico de lo que se hizo, por qué, qué alternativas se descartaron y de dónde sale cada afirmación. El manual de uso está en `llm/LEEME.md`. Este documento no lo reemplaza. El trabajo anterior, del 17 al 30 de noviembre (rama `cierre-schedule-inicial`, en la que la corrida termina al generar el plan inicial, se corren lotes y hay 9 parámetros configurables), está en `HISTORIAL_TRABAJO_CIERRE_SCHEDULE.md`.
 
 **Cómo leer las marcas.** Cada afirmación lleva una de estas etiquetas:
 
-- **[leído]** se leyó en el código o en un documento (se cita archivo y línea);
-- **[ejecutado]** se corrió un comando o script y se da el resultado obtenido;
-- **[deducido]** es una inferencia o un supuesto que no se comprobó;
-- **[decisión]** lo decidió el responsable del proyecto (el usuario) en la
-  conversación de trabajo, con el número de la duda cuando corresponde.
+- **[leído]**: se leyó en el código o en un documento (se cita el archivo y la línea).
+- **[ejecutado]**: se corrió un comando o un script y se da el resultado obtenido.
+- **[deducido]**: es una inferencia o un supuesto que no se comprobó.
+- **[decisión]**: la tomó el responsable del proyecto (el usuario) en la conversación de trabajo, con el número de la duda cuando corresponde.
+- **[relatado]**: el usuario lo contó de una conversación con el profesor guía. No hay acta escrita.
 
-Contexto general. El objetivo es un componente LLM que recomiende
-`DEADLINE_MS` en tres pipelines (P1 post-hoc, P2 ajuste en curso, P3
-reinicio). Esta rama construye solo las piezas comunes: resumen de logs,
-disparador calibrable, cliente LLM con medición de costo y un LLM falso. Los
-pipelines no se construyen aquí. Restricciones fijas: no se toca ningún
-`.java` (punto de comparación `41eedc7`), solo biblioteca estándar de Python
-(`psutil` opcional), no se modifican `correr_lote.py` ni `interfaz_lotes.py`.
+**Contexto general.** El componente LLM recomienda `DEADLINE_MS` para la negociación inicial que arma el plan, en tres pipelines: P1 (post-hoc), P2 (ajuste en curso) y P3 (reinicio). No interviene en renegociaciones, en la reprogramación ni en la ejecución del plan (ver "Antecedentes"). Las entradas se organizan así:
+
+- E0 a E24, rama `llm-piezas-comunes`: resumen de los logs, disparador, cliente LLM, LLM falso, elección del modelo y prompt.
+- E25 a E27, rama `llm-p1`.
+- E28 a E35, rama `llm-p3`.
+- Desde E36, rama `llm-p2`.
+
+Cada rama nace de la anterior, así que la bitácora de `llm-p2` es la más completa. Restricciones de las piezas comunes (E0 a E24): no se toca ningún `.java` (el punto de comparación es `41eedc7`), solo se usa la biblioteca estándar de Python (`psutil` es opcional) y no se modifican `correr_lote.py` ni `interfaz_lotes.py`. En P2 se autorizó un cambio mínimo de Java (E36).
+
+---
+
+## Antecedentes (antes de E0): alcance, pipelines y condiciones fijas
+
+Esta sección resume decisiones anteriores al 2026-12-01 o tomadas fuera de esta bitácora, para que el informe pueda contar el proceso completo. Se escribió el 2026-12-12 a partir de las fuentes que se citan.
+
+### Cambio de alcance: de la reprogramación a la negociación inicial
+
+Cronología. Las fuentes de los puntos 2 y 3 son la memoria del proyecto y la conversación con Claude del 2026-11-17 ("Parámetro usarPlanInicialFijo en simulador"). No hay un documento formal.
+
+1. **Tesis anterior y primera etapa del proyecto [leído].** El código de la tesis anterior compara métodos de reprogramación. Para eso, todas las corridas parten del mismo plan inicial, cargado desde un archivo y no negociado: `USAR_PLAN_INICIAL_FIJO = true`, acordado en la "reunion con el profesor, 14-oct-2026" (`src/PlanInicialFijo.java:15-21`). La primera etapa de este proyecto ponía al LLM en los episodios de reprogramación. Esos documentos (`FLUJO_EPISODIOS_LLM.md`, `DUDAS_PROFESOR.md` y `preprocesar_registros.py`) quedaron obsoletos (`HISTORIAL_TRABAJO_CIERRE_SCHEDULE.md:161-163` y `:1468`).
+2. **Corrección del enfoque, 2026-11-17 [decisión].** El usuario se dio cuenta de que el parámetro del plan fijo estaba en `true` y de que el enfoque se había entendido mal. El LLM debe ajustar los parámetros de la **negociación inicial**, antes de que se genere el plan, y no tocar la reprogramación. Ese día se fijó lo siguiente:
+   - el LLM no interviene durante la simulación;
+   - solo se consideran los parámetros de la negociación inicial;
+   - todavía con la idea de que el LLM **no lee corridas anteriores**, idea que reemplazó el 2026-12-01 (ver más abajo).
+   - Ver también `HISTORIAL_TRABAJO_CIERRE_SCHEDULE.md:165-170`.
+3. **Plan fijo en `false` [relatado], 2026-11-17.** El usuario informó que el profesor guía está de acuerdo con usar `USAR_PLAN_INICIAL_FIJO = false` en todas las corridas, con y sin LLM. Esto deja sin efecto, para esta tesis, el acuerdo del 14 de octubre, que servía a la tesis anterior.
+4. **Consecuencia en el código [leído]:** `USAR_PLAN_INICIAL_FIJO = false` (`src/ParametrosSimulador.java:137` en `main`), `METODO_RESCHEDULING = NINGUNO` y la corrida termina al generar el plan (`TERMINAR_TRAS_PLAN_INICIAL = true`). Ver `HISTORIAL_TRABAJO_CIERRE_SCHEDULE.md:270` y `:1714`. Solo se evalúa el plan; no se ejecuta en la simulación.
+5. **Aclaración de diciembre de 2026 [decisión]:** el LLM recomienda el deadline de la negociación inicial que arma el plan (antes de ella, en P1, o durante ella, en P2 y P3) y nunca interviene en renegociaciones.
+6. **Valores extremos del deadline.** El 2026-11-17 el usuario consideraba parte de la tesis estudiar cómo cambia el plan con deadlines altos y bajos. El 2026-12-12 decidió no hacer ese barrido (E45).
+
+### Origen de los tres pipelines y de "un solo LLM"
+
+- **[relatado]** (2026-12-01, `knowledge/claude/decision_tres_pipelines_llm.md` en los archivos del proyecto). El profesor guía indicó usar **un solo LLM**, en lugar de comparar varios, y construir y comparar tres pipelines en cada escenario:
+  - **P1, post-hoc:** termina la negociación, el LLM lee los logs y sugiere un deadline, y se negocia de nuevo desde cero.
+  - **P2, ajuste en curso:** el LLM sugiere un deadline durante la negociación y esta sigue con el valor nuevo.
+  - **P3, reinicio:** el LLM sugiere un deadline durante la negociación, se descarta lo hecho y se empieza de nuevo.
+- **Qué reemplazó [relatado]:** el diseño anterior, en el que el LLM actuaba antes de la negociación inicial, sin leer corridas anteriores.
+- **[decisión]** El disparador de P2 y P3 lo define el equipo, porque el profesor no lo fijó (ver E7, E28 y E29). El modelo debe caber entero en la GPU (GTX 1660 Ti, 6 GB) para no competir por la CPU con JADE.
+- **Por qué igual se compararon modelos (E14 a E17) [deducido]:** la comparación sirvió para elegir *cuál* es ese único LLM (viable, estable, barato y apoyado en el resumen), no para llevar varios modelos a los experimentos (E14, "Límite del método"). Los experimentos usan solo qwen3 (E23).
+
+### Rango del deadline: por qué el mínimo es 2001 ms
+
+- **[leído]** El camión revisa sus CFP cada 1 s y responde cuando faltan 2000 ms o menos para la hora límite (`TruckAgent.java:231`; ver E9).
+- **[deducido]** (análisis del código, no medido; `knowledge/claude/hallazgos_cierre_schedule_inicial.md`, sección "Comportamiento según DEADLINE_MS"):
+  - con D > 2000 ms, el camión espera y puede comparar los CFP de varias palas;
+  - con D ≤ 2000 ms, responde de inmediato, sin comparar.
+  - Por eso el efecto de D no sería monótono. El mínimo de 2001 mantiene el mismo comportamiento del camión que con el valor por defecto (5000). El techo de 15000 es configurable (E9).
+
+### Variabilidad de la negociación inicial (dato previo)
+
+- **[ejecutado]** (2026-11-17, `knowledge/claude/hallazgos_cierre_schedule_inicial.md`). Cuatro corridas del escenario pequeño con la misma configuración dieron entre 82 y 95 cargas. Dos corridas con 87 cargas compartían solo 40 de 522 tareas. Cualquier efecto del LLM tiene que superar ese ruido: hacen falta varias repeticiones y una comparación estadística.
 
 ---
 
@@ -4217,87 +4259,74 @@ La duración es la única métrica con grupos casi separados (U = 1: solo `p2_c0
   - todas las condiciones con el mismo Java de P2, lanzadas con la propiedad aunque no se cambie el deadline;
   - no comparar la duración de la negociación contra las corridas base del Java antiguo sin tener presente esta diferencia.
 
-## Pendientes y decisiones abiertas (al 2026-12-12, después de E44)
+## 2026-12-12 · E45. Decisiones del día y antecedentes agregados (sin código)
+
+- **[decisión] Barrido de sensibilidad del deadline: descartado del todo**, ni siquiera como limitación. La tesis evalúa si el LLM mejora o empeora el plan; no tiene que mejorarlo. Esto reemplaza "no hacer todavía" (E20).
+- **[decisión] Limitaciones aceptadas** (ya no son decisiones abiertas):
+  - qwen3 lee "sin propuesta válida" como falta de tiempo (E21, E24, E27 y E30);
+  - qwen3 es muy sensible a la redacción del prompt: el aviso de arranque v5 invirtió recomendaciones (E30).
+  - La plantilla vigente sigue siendo la v4. La redacción se podrá revisar más adelante.
+- **[decisión] Regla para la línea base (fijada antes de E43):** el 5 + 5 decide si las corridas con LLM se comparan contra las 15 corridas base.
+  - Si no hay diferencia, P1, P2 y P3 se comparan contra esas 15 corridas.
+  - Si la hay, solo P2 queda en duda y primero se busca un error en el código. P1 y P3 no tocan Java y pueden usar la línea base antigua.
+  - Esto reemplaza "decide el usuario si se hacen más repeticiones" (E42).
+  - **Resultado en E43:** no hay diferencia detectable en el plan (toneladas p = 0,74), pero la duración sube 0,6 min (p = 0,016 sin corregir y 0,08 con Bonferroni). E44 fija que todas las condiciones de la tesis usen el mismo Java de P2 y la misma propiedad. Queda por decidir si las 15 corridas base (Java antiguo) siguen sirviendo como línea base para las métricas del plan (ver pendientes).
+- **[decisión] Reserva de descarga de 8 s** (`ReservasDescarga.java:29`): no se cambia. El camión consulta el punto de descarga a 2 s o menos del deadline (`TruckAgent.java:231`).
+  - **[ejecutado]** Se confirmó en 2 corridas cortas del escenario pequeño. Las carpetas de esas corridas no se anotaron aquí.
+  - Falta confirmarlo en el escenario grande.
+- **[decisión] Carácter provisorio:** las decisiones de esta bitácora son provisorias: el usuario aún no las conversa con el profesor guía, así que pueden cambiar después de esa reunión.
+- **[ejecutado] Antecedentes agregados a esta bitácora:** se reescribió la cabecera y se agregó la sección "Antecedentes (antes de E0)", con el cambio de alcance, el origen de los tres pipelines, la razón del mínimo de 2001 ms y la variabilidad previa. También se reescribió la sección de pendientes. Fuentes: `HISTORIAL_TRABAJO_CIERRE_SCHEDULE.md`, `src/PlanInicialFijo.java`, los archivos del proyecto en `knowledge/claude/` y la conversación del 2026-11-17. Sin cambios de código.
+
+## Pendientes y decisiones abiertas (al 2026-12-12, después de E45)
+
+### Cerrado (solo para referencia)
+
+- **LLM:** qwen3, elegido en E23 a partir de E21 (tabla en `resultados_llm/comparacion_modelos_v3/comparacion_e17_e21.md`).
+- **P1 con una corrida inicial no válida:** se sigue, pero el caso se excluye de la comparación principal y se informa aparte (E25).
+- **Latencias:** la URL pasa a `http://127.0.0.1` antes de los experimentos y se informan `total_duration` y la latencia de punta a punta (E35). El tiempo del cliente fuera de la latencia se redujo en E34. Queda 1 s de línea base de la GPU, sin medir con JADE real.
+- **P2:** mecanismo de archivo vigilado, sin tocar `ShovelAgent` (E36). Java en E37, Python en E38, P2-4 en E41 (5000 → 8000 aplicado en vivo en 0,2 s, 5 abiertas con el valor viejo y 0 mezcladas).
+- **R2 (E40) y control (E42):** resueltos en E43. No hay diferencia detectable en el plan entre el Java antiguo y el de P2 (toneladas p = 0,74; mensajes, ganadores y solapes p ≥ 0,69), y R2 se explica como variación. La única diferencia es la duración (+0,6 min). Aislar si la causa el hilo de `DeadlineEnVivo` queda como trabajo futuro (E44), y todas las condiciones de la tesis usan el mismo Java de P2 con la misma propiedad (E44).
+- **Barrido de sensibilidad del deadline:** descartado (E45).
+- **Commit y push de E21:** hechos en `4345db7` ("… bitacora E21-E24"), en `origin/llm-piezas-comunes`. Los registros de `resultados_llm/registros_locales/` no se suben (están ignorados).
+
+### Limitaciones aceptadas (E45)
+
+- qwen3 lee "sin propuesta válida" como falta de tiempo (7 de 14 en E21 y en E24, y también en E27 y E30). La v4 sigue vigente.
+- qwen3 es muy sensible a la redacción del prompt: una frase que no aplica invierte recomendaciones (E30). Afecta a P1, P2 y P3, porque comparten la plantilla.
 
 ### Decide el usuario
 
-- ~~**Qué LLM usar**~~: **decidido en E23, qwen3**. Ronda corta (E21, plantilla v3); la tabla está en
-  `resultados_llm/comparacion_modelos_v3/comparacion_e17_e21.md`. Elige el usuario.
+- **Línea base después de E43 y E44:** el plan no difiere entre los dos Java, así que la regla de E45 permitiría usar las 15 corridas base para las métricas del plan. Pero E44 fija el mismo Java de P2 para todas las condiciones. Falta decidir si se usan las 15 corridas base o se corre una línea base nueva con el Java de P2. Con las corridas base, la duración no se puede comparar sin tener presente la diferencia de E43.
 - **Etiquetas por confirmar:**
-  - las 5 de phi4-mini en `resultados_llm/comparacion_modelos_v3/revision_manual.csv`
-    (filas 15, 19, 20, 22 y 26; las de qwen3 ya se confirmaron en E24);
-  - el error de causa que marqué en la fila 6 de E21 (E24);
-  - las 5 marcadas de E24 en `resultados_llm/comparacion_modelos_v4/revision_manual_e24.csv`
-    (filas 1, 2, 7, 8 y 14).
-- **"Sin propuestas" (E24):** con el nombre y la definición nuevos (v4),
-  qwen3 la sigue leyendo como un problema de tiempo en 7 de 14 (igual que
-  en E21). Decidir si se queda la v4, si se vuelve a la v3 o si se prueba
-  otra cosa (por ejemplo, separar el efecto del nombre y el de la frase, o
-  no mostrar el indicador). La v4 es hoy la plantilla vigente.
-- **Corridas reales con un deadline distinto de 5000** (opción (a) de E19).
-  La sonda (b) ya se hizo en E21; la decisión del usuario fue no hacer todavía
-  el barrido de sensibilidad (E20).
-- ~~**P1 con una corrida no válida**~~: **decidido en E25**: se sigue, pero el
-  caso se excluye de la comparación principal y se informa aparte.
-- **P1:** cuántas repeticiones y en qué escenarios para la tesis. P1 está
-  construido y verificado (E25–E27); usa corridas nuevas (ya no las 15 base,
-  E25) y hace la 2ª corrida aunque el LLM deje el mismo deadline. Ojo con el
-  tiempo: un caso de pequeño tomó 74 min con 8000 ms (E27).
-- **P1, corrida de verificación (E27):** si cuenta la justificación de qwen3
-  (misma lectura de "sin propuesta válida" que en E24) en la revisión manual.
-- **P3:** el máximo de reinicios quedó en 1 (encargo de E31, configurable).
-  El tiempo descartado se registra de dos formas (hasta la detención y
-  hasta el relanzamiento, E32); falta decidir cuál se informa en la tesis
-  (E20).
-- ~~**P3, tiempo del cliente fuera de la latencia (E33)**~~: **reducido en
-  E34** (datos del modelo al precalentar; VRAM y registro después de
-  relanzar). Queda 1 s de línea base de la GPU; no se ha medido con JADE
-  real.
-- ~~**Latencia con ~2 s de conexión (E34)**~~: **decidido en E35**. La URL
-  pasará a `http://127.0.0.1` antes de los experimentos de la tesis (no
-  ahora). E21–E33 son pruebas, no resultados. Se informarán dos latencias:
-  la de Ollama (`total_duration`) y la de punta a punta.
-- **P3:** cuántas repeticiones y en qué escenarios para la tesis. Está
-  construido y verificado (E31–E33).
-- ~~**P2:** si se autoriza tocar Java y el mecanismo~~: **decidido en E36**
-  (archivo vigilado, sin tocar `ShovelAgent`). El Java está hecho en E37 y el
-  Python en E38. R2 corrida en E40: la negociación queda dentro del rango base pero el plan **no** (99 ganadores, 28 971 t); control con el Java de antes en E42: 25 752 t y 88 ganadores, pero mensajes, envíos y duración también salen un poco del rango base. Experimento 5 + 5 en E43: sin diferencia detectable en el plan (toneladas p = 0,74; mensajes, ganadores y solapes p ≥ 0,69), y el Java antiguo también sale del rango base, así que R2 queda como variación. Única diferencia grande: duración de la negociación +0,6 min (p = 0,016 sin corregir y 0,08 con Bonferroni), por 7–8 reintentos más en la pala más larga, sin mecanismo encontrado en el código; podría ser el hilo de `DeadlineEnVivo`. Aislarlo (Java de P2 con y sin `-Dtds.archivoDeadline`) queda como **trabajo futuro**, decidido por el usuario en E44. Para la tesis, todas las condiciones con el mismo Java y la misma propiedad. P2-4 hecha en E41: cambio 5000 → 8000 aplicado en vivo en 0,2 s, 5 abiertas con el valor viejo y 0 mezcladas.
-- **P2, análisis de una corrida con cambio (E37–E38):** decidir cómo se
-  informan los indicadores (por ejemplo, "llega al deadline") de una corrida
-  con dos deadlines. `analisis_cambio` separa las negociaciones por deadline
-  anotado, pero `resumen_logs` sigue usando un solo `deadline_ms`.
-- **Criterio del disparador:** para la opción A (N fijo), **N decidido en
-  E29: 40 / 150 / 400**, con la condición de avisarle al LLM que el resumen
-  es del arranque. Queda por decidir:
-  - si P3 usa la opción A o otra regla de `resultados_llm/calibracion/`;
-  - cómo se le presenta el arranque al LLM. **E30:** un aviso en la
-    plantilla (v5) no funcionó: el modelo no lo usa y cambia sus respuestas
-    aunque el aviso no aplique. Faltaría probar mostrarle otros datos (por
-    ejemplo, solo los tramos recientes) u otra regla de disparo;
-  - si se mide la sensibilidad al 90 % (80 / 95 %).
-- **Plantilla v5 (E30):** no resultó mejor y la v4 sigue vigente. Decidir si
-  `llm/plantillas/prompt_deadline_v5.txt` se queda en el repo como registro
-  del experimento (lo usa `prueba_aviso_arranque.py`) o se borra.
-- **Sensibilidad del LLM a la redacción (E30):** una frase que no aplica
-  invierte recomendaciones al 100 %. Esto afecta también a P1, que usa la
-  misma plantilla. Decidir si se mide (por ejemplo, la v4 con cambios
-  neutros de redacción) antes de las corridas de la tesis.
-- **Regla simple de la línea base** (la función de `LLMFalso`): hoy solo
-  existe el mecanismo `funcion=` **[decisión, duda 22]**.
-- **Confirmar que `LLMFalso` no mida costo por defecto** (E9).
-- **Si el release** (`empaquetar_release.py`) debe incluir `llm/`
-  (**[leído]** `empaquetar_release.py:54`).
-- **Cómo llenar los campos `llm_*` de `configuracion.json`**: queda para los
-  pipelines, sin tocar Java **[decisión, duda 25]**.
-- **Hacer el commit y el push** de E21: el script con `--sonda-deadlines` y
-  `--registros`, `.gitignore`, las pruebas, `resultados_llm/comparacion_modelos_v3*/`,
-  los LEEME y la bitácora. Lo anterior quedó subido hasta `a7b9b1d`; regla de E11.
-  Los registros de `resultados_llm/registros_locales/` no se suben (ignorados).
+  - las 5 de phi4-mini en `resultados_llm/comparacion_modelos_v3/revision_manual.csv` (filas 15, 19, 20, 22 y 26; las de qwen3 ya se confirmaron en E24);
+  - el error de causa marcado en la fila 6 de E21 (E24);
+  - las 5 marcadas de E24 en `resultados_llm/comparacion_modelos_v4/revision_manual_e24.csv` (filas 1, 2, 7, 8 y 14).
+- **P1, corrida de verificación (E27):** si la justificación de qwen3 cuenta en la revisión manual.
+- **P3:**
+  - el máximo de reinicios quedó en 1 (E31, configurable);
+  - el tiempo descartado se registra de dos formas, hasta la detención y hasta el relanzamiento (E32). Falta decidir cuál se informa.
+- **P2, corrida con dos deadlines (E37–E38):** cómo se informan indicadores como "llega al deadline". `analisis_cambio` separa por deadline anotado, pero `resumen_logs` usa un solo `deadline_ms`.
+- **Disparador:** N = 40 / 150 / 400 (E29). Queda por decidir:
+  - si P3 usa la opción A u otra regla de `resultados_llm/calibracion/`;
+  - qué se le muestra al LLM, que solo ve el arranque. El aviso v5 no funcionó (E30); falta probar otros datos (por ejemplo, solo los tramos recientes) u otra regla de disparo;
+  - si se mide la sensibilidad del N al 80 % y al 95 %.
+- **Plantilla v5 (E30):** si `llm/plantillas/prompt_deadline_v5.txt` se queda como registro del experimento (lo usa `prueba_aviso_arranque.py`) o se borra.
+- **Confirmar que `LLMFalso` no mida el costo por defecto** (E9).
+- **Release:** si `empaquetar_release.py` debe incluir `llm/` (**[leído]** `empaquetar_release.py:54`).
+- **Campos `llm_*` de `configuracion.json`:** quedan para los pipelines, sin tocar Java **[decisión, duda 25]**.
+
+### Plan experimental por definir
+
+- Repeticiones por escenario y por pipeline. Referencia: un caso de P1 en el escenario pequeño tomó 74 min con 8000 ms (E27), y una corrida a 5000 ms toma unos 24 min (E43).
+- Prueba estadística para comparar con y sin LLM. E43 usó Mann-Whitney con corrección de Bonferroni.
+- Segundo baseline: la regla simple de `LLMFalso`. Hoy solo existe el mecanismo `funcion=` **[decisión, duda 22]**.
+- Métricas: la principal es `toneladas_descargadas_en_turno` y la validez son 0 solapes por pala (E19). Secundarias: t/h y tiempo de viaje (script pendiente, ver "Hago yo"), la carga de comunicación (mensajes y envíos; `resumen_logs` los cuenta de forma opcional, duda 12) y las dos latencias (E35).
+- Las decisiones de esta bitácora son provisorias hasta conversarlas con el profesor guía (E45).
 
 ### Hago yo
 
 - **Construir los pipelines en el orden P1 → P3 → P2** (E20), cuando el usuario
-  lo pida. **P1: hecho** (E25–E27). **P3: hecho y verificado** (E31–E33). **P2: hecho y verificado** (E36–E41), salvo la decisión sobre R2 (E40).
+  lo pida. **P1: hecho** (E25–E27). **P3: hecho y verificado** (E31–E33). **P2: hecho y verificado** (E36–E41); R2 se explica como variación (E43).
   P2 debe seguir el patrón de `llm/pipelines.py`. El script de tiempo de viaje y t/h quedó fuera del
   encargo de P1.
 - **Antes de los experimentos de la tesis:** cambiar la URL de Ollama a
@@ -4311,10 +4340,7 @@ La duración es la única métrica con grupos casi separados (U = 1: solo `p2_c0
   corre una negociación (`pid_java`). Primera medición real en E33: CPU de
   Java 2,2 % promedio (máx. 28,5 % de un núcleo) durante 11,4 s. Es una sola
   medición.
-- **Cliente contra Ollama real: hecho** (E16 y E17). Versión, digest,
-  tiempos, tokens y `num_ctx` funcionan; la descarga con `keep_alive` 0
-  funcionó entre modelos. Lo único sin probar es `think`, porque ningún
-  finalista lo usa.
+- Sin probar en el cliente: `think`, porque ningún finalista lo usa (el resto del cliente contra Ollama real funciona desde E16 y E17).
 
 **No probado todavía** (**[deducido]** que funciona, sin comprobarlo):
 
