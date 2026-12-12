@@ -4014,7 +4014,192 @@ estadística**.
   (por ejemplo, 5 y 5) y comparar la distribución de toneladas, ganadores y
   ciclos. Unos 25 min por corrida.
 
-## Pendientes y decisiones abiertas (al 2026-12-11, después de E42)
+## 2026-12-12 · E43. Experimento 5 + 5: ¿el Java de P2 altera el plan cuando el deadline no cambia?
+
+Encargo del usuario (2026-12-12), después de E42:
+- 5 corridas con el Java antiguo (como el control de E42) y 5 con el Java de P2 sin cambio de deadline (como R2, E40).
+- Pequeño, 5000 ms, sin LLM, sin tope de 90 min, `USAR_PLAN_INICIAL_FIJO = false` y `METODO_RESCHEDULING = NINGUNO`.
+- Comparar con Mann-Whitney:
+  - `toneladas_descargadas_en_turno` (principal);
+  - mensajes, negociaciones con ganador, duración y solapes por pala.
+- Informar medianas, rangos y p, y la DE de las toneladas de las 5 corridas base como referencia.
+- Aclarar que con n = 5 solo se detectan diferencias grandes. Si aparece una diferencia clara, buscar la causa en el código.
+- PC sin suspensión; preguntar antes de cerrar programas; corridas en secuencia; commits solo locales.
+
+### Preparación (**[leído]** / **[ejecutado]** / **[decisión]**)
+
+- **[leído]** Configuración de R2, del control y de `base_pequeno_r01` (`configuracion.json`), la misma en las tres:
+  - deadline 5000 y tope `null`;
+  - `usar_plan_inicial_fijo` false y `metodo_rescheduling` NINGUNO;
+  - `terminar_tras_plan_inicial` true.
+
+  Coincide con lo pedido: no hubo nada distinto que avisar.
+- **[ejecutado]** Rama `llm-p2` en `72c0f8c`, sin cambios locales.
+- **[ejecutado]** Java antiguo: copia temporal del repo (`git worktree add --detach ../TDS-MARL-e43-antiguo 672c9c7`).
+  - Su `src/` es idéntico al de `41eedc7`, el de las corridas base (`git diff --stat 41eedc7 -- src/` vacío).
+  - No tiene `DeadlineEnVivo.java`.
+- **[ejecutado]** Java de P2: el checkout de trabajo (`llm-p2`, `72c0f8c`). Cada corrida lleva `-Dtds.archivoDeadline=<lote>/deadline_en_vivo.txt`, un archivo que nunca se escribe, igual que R2.
+- **[decisión]** Corridas **alternadas**:
+
+  `antiguo_c01, p2_c01, antiguo_c02, p2_c02, …, antiguo_c05, p2_c05`
+
+  Así, una deriva del PC a lo largo de ~4 h (temperatura, procesos de Windows) se reparte entre los dos grupos y no cae en uno solo. Son en secuencia, una a la vez, cada una en un proceso Python aparte.
+- **[ejecutado]** Scripts (copias en `corridas/_p2/e43_5mas5/`):
+  - `una_corrida.py`: una corrida con `LanzadorJadeVivo` del repo indicado.
+    - Parámetros: `{"deadline_ms": 5000}`, sin tope y sin disparo; recompila el Java de ese repo.
+    - Límite de 120 min; espera de puertos 60 s.
+  - `serie.py`: las 10 en orden y bitácora propia (`serie.log`).
+    - Se detiene si una corrida no queda OK/NO VALIDA, si los puertos no se liberan o si aparece el archivo vigilado.
+    - Copia las corridas del Java antiguo a `corridas/_p2/e43_5mas5/corridas_antiguo/`.
+    - Las de P2 quedan en `corridas/e43_p2_cNN_r01/`.
+  - `analisis.py`: la comparación.
+- **[decisión] Prueba:** Mann-Whitney U **exacto**, bilateral, con rangos promedio para empates.
+  - Se recorren los C(10,5) = 252 repartos posibles de las 10 corridas en dos grupos de 5.
+  - El p es exacto también con empates, que aquí son frecuentes porque las toneladas toman pocos valores.
+  - `scipy` no está instalado y no se descargó (regla de no descargar sin permiso); se usó solo la biblioteca estándar.
+  - **[ejecutado]** Comprobaciones:
+    - separación total → p = 2/252 = 0,0079 (el mínimo posible con 5 + 5);
+    - todo igual → p = 1.
+- **[ejecutado] Referencia, DE de las toneladas de la base de pequeño:**
+  - valores 25 752 ×4 y 27 252 ×1; media 26 052;
+  - **DE muestral (n − 1) = 670,8 t** (poblacional 600,0).
+- **[ejecutado]** Antes de lanzar, el usuario eligió "cerrar todo".
+  - Se cerraron Discord, WhatsApp, Spotify, Zen Browser y Ollama; quedó solo la app de Claude.
+  - 1099 y 7778 libres; sin Java corriendo.
+  - PC sin suspensión mientras haya corridas.
+- **[ejecutado]** Lanzada el 2026-12-12 a las 13:28:07. La primera corrida (`e43_antiguo_c01`) compiló 49 archivos (Java antiguo); su log no menciona `DeadlineEnVivo` y `ConfiguracionCorrida` dice deadline 5000, sin tope.
+- **[decisión] Bitácora fuera del repo mientras corre la serie:** el borrador de esta entrada (`borrador_E43.md`) se escribe en el scratchpad y se pasa a `llm/BITACORA.md` al terminar.
+  - Editar `BITACORA.md` durante la serie dejaría el árbol con cambios.
+  - Las corridas de P2 se lanzan desde ese checkout y anotarían `git_sucio = true`, con lo que se distinguirían de las del Java antiguo por algo ajeno al experimento.
+
+### Avance de la serie (**[ejecutado]**, `serie.log` completo)
+
+```
+2026-12-12 13:28:07 serie E43 desde 1; orden: e43_antiguo_c01 e43_p2_c01 e43_antiguo_c02 e43_p2_c02 e43_antiguo_c03 e43_p2_c03 e43_antiguo_c04 e43_p2_c04 e43_antiguo_c05 e43_p2_c05
+2026-12-12 13:28:07 [1/10] e43_antiguo_c01 (antiguo, vigilar=False) ...
+2026-12-12 13:52:22 [1/10] e43_antiguo_c01: OK en 24.2 min, puertos libres=True, archivo escrito=False
+2026-12-12 13:52:22 [2/10] e43_p2_c01 (p2, vigilar=True) ...
+2026-12-12 14:17:12 [2/10] e43_p2_c01: OK en 24.8 min, puertos libres=True, archivo escrito=False
+2026-12-12 14:17:12 [3/10] e43_antiguo_c02 (antiguo, vigilar=False) ...
+2026-12-12 14:40:59 [3/10] e43_antiguo_c02: OK en 23.8 min, puertos libres=True, archivo escrito=False
+2026-12-12 14:40:59 [4/10] e43_p2_c02 (p2, vigilar=True) ...
+2026-12-12 15:05:53 [4/10] e43_p2_c02: OK en 24.9 min, puertos libres=True, archivo escrito=False
+2026-12-12 15:05:53 [5/10] e43_antiguo_c03 (antiguo, vigilar=False) ...
+2026-12-12 15:30:08 [5/10] e43_antiguo_c03: OK en 24.2 min, puertos libres=True, archivo escrito=False
+2026-12-12 15:30:08 [6/10] e43_p2_c03 (p2, vigilar=True) ...
+2026-12-12 15:55:03 [6/10] e43_p2_c03: OK en 24.9 min, puertos libres=True, archivo escrito=False
+2026-12-12 15:55:03 [7/10] e43_antiguo_c04 (antiguo, vigilar=False) ...
+2026-12-12 16:18:53 [7/10] e43_antiguo_c04: OK en 23.8 min, puertos libres=True, archivo escrito=False
+2026-12-12 16:18:53 [8/10] e43_p2_c04 (p2, vigilar=True) ...
+2026-12-12 16:43:12 [8/10] e43_p2_c04: OK en 24.3 min, puertos libres=True, archivo escrito=False
+2026-12-12 16:43:12 [9/10] e43_antiguo_c05 (antiguo, vigilar=False) ...
+2026-12-12 17:07:32 [9/10] e43_antiguo_c05: OK en 24.3 min, puertos libres=True, archivo escrito=False
+2026-12-12 17:07:32 [10/10] e43_p2_c05 (p2, vigilar=True) ...
+2026-12-12 17:32:23 [10/10] e43_p2_c05: OK en 24.8 min, puertos libres=True, archivo escrito=False
+2026-12-12 17:32:23 SERIE COMPLETA
+```
+
+- Las 10: estado OK, `corrida_valida`, `negociacion_completa`, 0 solapes y puertos libres al terminar.
+  - El archivo vigilado no se escribió nunca.
+  - `git_sucio` false en las 10: antiguo `672c9c7`, P2 `72c0f8c`.
+- Los 5 logs de P2 tienen la línea `[DeadlineEnVivo] vigilando` y ninguna de `cambio aplicado`, `sin cambio` ni `valor invalido`. `deadline_cambios = []`.
+- Los 5 logs del Java antiguo no mencionan `DeadlineEnVivo`, y su `configuracion.json` no trae `deadline_cambios`.
+- Duración de la serie: 13:28 a 17:32 (4 h 04 min).
+
+### Resultado (**[ejecutado]**, `corridas/_p2/e43_5mas5/analisis.json`)
+
+Mann-Whitney U exacto, bilateral, 5 corridas del Java antiguo y 5 del Java de P2 sin cambio:
+
+| métrica | antiguo: mediana [mín..máx] | P2: mediana [mín..máx] | U | p |
+|---|---|---|---:|---:|
+| **t descargadas en el turno (principal)** | 25 752 [24 852..27 252] | 25 452 [24 852..25 752] | 15 | **0,738** |
+| mensajes | 46 293 [45 411..48 841] | 45 960 [45 563..49 156] | 15 | 0,690 |
+| negociaciones con ganador | 88 [82..93] | 87 [82..88] | 15 | 0,738 |
+| **duración de la negociación (min)** | 24,04 [23,57..24,14] | 24,65 [24,11..24,71] | 1 | **0,016** |
+| solapes (total y por pala, PA01–PA05) | 0 en las 10 | 0 en las 10 | 12,5 | 1,000 |
+| *negociaciones (extra)* | 1505 [1480..1598] | 1497 [1484..1608] | 16 | 0,548 |
+| *envíos (extra)* | 24 824 [24 338..26 168] | 24 618 [24 414..26 339] | 16 | 0,548 |
+| *ciclos en el turno (extra)* | 86 [82..91] | 85 [82..86] | 15 | 0,738 |
+
+- **Toneladas por corrida:**
+  - antiguo: 24 852, 27 252, 25 752, 26 952 y 24 852 (media 25 932, DE 1134,5);
+  - P2: 25 152, 25 752, 24 852, 25 452 y 25 752 (media 25 392, DE 391,2).
+- **Referencia, DE de la base de pequeño:** 670,8 t (n − 1).
+  - El Java antiguo, por sí solo, ya produjo **24 852 y 26 952 t**, que no estaban en las 5 corridas base (25 752 / 27 252). Su DE en E43 (1134,5) es mayor que la de la base.
+  - Ninguna de las 10 corridas repitió las 28 971 t de R2. El máximo de las 10 es 27 252 t, del Java antiguo.
+- **Todas las negociaciones** de las 10 corridas anotaron 5000 ms (`leer_inicios` sobre `messages.csv`).
+  - Las que cerraron por "deadline cumplido" duraron 5001–5004 ms en los dos grupos.
+- **Las tres métricas marcadas como extra** no estaban en el encargo y se informan como contexto.
+  - Con las 5 métricas pedidas, la corrección de Bonferroni lleva el p de la duración a 0,016 × 5 = 0,08.
+
+### Aviso sobre el tamaño de muestra (**[deducido]**)
+
+- **Con n = 5 por grupo**, el p más chico posible es 2/252 = 0,0079 (separación total).
+- **La prueba solo detecta diferencias grandes:** grupos casi sin solapamiento.
+- **Un p alto no demuestra que los dos Java sean iguales:** solo dice que, si hay diferencia, no es grande comparada con la variación entre corridas.
+- **Ejemplo con las toneladas:** la diferencia de medianas (300 t) es menor que la DE de cualquiera de los grupos, y con 5 + 5 no se puede distinguir de cero.
+
+### La diferencia en la duración: búsqueda de la causa (**[ejecutado]** / **[leído]** / **[deducido]**)
+
+La duración es la única métrica con grupos casi separados (U = 1: solo `p2_c04`, 24,11 min, queda por debajo de una corrida del antiguo). Siguiendo el encargo, se buscó la causa (`descomponer.py`, salida en `descomposicion.txt`).
+
+1. **[ejecutado] El ritmo de cada negociación es el mismo:**
+   - el ciclo por pala (duración media de la negociación + hueco hasta la siguiente) es de **4,02–4,05 s en las 10 corridas**;
+   - antiguo: 4026, 4042, 4032, 4039 y 4023 ms; P2: 4030, 4045, 4025, 4032 y 4037 ms.
+
+   Es el `TickerBehaviour` de 2 s (`ShovelAgent:115`): cada negociación ocupa dos tics. **El Java de P2 no hace más lentas las negociaciones.**
+2. **[ejecutado] La duración es la de la pala que termina última:** su número de negociaciones × ~4,03 s.
+   - Antiguo: la más larga hace 359, 350, 358, 351 y 360 negociaciones → 24,04, 23,57, 24,04, 23,64 y 24,14 min.
+   - P2: 367, 366, 368, 359 y 366 → 24,65, 24,71, 24,71, 24,11 y 24,64 min.
+
+   Esas palas tienen 0–3 ganadores. La diferencia está en **cuántas negociaciones hace la pala más larga**: 7–8 más en 4 de las 5 corridas de P2, unos 30 s.
+3. **[leído] Qué decide cuántas negociaciones hace una pala** (`ShovelAgent:1040`, `:1053`, `:1089-1103`):
+   - una negociación "sin ganadores" avanza la hora ofertada 60 s (`PASO_REOFERTA_MS`);
+   - con ganador, la pala sigue desde el fin de su último slot;
+   - la pala para cuando la hora ofertada pasa el fin del turno.
+
+   Así, una pala sin ganadores hace ~361 negociaciones, y cada `Disconfirm` o `refuse` tras el request suma reintentos. Ejemplos: P2 c01 PA05 tuvo 0 ganadores, 3 disconfirm y 2 refuse → 367; P2 c03 PA05, 0, 3 y 3 → 368. El número depende de los **resultados de las subastas**: quién gana, quién confirma, quién rechaza.
+4. **[leído] Los 4 archivos Java cambiados en P2** (`git diff --stat 672c9c7 72c0f8c`: `DeadlineEnVivo` +104, `MainContainer` +3, `ParametrosConfiguracion` +1 −1, `EstadisticasPlanInicial` +2 −1):
+   - **`ParametrosConfiguracion`:** solo agrega `volatile` a `DEADLINE_MS`. El valor sigue en 5000, como lo confirman las 7578 negociaciones de P2. `volatile` no cambia ningún resultado; solo cómo se publica el valor entre hilos.
+   - **`EstadisticasPlanInicial`:** solo escribe `configuracion.json` al cerrar. No interviene en la negociación.
+   - **`MainContainer`:** llama a `DeadlineEnVivo.iniciar()` después de `InicializadorSimulador.limpiarArchivosPrevios()`.
+     - Esa llamada ya inicializa `ParametrosConfiguracion` (línea 35), así que el inicializador estático de `DeadlineEnVivo` (`INICIAL = DEADLINE_MS`) no cambia el orden de carga de clases.
+     - Las semillas aleatorias (`TruckAgent:102`, `RegistroSimulacion:52`) vienen de `ParametrosSimulador.SEMILLA_ALEATORIA` y no se tocan.
+   - **`DeadlineEnVivo`:** con la propiedad presente arranca **un hilo daemon que cada 200 ms llama a `File.isFile()`** sobre un archivo que no existe. No lee ni escribe nada más y no toca ningún dato de la negociación.
+5. **[deducido] Conclusión del código:**
+   - no hay ningún camino lógico por el que el Java de P2 cambie qué ofrece una pala, el deadline o cuándo se detiene;
+   - la única diferencia en ejecución es el hilo que despierta 5 veces por segundo (~7400 despertares por corrida);
+   - las subastas tienen carreras entre hilos (por eso la simulación no es determinista con semilla fija), y un hilo extra puede cambiar levemente el reparto de CPU y, con eso, qué resultados salen en cada carrera;
+   - **no se encontró un mecanismo que empuje sistemáticamente hacia más reintentos en la pala más larga**;
+   - con 5 + 5 no se puede distinguir entre "efecto real del hilo" y "casualidad en un máximo de 5 palas":
+     - el máximo es una estadística ruidosa;
+     - el p no corregido es 0,016 y con Bonferroni sobre las 5 métricas pedidas es 0,08;
+     - R2, con el mismo Java de P2, dio 24,2 min, dentro del rango del antiguo.
+6. **[deducido] Qué permitiría separarlo, si se quisiera:** correr el Java de P2 **sin** `-Dtds.archivoDeadline` (el hilo no arranca y solo queda el `volatile`) contra el mismo Java con el hilo. Si la duración vuelve a ~24,0 sin el hilo, la causa es el hilo. No se hizo: no estaba en el encargo.
+
+### Interpretación (**[deducido]**)
+
+- **Con n = 5, no se detectó diferencia en el plan entre el Java antiguo y el de P2 sin cambio de deadline.** Toneladas (la métrica principal), mensajes, ganadores y solapes por pala tienen p ≥ 0,69.
+- **La única diferencia grande es la duración** de la negociación: +0,6 min de mediana, alrededor de +2,5 %. No viene de negociaciones más lentas: viene de 7–8 reintentos más en la pala que termina última. Las toneladas y los ganadores no cambian.
+- **R2 (E40) queda explicado como variación:** el Java antiguo por sí solo ya da toneladas fuera del rango base (24 852 y 26 952). El rango de 5 corridas base era estrecho, como se sospechó en E42.
+- **Lo que no se puede afirmar:**
+  - que los dos Java sean equivalentes: solo que, con n = 5, no difieren en más de lo que varían entre corridas;
+  - que la duración no dependa del hilo.
+- **Para los experimentos de la tesis** se mantiene la recomendación de E42: correr las corridas sin LLM (las de comparación) con el mismo Java de P2. Así ni el hilo ni el `volatile` quedan como diferencia entre condiciones. Si la duración se va a informar como resultado, conviene que todas las condiciones lancen Java igual: con la propiedad, aunque no se cambie el deadline.
+
+### Cierre (**[ejecutado]**)
+
+- La copia temporal `../TDS-MARL-e43-antiguo` se quitó después de comprobar (`diff -rq`) que las 5 corridas del Java antiguo estaban copiadas en `corridas/_p2/e43_5mas5/corridas_antiguo/`.
+- Archivos del experimento en `corridas/_p2/e43_5mas5/`:
+  - `serie.log` y `analisis.json`;
+  - `descomposicion.txt`;
+  - los scripts (`una_corrida.py`, `serie.py`, `analisis.py`, `descomponer.py`);
+  - los lotes de cada corrida (`lotes/`);
+  - el borrador de esta entrada (`borrador_E43.md`).
+- Las corridas de P2 están en `corridas/e43_p2_c0N_r01/`.
+- Los programas cerrados (Discord, WhatsApp, Spotify, Zen Browser y Ollama) quedan cerrados hasta que el usuario los abra.
+
+## Pendientes y decisiones abiertas (al 2026-12-12, después de E43)
 
 ### Decide el usuario
 
@@ -4058,7 +4243,7 @@ estadística**.
   construido y verificado (E31–E33).
 - ~~**P2:** si se autoriza tocar Java y el mecanismo~~: **decidido en E36**
   (archivo vigilado, sin tocar `ShovelAgent`). El Java está hecho en E37 y el
-  Python en E38. R2 corrida en E40: la negociación queda dentro del rango base pero el plan **no** (99 ganadores, 28 971 t); control con el Java de antes en E42: 25 752 t y 88 ganadores, pero mensajes, envíos y duración también salen un poco del rango base. Con 1 corrida de cada uno no se decide; **decide el usuario** si se hacen más repeticiones de cada Java o se acepta como variación. P2-4 hecha en E41: cambio 5000 → 8000 aplicado en vivo en 0,2 s, 5 abiertas con el valor viejo y 0 mezcladas.
+  Python en E38. R2 corrida en E40: la negociación queda dentro del rango base pero el plan **no** (99 ganadores, 28 971 t); control con el Java de antes en E42: 25 752 t y 88 ganadores, pero mensajes, envíos y duración también salen un poco del rango base. Experimento 5 + 5 en E43: sin diferencia detectable en el plan (toneladas p = 0,74; mensajes, ganadores y solapes p ≥ 0,69), y el Java antiguo también sale del rango base, así que R2 queda como variación. Única diferencia grande: duración de la negociación +0,6 min (p = 0,016 sin corregir y 0,08 con Bonferroni), por 7–8 reintentos más en la pala más larga, sin mecanismo encontrado en el código; podría ser el hilo de `DeadlineEnVivo`. **Abierto:** si se quiere aislarlo (Java de P2 con y sin `-Dtds.archivoDeadline`). Para la tesis, todas las condiciones con el mismo Java y la misma propiedad. P2-4 hecha en E41: cambio 5000 → 8000 aplicado en vivo en 0,2 s, 5 abiertas con el valor viejo y 0 mezcladas.
 - **P2, análisis de una corrida con cambio (E37–E38):** decidir cómo se
   informan los indicadores (por ejemplo, "llega al deadline") de una corrida
   con dos deadlines. `analisis_cambio` separa las negociaciones por deadline
