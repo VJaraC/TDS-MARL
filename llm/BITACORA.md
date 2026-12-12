@@ -4199,7 +4199,25 @@ La duración es la única métrica con grupos casi separados (U = 1: solo `p2_c0
 - Las corridas de P2 están en `corridas/e43_p2_c0N_r01/`.
 - Los programas cerrados (Discord, WhatsApp, Spotify, Zen Browser y Ollama) quedan cerrados hasta que el usuario los abra.
 
-## Pendientes y decisiones abiertas (al 2026-12-12, después de E43)
+## 2026-12-12 · E44. Decisión: no se aísla ahora el efecto del hilo; queda como trabajo futuro
+
+- **[leído]** El usuario preguntó si la diferencia de duración de E43 es grande y si justifica otras 4 h de prueba.
+- **[deducido]** La respuesta que se le dio:
+  - **tamaño:** son +0,6 min (unos 37 s) en una negociación de unos 24 min, alrededor del 2,5 %. El Java antiguo, por sí solo, ya varió 0,57 min entre sus 5 corridas (23,57 a 24,14).
+  - **plan:** no cambia; toneladas, ganadores, mensajes y solapes, sin diferencia detectable.
+  - **cuándo importaría:** solo al comparar la duración entre condiciones que usan Java distinto (por ejemplo, las corridas base con el Java antiguo contra corridas de P2). Se evita corriendo todas las condiciones de la tesis con el mismo Java de P2 y la misma propiedad.
+  - **cuándo valdría la prueba:** si la tesis quiere afirmar que el mecanismo de P2 no altera los tiempos de negociación.
+- **[decisión del usuario]** No se hace ahora. Queda como **trabajo futuro: confirmar que el hilo de `DeadlineEnVivo` produce esa pequeña variación en la duración de la negociación.**
+  - **Diseño propuesto** (no ejecutado): 5 + 5 corridas del Java de P2, con y sin `-Dtds.archivoDeadline`.
+    - Sin la propiedad el hilo no arranca y solo queda el `volatile`.
+    - Pequeño, 5000 ms, sin tope, sin LLM, alternadas; ~4 h.
+  - **Criterio:** si sin el hilo la duración vuelve a ~24,0 min y con el hilo queda en ~24,6, el hilo es la causa. Mismo Mann-Whitney exacto de E43, y la misma descomposición en ciclo por negociación × negociaciones de la pala más larga.
+  - **Si se confirma y se quisiera eliminar** (requeriría autorizar otro cambio en Java): por ejemplo, vigilar el archivo con menos frecuencia o con `WatchService` en vez de sondear cada 200 ms. No se evaluó.
+- **[decisión]** Consecuencia práctica para los experimentos de la tesis, ya recomendada en E42 y E43:
+  - todas las condiciones con el mismo Java de P2, lanzadas con la propiedad aunque no se cambie el deadline;
+  - no comparar la duración de la negociación contra las corridas base del Java antiguo sin tener presente esta diferencia.
+
+## Pendientes y decisiones abiertas (al 2026-12-12, después de E44)
 
 ### Decide el usuario
 
@@ -4243,7 +4261,7 @@ La duración es la única métrica con grupos casi separados (U = 1: solo `p2_c0
   construido y verificado (E31–E33).
 - ~~**P2:** si se autoriza tocar Java y el mecanismo~~: **decidido en E36**
   (archivo vigilado, sin tocar `ShovelAgent`). El Java está hecho en E37 y el
-  Python en E38. R2 corrida en E40: la negociación queda dentro del rango base pero el plan **no** (99 ganadores, 28 971 t); control con el Java de antes en E42: 25 752 t y 88 ganadores, pero mensajes, envíos y duración también salen un poco del rango base. Experimento 5 + 5 en E43: sin diferencia detectable en el plan (toneladas p = 0,74; mensajes, ganadores y solapes p ≥ 0,69), y el Java antiguo también sale del rango base, así que R2 queda como variación. Única diferencia grande: duración de la negociación +0,6 min (p = 0,016 sin corregir y 0,08 con Bonferroni), por 7–8 reintentos más en la pala más larga, sin mecanismo encontrado en el código; podría ser el hilo de `DeadlineEnVivo`. **Abierto:** si se quiere aislarlo (Java de P2 con y sin `-Dtds.archivoDeadline`). Para la tesis, todas las condiciones con el mismo Java y la misma propiedad. P2-4 hecha en E41: cambio 5000 → 8000 aplicado en vivo en 0,2 s, 5 abiertas con el valor viejo y 0 mezcladas.
+  Python en E38. R2 corrida en E40: la negociación queda dentro del rango base pero el plan **no** (99 ganadores, 28 971 t); control con el Java de antes en E42: 25 752 t y 88 ganadores, pero mensajes, envíos y duración también salen un poco del rango base. Experimento 5 + 5 en E43: sin diferencia detectable en el plan (toneladas p = 0,74; mensajes, ganadores y solapes p ≥ 0,69), y el Java antiguo también sale del rango base, así que R2 queda como variación. Única diferencia grande: duración de la negociación +0,6 min (p = 0,016 sin corregir y 0,08 con Bonferroni), por 7–8 reintentos más en la pala más larga, sin mecanismo encontrado en el código; podría ser el hilo de `DeadlineEnVivo`. Aislarlo (Java de P2 con y sin `-Dtds.archivoDeadline`) queda como **trabajo futuro**, decidido por el usuario en E44. Para la tesis, todas las condiciones con el mismo Java y la misma propiedad. P2-4 hecha en E41: cambio 5000 → 8000 aplicado en vivo en 0,2 s, 5 abiertas con el valor viejo y 0 mezcladas.
 - **P2, análisis de una corrida con cambio (E37–E38):** decidir cómo se
   informan los indicadores (por ejemplo, "llega al deadline") de una corrida
   con dos deadlines. `analisis_cambio` separa las negociaciones por deadline
@@ -4304,6 +4322,10 @@ La duración es la única métrica con grupos casi separados (U = 1: solo `p2_c0
   escribe en Windows~~: **comprobados en E33**.
 - Una corrida que cruce un cambio de horario (afectaría el cálculo del
   desfase de la captura, E5).
+
+### Trabajo futuro
+
+- **Hilo de `DeadlineEnVivo` (E44):** confirmar que el hilo de `DeadlineEnVivo` causa la pequeña variación de duración de la negociación vista en E43 (+0,6 min, ~2,5 %, sin efecto detectable en el plan). Diseño: 5 + 5 del Java de P2 con y sin `-Dtds.archivoDeadline`, ~4 h. No bloquea nada mientras todas las condiciones usen el mismo Java y la misma propiedad.
 
 ### Otras notas
 
