@@ -172,6 +172,19 @@ def escribir_registro():
     return filas
 
 
+def linea_resumen(paso, pid, f):
+    """Linea del log por caso. Usa f.get porque las filas de P1 y P2 no traen los campos propios de P3
+    (hubo_reinicio, descartado_*); con f[...] el lote se cayo despues de B1-P1 (KeyError, 2026-12-13 17:11)."""
+    g = f.get
+    return ("  %s %s caso %s: %s; %s, prompt %s, T %s, semilla %s; recomendado %s, aplicado %s; disparo %s s "
+            "(%s vistas); reinicio %s; descartado %s s hasta detener / %s s hasta relanzar (%s neg.); "
+            "t %s; %s min" % (paso, pid, g("caso"), g("categoria"), g("llm_modelo"), g("llm_plantilla_version"),
+                              g("temperatura"), g("semilla"), g("llm_recomendacion"),
+                              g("llm_deadline_aplicado_ms"), g("disparo_s"), g("disparo_n_vistas"),
+                              g("hubo_reinicio"), g("descartado_s"), g("descartado_hasta_relanzar_s"),
+                              g("descartado_negociaciones"), g("toneladas"), g("caso_min")))
+
+
 def guardar_hechos():
     pl.escribir_json(LOTE / "pasos_hechos.json", [{"paso": p, "carpeta": c} for p, c in estado["hechos"]])
 
@@ -408,13 +421,7 @@ def main():
         guardar_hechos()
         for f in escribir_registro():
             if f["paso"] == paso:
-                log("  %s %s caso %s: %s; %s, prompt %s, T %s, semilla %s; recomendado %s, aplicado %s; disparo %s s "
-                    "(%s vistas); reinicio %s; descartado %s s hasta detener / %s s hasta relanzar (%s neg.); "
-                    "t %s; %s min" % (paso, pid, f["caso"], f["categoria"], f["llm_modelo"], f["llm_plantilla_version"],
-                                      f["temperatura"], f["semilla"], f["llm_recomendacion"],
-                                      f["llm_deadline_aplicado_ms"], f["disparo_s"], f["disparo_n_vistas"],
-                                      f["hubo_reinicio"], f["descartado_s"], f["descartado_hasta_relanzar_s"],
-                                      f["descartado_negociaciones"], f["toneladas"], f["caso_min"]))
+                log(linea_resumen(paso, pid, f))
         fallas = fallas_en(res["carpeta"])
         if fallas and not estado["fallo"]:
             estado["fallo"] = "caso con falla: " + "; ".join(fallas)
