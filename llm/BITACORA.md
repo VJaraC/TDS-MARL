@@ -4277,10 +4277,187 @@ La duración es la única métrica con grupos casi separados (U = 1: solo `p2_c0
 - **[decisión] Carácter provisorio:** las decisiones de esta bitácora son provisorias: el usuario aún no las conversa con el profesor guía, así que pueden cambiar después de esa reunión.
 - **[ejecutado] Antecedentes agregados a esta bitácora:** se reescribió la cabecera y se agregó la sección "Antecedentes (antes de E0)", con el cambio de alcance, el origen de los tres pipelines, la razón del mínimo de 2001 ms y la variabilidad previa. También se reescribió la sección de pendientes. Fuentes: `HISTORIAL_TRABAJO_CIERRE_SCHEDULE.md`, `src/PlanInicialFijo.java`, los archivos del proyecto en `knowledge/claude/` y la conversación del 2026-11-17. Sin cambios de código.
 
-## Pendientes y decisiones abiertas (al 2026-12-12, después de E45)
+## 2026-12-12 · E46. Línea base nueva sin LLM con el código de `llm-p2` (`base_p2`)
+
+**[decisión]** Encargo del usuario del 2026-12-12 (ver E44 y E45): una línea base nueva sin LLM, con el código de `llm-p2`.
+- **Reemplaza** a las 15 corridas base (`Corridas TDS-MARL`, Java antiguo, `a545b69`) como grupo de comparación de P1, P2 y P3.
+- Las 15 corridas base **no se borran**: siguen como datos de calibración.
+
+### Paso 0: bitácora (**[ejecutado]**)
+
+- **El diff tenía cambios hechos desde el chat de Claude:** la cabecera, "Antecedentes (antes de E0)", E45 y los pendientes reescritos.
+- **Se revisó y no se vio nada raro.** Se comprobaron las citas:
+  - `PlanInicialFijo.java:15-21`, "reunion con el profesor, 14-oct-2026";
+  - `ParametrosSimulador.java:137`, `USAR_PLAN_INICIAL_FIJO = false`;
+  - `ReservasDescarga.java:29`, 8000 ms;
+  - `TruckAgent.java:231`, −2000;
+  - `4345db7`, presente en `origin/llm-piezas-comunes`;
+  - las líneas citadas de `HISTORIAL_TRABAJO_CIERRE_SCHEDULE.md`.
+- **Commit local:** `3fe90b9` "Bitacora: antecedentes, E45 y pendientes". Árbol limpio.
+
+### Configuración (**[ejecutado]**)
+
+- **Código:** rama `llm-p2`, commit `3fe90b9`. Java recompilado desde ahí (una vez, al lanzar la primera corrida).
+- **Corridas:** en el encargo original, pequeño, mediano y grande, 5 cada uno (15), con nombres `base_p2_<escenario>_rNN`. **Se redujo a pequeño y mediano (10):** ver "Cambio de plan".
+- **Parámetros:**
+  - `DEADLINE_MS` 5000 (`-Dtds.deadlineMs=5000`);
+  - sin tope (`-Dtds.topeNegociacionMin=null`);
+  - `USAR_PLAN_INICIAL_FIJO = false` y `METODO_RESCHEDULING = NINGUNO`: son constantes del Java en `llm-p2`, sin cambios;
+  - sin LLM.
+- **Hilo de `DeadlineEnVivo` activo**, como en las corridas con LLM (regla de E44): `-Dtds.archivoDeadline=corridas/_base_p2/deadline_en_vivo_NUNCA_SE_ESCRIBE.txt`. Ese archivo no existe y nunca se escribe.
+- **Lanzador:** `LanzadorJadeVivo` de `llm/pipelines.py`, sin cambios en el repo.
+  - El script `linea_base.py` (copia en `corridas/_base_p2/`) agrega una subclase con `correr_rep`.
+  - `correr_rep` hace lo mismo que `correr`, pero corre la repetición r de un lote de 5, para que la etiqueta sea `_rNN` y no siempre `_r01`.
+  - Por eso el `experimento.json` de cada corrida dice `repeticiones: 5`.
+  - Límite de 120 min por corrida.
+- **[decisión] Orden intercalado:** pequeño r01, mediano r01, grande r01, pequeño r02, … El usuario lo pidió; no se vio motivo para no hacerlo.
+- **Pausa y retomar:**
+  - Para pausar, se crea `corridas/_base_p2/PAUSAR`. El lote lo revisa **antes** de lanzar cada corrida y nunca corta una en curso.
+  - Al retomar se saltan las corridas que ya tienen `corridas/<etiqueta>/resumen_plan.json`.
+  - Si una carpeta existe sin `resumen_plan.json` (corrida a medias), el lote se detiene y no la toca: decide el usuario.
+  - Si quedó un lote de una corrida sin carpeta, se renombra a `_intento_<fecha>` y no se borra.
+- **Revisión automática después de cada corrida**; si algo no calza, el lote se detiene:
+  - estado OK/NO VALIDA y puertos libres;
+  - `configuracion.json` con deadline 5000, tope null, plan fijo false, NINGUNO, `git_sucio` false, `deadline_cambios` [], el commit esperado y el escenario correcto;
+  - el log dice `[DeadlineEnVivo] vigilando` y no trae `cambio aplicado`, `sin cambio` ni `valor invalido`;
+  - el archivo vigilado no existe.
+- **Antes de cada corrida** se comprueba que el commit no cambió y que el árbol sigue limpio.
+
+### Antes de lanzar (**[ejecutado]**)
+
+- No había ventanas abiertas fuera de la app de Claude. Steam y Teams corrían en segundo plano, y **el usuario eligió cerrarlos**.
+- Ollama ya estaba cerrado desde E43. Los puertos 1099, 7778 y 11434 estaban libres.
+- PC sin suspensión mientras dure el lote.
+- Lanzado el 2026-12-12 a las 18:59:36.
+
+### Primera corrida revisada (**[ejecutado]**)
+
+- `base_p2_pequeno_r01`: OK en 24,3 min.
+- `configuracion.json`:
+  - deadline 5000, tope null, `usar_plan_inicial_fijo` false, NINGUNO;
+  - `git_commit` `3fe90b9`, `git_sucio` false, `deadline_cambios` [];
+  - escenario `datosShovelTrucksPequeno.owl`.
+- El log: `[DeadlineEnVivo] vigilando …deadline_en_vivo_NUNCA_SE_ESCRIBE.txt cada 200 ms (deadline_ms inicial 5000)`.
+- Válida, negociación completa, 0 solapes, 82 ganadores, 24 852 t.
+- **Todo calza;** el lote sigue.
+- Nota: `configuracion.json` no tiene un campo `origen_deadline` (mi primera lectura buscó esa clave y dio `null`). El origen está en `origen_parametros`: `deadline_ms`, `tope_negociacion_min`, `escenario` y `etiqueta` vienen de "propiedad"; el resto, de "codigo" (valores por defecto).
+
+### Cambio de plan: 10 corridas, sin el grande (**[decisión]** / **[ejecutado]**)
+
+- **[decisión] Del usuario, 2026-12-12, ~20:20:** la entrega es solo del ramo, así que **el escenario grande queda para la defensa**.
+  - El lote se ajusta a **10 corridas**: 5 del pequeño y 5 del mediano, intercaladas entre esos dos (pequeño r01, mediano r01, pequeño r02, …).
+  - No se lanza ninguna corrida más del grande.
+  - Si una del grande ya había empezado, se la deja terminar y después se saca del análisis.
+- **[ejecutado] Estado al recibir el cambio (20:22):**
+  - **`base_p2_grande_r01` ya estaba hecha:** 19:49–20:16, OK en 27,1 min y revisión OK. No estaba en curso. **Queda fuera del análisis**; su carpeta no se borra.
+  - **En curso:** `base_p2_pequeno_r02`, desde las 20:16.
+- **[ejecutado] Pausa:** a las 20:22:34 se creó `corridas/_base_p2/PAUSAR`.
+  - El lote termina `pequeno_r02` sin cortarla y se detiene antes de lanzar la siguiente, que en el orden de 15 era `mediano_r02` y después `grande_r02`.
+- **[ejecutado] `linea_base.py` ajustado:**
+  - `ESCENARIOS = ("pequeno", "mediano")`; el orden pasa a 10 corridas;
+  - el contador del log va sobre 10;
+  - la versión de 15 queda guardada como `linea_base_v1_15corridas.py`.
+- **Al retomar:** se borra `PAUSAR` y se relanza. Se saltan las corridas ya hechas (`pequeno_r01`, `mediano_r01` y `pequeno_r02`).
+- **[ejecutado] `tabla.py`:** solo pequeño y mediano; `base_p2_grande_r01` no entra en la tabla.
+- **Referencias descriptivas:** solo las 10 corridas base de pequeño y mediano.
+
+- **[ejecutado] Pausa y reanudación:**
+  - `base_p2_pequeno_r02` terminó OK a las 20:40:35 (24,4 min, revisión OK). El lote de 15 se detuvo ahí ("LOTE EN PAUSA antes de base_p2_mediano_r02") **sin lanzar ninguna corrida más del grande**; puertos libres y sin Java.
+  - A las 20:40:44 se borró `PAUSAR` y se relanzó con la versión de 10, mismo commit `3fe90b9` y árbol limpio.
+  - Se saltaron `pequeno_r01`, `mediano_r01` y `pequeno_r02` (ya tenían `resumen_plan.json`), y siguió con `[4/10] base_p2_mediano_r02`.
+
+- Segunda pausa (pedida por el usuario para usar el PC en otra cosa): archivo PAUSAR creado a las 2026-12-12 21:49:30, mientras corría [6/10] base_p2_mediano_r03 (inicio 21:30:14). Esa corrida se deja terminar; el lote se detiene antes de [7/10]. El uso del PC empieza después de que termine la corrida.
+  [ejecutado] mediano_r03 terminó OK a las 21:55:28 (25.2 min, revisión OK); el lote quedó en pausa antes de [7/10] base_p2_pequeno_r04 (EXIT=0). A las 21:55:31: sin procesos java y puertos 1099, 7778 y 11434 libres. Ninguna corrida coincidió con el uso del PC.
+
+- [ejecutado] Tercera reanudación (2026-12-13):
+  - [decisión] El usuario eligió cerrar el cliente del juego, que seguía abierto en segundo plano; se cerró a las 00:22:11.
+  - Comprobado antes de relanzar: commit `3fe90b9`, árbol limpio, sin Java ni Ollama, puertos 1099, 7778 y 11434 libres.
+  - 00:22:18: se borró `PAUSAR` y se relanzó; se saltaron las 6 hechas y siguió con `[7/10] base_p2_pequeno_r04`.
+  - [decisión] Mientras arrancaba, el usuario pidió cerrar todos los procesos salvo los necesarios. A las 00:22:46 se cerraron Discord, WhatsApp, Zen Browser y el ícono de bandeja del antitrampas del juego, es decir, unos 30 s después de que empezara `pequeno_r04`. La terminal Warp no se pudo cerrar ("Acceso denegado": corre elevada); estaba ociosa, sin procesos hijos. Quedaron solo los procesos del sistema, los controladores, los servicios (TeamViewer, playitd) y la app de Claude.
+
+### Avance del lote (**[ejecutado]**, `corridas/_base_p2/lote_base_p2.log`)
+
+- `base_p2_pequeno_r01`: OK en 24,3 min, revisión OK (terminó 2026-12-12 19:23:52).
+- `base_p2_mediano_r01`: OK en 25,2 min, revisión OK (terminó 2026-12-12 19:49:02).
+- `base_p2_grande_r01`: OK en 27,1 min, revisión OK (terminó 2026-12-12 20:16:11); **fuera del análisis** (grande, E46).
+- `base_p2_pequeno_r02`: OK en 24,4 min, revisión OK (terminó 2026-12-12 20:40:35).
+- `base_p2_mediano_r02`: OK en 25,2 min, revisión OK (terminó 2026-12-12 21:05:56).
+- `base_p2_pequeno_r03`: OK en 24,3 min, revisión OK (terminó 2026-12-12 21:30:14).
+- `base_p2_mediano_r03`: OK en 25,2 min, revisión OK (terminó 2026-12-12 21:55:28).
+- `base_p2_pequeno_r04`: OK en 23,6 min, revisión OK (terminó 2026-12-13 00:45:56).
+- `base_p2_mediano_r04`: OK en 26,0 min, revisión OK (terminó 2026-12-13 01:11:56).
+- `base_p2_pequeno_r05`: OK en 24,9 min, revisión OK (terminó 2026-12-13 01:36:47).
+- `base_p2_mediano_r05`: OK en 25,4 min, revisión OK (terminó 2026-12-13 02:02:13).
+- El lote terminó con `LOTE COMPLETO`; puertos libres después.
+
+### Resultado (**[ejecutado]**, `corridas/_base_p2/tabla_base_p2.md`)
+
+Las corridas base (Java antiguo, `a545b69`) van **solo como referencia descriptiva, sin prueba estadística** (encargo de E46).
+
+`base_p2_grande_r01` queda fuera del análisis (el grande es para la defensa, E46).
+
+Mediana [mín..máx]. La columna "base (Java antiguo)" es solo descriptiva: sin prueba estadística (E46).
+
+#### Pequeno (base_p2: n = 5; base: n = 5)
+
+| métrica | base_p2 (llm-p2) | base (Java antiguo, referencia) |
+|---|---|---|
+| t descargadas en el turno (principal) | 25 752 [24 852..28 298] | 25 752 [25 752..27 252] |
+| negociaciones con ganador | 88 [82..97] | 88 [88..93] |
+| mensajes | 45 962 [45 475..48 586] | 45 579 [45 375..48 752] |
+| duración de la negociación (min) | 24,14 [23,43..24,69] | 24,04 [24,04..24,42] |
+| solapes (total) | 0 [0..0] | 0 [0..0] |
+
+Solapes por pala (suma en las corridas; base_p2 / base): PA01 0 / 0, PA02 0 / 0, PA03 0 / 0, PA04 0 / 0, PA05 0 / 0
+
+Corridas base_p2:
+
+| corrida | t | ganador | mensajes | min | solapes | válida | motivo |
+|---|---:|---:|---:|---:|---:|:---:|---|
+| base_p2_pequeno_r01 | 24 852 | 82 | 48 586 | 24,08 | 0 | True | negociacion_completa |
+| base_p2_pequeno_r02 | 25 452 | 87 | 45 811 | 24,24 | 0 | True | negociacion_completa |
+| base_p2_pequeno_r03 | 25 752 | 88 | 45 475 | 24,14 | 0 | True | negociacion_completa |
+| base_p2_pequeno_r04 | 28 298 | 97 | 45 962 | 23,43 | 0 | True | negociacion_completa |
+| base_p2_pequeno_r05 | 26 652 | 91 | 46 463 | 24,69 | 0 | True | negociacion_completa |
+
+#### Mediano (base_p2: n = 5; base: n = 5)
+
+| métrica | base_p2 (llm-p2) | base (Java antiguo, referencia) |
+|---|---|---|
+| t descargadas en el turno (principal) | 80 321 [78 594..83 086] | 81 813 [80 613..84 132] |
+| negociaciones con ganador | 275 [271..285] | 280 [274..291] |
+| mensajes | 315 706 [314 126..317 636] | 316 586 [308 574..321 514] |
+| duración de la negociación (min) | 25,05 [24,98..25,79] | 24,99 [24,45..25,85] |
+| solapes (total) | 0 [0..0] | 0 [0..0] |
+
+Solapes por pala (suma en las corridas; base_p2 / base): PA01 0 / 0, PA02 0 / 0, PA03 0 / 0, PA04 0 / 0, PA05 0 / 0, PA06 0 / 0, PA07 0 / 0, PA08 0 / 0, PA09 0 / 0, PA10 0 / 0
+
+Corridas base_p2:
+
+| corrida | t | ganador | mensajes | min | solapes | válida | motivo |
+|---|---:|---:|---:|---:|---:|:---:|---|
+| base_p2_mediano_r01 | 80 321 | 275 | 315 706 | 24,99 | 0 | True | negociacion_completa |
+| base_p2_mediano_r02 | 78 594 | 271 | 315 386 | 24,98 | 0 | True | negociacion_completa |
+| base_p2_mediano_r03 | 79 113 | 271 | 317 636 | 25,05 | 0 | True | negociacion_completa |
+| base_p2_mediano_r04 | 83 086 | 285 | 316 140 | 25,79 | 0 | True | negociacion_completa |
+| base_p2_mediano_r05 | 81 140 | 279 | 314 126 | 25,25 | 0 | True | negociacion_completa |
+
+**[deducido] Lectura descriptiva** (cálculo automático: ¿cae la mediana de `base_p2` dentro del rango [mín..máx] de las corridas base?):
+
+- **Pequeno** (n = 5): toneladas: mediana dentro del rango base; negociaciones con ganador: mediana dentro del rango base; mensajes: mediana dentro del rango base; duración: mediana dentro del rango base; solapes: mediana dentro del rango base.
+- **Mediano** (n = 5): toneladas: mediana **fuera del** rango base; negociaciones con ganador: mediana dentro del rango base; mensajes: mediana dentro del rango base; duración: mediana dentro del rango base; solapes: mediana dentro del rango base.
+
+### Cierre (**[ejecutado]**)
+
+- `base_p2` (5 pequeño + 5 mediano, commit `3fe90b9`) queda como **grupo de comparación de P1, P2 y P3**. Las 15 corridas base siguen como datos de calibración. `base_p2_grande_r01` queda fuera del análisis.
+- Copiados a `corridas/_base_p2/`: `linea_base.py`, `tabla.py`, `borrador_E46.md`, la tabla (`.md` y `.json`) y el log del lote.
+- Entrada escrita y commit hecho por la cadena de la noche (`corridas/_noche/cadena.py`, E47), sin push.
+
+## Pendientes y decisiones abiertas (al 2026-12-13, después de E46)
 
 ### Cerrado (solo para referencia)
 
+- **Línea base (E46):** línea base nueva sin LLM con el Java de P2, `base_p2`, 5 + 5 en pequeño y mediano; es el grupo de comparación de P1, P2 y P3. Las 15 corridas base quedan como calibración. El grande queda para la defensa.
 - **LLM:** qwen3, elegido en E23 a partir de E21 (tabla en `resultados_llm/comparacion_modelos_v3/comparacion_e17_e21.md`).
 - **P1 con una corrida inicial no válida:** se sigue, pero el caso se excluye de la comparación principal y se informa aparte (E25).
 - **Latencias:** la URL pasa a `http://127.0.0.1` antes de los experimentos y se informan `total_duration` y la latencia de punta a punta (E35). El tiempo del cliente fuera de la latencia se redujo en E34. Queda 1 s de línea base de la GPU, sin medir con JADE real.
@@ -4296,7 +4473,6 @@ La duración es la única métrica con grupos casi separados (U = 1: solo `p2_c0
 
 ### Decide el usuario
 
-- **Línea base después de E43 y E44:** el plan no difiere entre los dos Java, así que la regla de E45 permitiría usar las 15 corridas base para las métricas del plan. Pero E44 fija el mismo Java de P2 para todas las condiciones. Falta decidir si se usan las 15 corridas base o se corre una línea base nueva con el Java de P2. Con las corridas base, la duración no se puede comparar sin tener presente la diferencia de E43.
 - **Etiquetas por confirmar:**
   - las 5 de phi4-mini en `resultados_llm/comparacion_modelos_v3/revision_manual.csv` (filas 15, 19, 20, 22 y 26; las de qwen3 ya se confirmaron en E24);
   - el error de causa marcado en la fila 6 de E21 (E24);
