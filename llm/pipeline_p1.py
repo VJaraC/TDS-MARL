@@ -69,7 +69,7 @@ DEFECTOS = {
     "nombre": "prueba",
     "salida": None,                       # None = corridas/_p1
     "modelo": MODELO_POR_DEFECTO,
-    "url": "http://localhost:11434",
+    "url": "http://127.0.0.1:11434",
     "semilla": 42,
     "temperatura": 0,
     "keep_alive": "5m",

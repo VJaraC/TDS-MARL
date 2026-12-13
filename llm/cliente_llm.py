@@ -417,7 +417,7 @@ class ClienteOllama(ClienteLLM):
     """
     tipo = "ollama"
 
-    def __init__(self, modelo, url="http://localhost:11434", semilla=42, temperatura=0, keep_alive="5m",
+    def __init__(self, modelo, url="http://127.0.0.1:11434", semilla=42, temperatura=0, keep_alive="5m",
                  think=None, num_ctx=NUM_CTX, **comunes):
         if not modelo:
             raise ValueError("el modelo es obligatorio (ej. el nombre que muestra 'ollama list')")
@@ -653,7 +653,7 @@ def main(argv=None):
     pr.add_argument("--fraccion", type=float, help="resumir solo la primera fraccion de filas")
     pr.add_argument("--modelo", help="modelo de Ollama")
     pr.add_argument("--falso", type=int, help="usar el LLM falso con este valor fijo")
-    pr.add_argument("--url", default="http://localhost:11434")
+    pr.add_argument("--url", default="http://127.0.0.1:11434")
     pr.add_argument("--techo", type=int, default=TECHO_MS)
     pr.add_argument("--timeout", type=float, default=120.0)
     pr.add_argument("--semilla", type=int, default=42)

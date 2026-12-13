@@ -44,7 +44,7 @@ SONDA DE DEADLINE VIGENTE (--sonda-deadlines 3000,5000,8000)
 Uso (en Windows: python en vez de python3):
   python3 -m llm.comparar_modelos --corridas "<carpeta con base_*>" --salida resultados_llm/comparacion_modelos
   opciones: --modelos qwen2.5:3b,llama3.2:3b  --repeticiones 3  --fracciones 1,0.25,0.05  --num-ctx 4096
-            --semilla 42  --timeout 120  --linea-base 1.0  --sin-costo  --url http://localhost:11434
+            --semilla 42  --timeout 120  --linea-base 1.0  --sin-costo  --url http://127.0.0.1:11434
             --falso 6000   (ensayo sin Ollama, con el LLM falso)
             --registros <carpeta>   --sonda-deadlines 3000,5000,8000 (ver arriba)
 """
@@ -67,7 +67,7 @@ from llm import resumen_logs as rl
 
 # Lista corta acordada (llm/BITACORA.md, E13). Nombres verificados en ollama.com el 2026-12-07.
 MODELOS_CANDIDATOS = ("qwen2.5:3b", "llama3.2:3b", "qwen3:4b-instruct-2507-q4_K_M", "phi4-mini:3.8b")
-URL = "http://localhost:11434"
+URL = "http://127.0.0.1:11434"
 # Cortes por defecto: la corrida completa (como P1), el 25 % y el 5 %. El 5 % se parece a lo que
 # el LLM vera en P2/P3: las reglas calibradas se disparan entre el 0,7 % y el 7,5 % de la corrida
 # (llm/BITACORA.md, E12 y E15).

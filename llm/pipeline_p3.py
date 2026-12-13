@@ -87,7 +87,7 @@ DEFECTOS = {
     "salida": None,                       # None = corridas/_p3
     "plantilla": None,                    # None = la vigente (llm/plantillas/prompt_deadline.txt); o una ruta
     "modelo": MODELO_POR_DEFECTO,
-    "url": "http://localhost:11434",
+    "url": "http://127.0.0.1:11434",
     "semilla": 42,
     "temperatura": 0,
     "keep_alive": "5m",
