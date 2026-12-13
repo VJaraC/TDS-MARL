@@ -4754,7 +4754,112 @@ Mediana [mín..máx]. Referencia: `base_p2` pequeño (n = 5, E46).
 - Entradas E47 y E48 escritas por `cadena.py` con los datos de los archivos; la lectura y la interpretación las completa el usuario con Claude al revisar.
 
 
-## Pendientes y decisiones abiertas (al 2026-12-13, después de E48)
+## 2026-12-13 · E49. Lote P3: preparación (P3 en el pequeño, después el mediano intercalado P1, P2 y P3)
+
+**[decisión]** Encargo de Vito (2026-12-13, después de E48):
+- **A:** P3 en el escenario pequeño, 5 casos.
+- **B:** el mediano intercalado, encadenado justo después de A sin esperar a la noche. Son 5 rondas y cada ronda corre P1, luego P2 y luego P3, con 1 caso cada uno.
+- La base de comparación del mediano es `base_p2` mediano (E46). P2 y P3 disparan en N = 150; P1 no usa N.
+- Todo con deadline inicial 5000, qwen3:4b-instruct-2507-q4_K_M, plantilla v4, temperatura 0 y semilla 42.
+
+### Preguntas de Vito antes de lanzar y respuestas (**[leído]**, sin cambiar nada)
+
+1. **Regla de disparo de P3:** es la opción A, la misma de P2: disparar al cerrar N negociaciones, contadas en el orden del archivo y sin reloj. N = 40 / 150 / 400 (E29).
+   - `llm/pipeline_p3.py:7-8` y `N_POR_ESCENARIO` en la línea 76.
+   - P2 no tiene tabla propia: `llm/pipeline_p2.py:78` toma `p3.N_POR_ESCENARIO`.
+   - Las reglas de la grilla están en `resultados_llm/calibracion/`; no existe una carpeta `calibracion/` en la raíz.
+2. **Lo implementado para P3 en `llm-p2`:**
+   - `max_reinicios` = 1 por defecto (E31). La corrida reiniciada no vuelve a disparar.
+   - Si el deadline aplicado es *exactamente* el vigente, no se reinicia, la corrida sigue y el caso queda `sin_reinicio`. Si fue por respaldo del LLM, queda `sin_reinicio_respaldo` (`pipeline_p3.py:14-15` y `:347`).
+3. **Tiempo descartado (E32), dos formas:**
+   - `segundos`: del lanzamiento a la detención. Incluye la espera del LLM, porque JADE sigue corriendo mientras responde.
+   - `segundos_hasta_relanzar`: del lanzamiento al relanzamiento. Suma terminar la JVM, esperar los puertos y copiar los crudos.
+   - Las dos quedan en `caso.json` de cada caso (`pipeline_p3.py:416-427`), pero `p3_casos.csv` y `p3_tabla.md` solo traen la primera.
+   - **[decisión]** El registro del lote lleva las dos. Cuál se informa en la tesis lo decide Vito al redactar.
+4. **Java, propiedad y plantilla:**
+   - Java: `src/` es igual a `3fe90b9`, el Java de `base_p2`.
+   - Plantilla: la vigente es la v4.
+   - Propiedad: **P3 no pasa `-Dtds.archivoDeadline`** (`pipeline_p3.py:351` llama a `lanzador.correr` sin `propiedades_extra`). Es lo mismo que pasaba con P1 (E47).
+   - **[ejecutado]** El script se probó contra la P3 de verificación del 2026-12-08 (`corridas/_p3/verif_20261208_180824`). Su revisión marca en las dos corridas "el log no dice `[DeadlineEnVivo] vigilando`", lo que confirma que P3 corrió sin la propiedad por defecto.
+5. **Estimación con las duraciones reales de E47–E48 (pequeño):**
+   - 4000 y 5000 ms duran ~24 min y 8000 ms ~47 min.
+   - P3 por caso: ~26 min si no hay reinicio o el deadline es 4000; ~49 min con 8000. El mediano estaría en el mismo orden, pero no hay ninguna corrida del mediano con 8000 ms.
+   - A: ~2,5–4 h. B: ~8,5–15 h.
+
+### Verificación de P1 de anoche (**[ejecutado]**, pedida por Vito)
+
+Las 10 corridas de P1 de E47 (inicial y con LLM de los casos 1 a 5) tienen en su log la línea `[DeadlineEnVivo] vigilando C:\Users\Vito\Documents\TDS-MARL\corridas\_noche\deadline_en_vivo_P1_NUNCA_SE_ESCRIBE.txt cada 200 ms`.
+- El deadline inicial de cada línea es 5000 en las iniciales y 8000, 4000, 8000, 4000 y 4000 en las de los casos 1 a 5 con LLM.
+- Ninguna tiene líneas de cambio (`cambio aplicado`, `sin cambio:`, `valor invalido`).
+- Las 10 corridas de `base_p2` (E46) tienen la misma línea, con su propio archivo que nunca se escribe.
+- Conclusión: P1 cumplió la regla de E44.
+
+### Windows Update (**[leído]**)
+
+Vito lo pausó después del reinicio de E47. El registro (`HKLM\SOFTWARE\Microsoft\WindowsUpdate\UX\Settings`) dice:
+- `PauseUpdatesStartTime` 2026-12-13T11:24:25Z;
+- `PauseUpdatesExpiryTime` 2026-12-16T11:24:07Z, es decir **miércoles 16-12 a las 08:24 hora local**.
+
+El lote (A + B, ~11–19 h) termina antes.
+
+### Script del lote: `llm/lotes/lote_p3.py` (**[ejecutado]**, en este commit)
+
+**[decisión]** Vito pidió que el script vaya en el commit de la preparación, para que las corridas queden con el script que las lanzó.
+- El `noche.py` de E47 no está en el repo: quedó solo en `corridas/_noche/`, que git ignora.
+- Se lanza desde `llm/lotes/lote_p3.py` y se copia a `corridas/_lote_p3/` junto con sus salidas (`lote.log`, `registro_casos.csv`, `pasos_hechos.json`).
+
+**Pasos:**
+- `A`: P3 pequeño, 5 casos, nombre `lote_peq`.
+- `B1-P1`, `B1-P2`, `B1-P3` … `B5-P3`: mediano, 1 caso cada uno, nombres `med_r01` … `med_r05`. Llevan un nombre por ronda porque P2 y P3 no se pueden retomar (E31).
+
+**Regla de E44:**
+- P1 y P3 reciben un lanzador (`LanzadorRevisado`, subclase de `pipelines.LanzadorJadeVivo`, pasado por el parámetro `lanzador`, sin tocar los pipelines). Agrega `-Dtds.archivoDeadline=corridas/_lote_p3/deadline_en_vivo_NUNCA_SE_ESCRIBE.txt` en todas sus corridas, incluidas la detenida y la reiniciada de P3.
+- P2 pasa su propio archivo de cambio.
+
+**Comprobaciones antes de lanzar:**
+- árbol limpio y `src/` igual a `3fe90b9`;
+- URL `http://127.0.0.1:11434` por defecto en P1, P2 y P3;
+- rango [2001, 15000] y 3 intentos;
+- `max_reinicios` = 1;
+- N = 40 en el pequeño y 150 en el mediano, en P2 y P3;
+- plantilla v4;
+- Ollama con el modelo;
+- el archivo vigilado no existe.
+
+**Antes de cada corrida:** mismo commit, árbol limpio, Ollama vivo y ningún caso anterior con una categoría de falla.
+- Categorías de falla en P1: `inicial_fallida`, `llm_fallida` y `configuracion_no_verificada`.
+- En P2: `fallida`, `cambio_no_confirmado`, `configuracion_no_verificada`, `puertos_ocupados`, `interrumpido` y `sin_disparo`.
+- En P3: `inicial_fallida`, `reinicio_fallida`, `configuracion_no_verificada`, `puertos_ocupados`, `interrumpido` y `sin_disparo`.
+- `no_valida` es un resultado, no una falla.
+
+**Después de cada corrida:**
+- Corrida terminada:
+  - `configuracion.json` con tope null, plan fijo false, NINGUNO, `git_sucio` false, el commit del lote y, en P1 y P3, `deadline_cambios` vacío;
+  - el log con `[DeadlineEnVivo] vigilando` y, en P1 y P3, sin líneas de cambio y sin el archivo vigilado.
+- Corrida detenida de P3, que no deja `configuracion.json`:
+  - la vigilancia;
+  - `[ConfiguracionCorrida]` con el deadline pedido y `tope_negociacion=sin tope`;
+  - sin líneas de cambio;
+  - los puertos libres.
+- Si algo no calza, crea `DETENER` en el pipeline en curso y el lote no sigue.
+
+**Pausa:** crear `corridas/_lote_p3/PAUSAR`. El caso en curso termina y no empieza otro paso. Se sigue con `--desde <paso>`.
+
+**Registro** (`corridas/_lote_p3/registro_casos.csv`): por caso, paso, etapa, ronda, pipeline, escenario, categoría, modelo, versión del prompt, temperatura, semilla, deadline inicial, N, deadline recomendado y aplicado, respaldo, intentos, latencia, disparo (segundos y negociaciones vistas), cambio confirmado (P2), reinicio (P3), **`descartado_s` y `descartado_hasta_relanzar_s`** y negociaciones descartadas (P3), deadline final, etiqueta, toneladas, solapes, validez y duración del caso.
+
+**Prueba en seco (**[ejecutado]**):**
+- `--simular` lista los 16 pasos con N y propiedad correctos y no encuentra problemas previos.
+- `revisar` da:
+  - OK en la corrida con LLM de P1 c02 y en P2 c01 de anoche;
+  - con P2 c01 revisada como si fuera P1 o P3, detecta `cambio aplicado` y `deadline_cambios` no vacío;
+  - con la P3 de verificación, marca la falta de vigilancia, y en la detenida la línea `[ConfiguracionCorrida]` y los puertos calzan.
+- `escribir_registro` con esa P3 (reinicio a 8000 ms) da 67,8 s / 67,8 s y 63 negociaciones descartadas, con 49,4 min por caso. Con P1 y P2 de anoche da las mismas filas que el registro de la noche.
+
+### Resultados
+
+Se completan en E49 (P3 pequeño) y E50 (mediano) cuando termine el lote.
+
+## Pendientes y decisiones abiertas (al 2026-12-13, después de E49)
 
 ### Cerrado (solo para referencia)
 
@@ -4781,10 +4886,10 @@ Mediana [mín..máx]. Referencia: `base_p2` pequeño (n = 5, E46).
 - **P1, corrida de verificación (E27):** si la justificación de qwen3 cuenta en la revisión manual.
 - **P3:**
   - el máximo de reinicios quedó en 1 (E31, configurable);
-  - el tiempo descartado se registra de dos formas, hasta la detención y hasta el relanzamiento (E32). Falta decidir cuál se informa.
+  - el tiempo descartado se registra de dos formas, hasta la detención y hasta el relanzamiento (E32); desde E49 las dos van en el registro del lote. Cuál se informa lo decide Vito al redactar.
 - **P2, corrida con dos deadlines (E37–E38):** cómo se informan indicadores como "llega al deadline". `analisis_cambio` separa por deadline anotado, pero `resumen_logs` usa un solo `deadline_ms`.
 - **Disparador:** N = 40 / 150 / 400 (E29). Queda por decidir:
-  - si P3 usa la opción A u otra regla de `resultados_llm/calibracion/`;
+  - ~~si P3 usa la opción A u otra regla de `resultados_llm/calibracion/`~~: **cerrado en E49**, P3 usa la opción A con N = 40 / 150 (Vito lanzó el lote así);
   - qué se le muestra al LLM, que solo ve el arranque. El aviso v5 no funcionó (E30); falta probar otros datos (por ejemplo, solo los tramos recientes) u otra regla de disparo;
   - si se mide la sensibilidad del N al 80 % y al 95 %.
 - **Plantilla v5 (E30):** si `llm/plantillas/prompt_deadline_v5.txt` se queda como registro del experimento (lo usa `prueba_aviso_arranque.py`) o se borra.
