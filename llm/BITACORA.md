@@ -4453,7 +4453,308 @@ Corridas base_p2:
 - Copiados a `corridas/_base_p2/`: `linea_base.py`, `tabla.py`, `borrador_E46.md`, la tabla (`.md` y `.json`) y el log del lote.
 - Entrada escrita y commit hecho por la cadena de la noche (`corridas/_noche/cadena.py`, E47), sin push.
 
-## Pendientes y decisiones abiertas (al 2026-12-13, después de E46)
+## 2026-12-13 · E47. Noche: preparación (URL de Ollama, Ollama, regla de E44) y P1 en el escenario pequeño (5 casos)
+
+**[decisión]** Plan del usuario (13-12, 00:20), encadenado sin esperarlo:
+1. Terminar las 4 corridas de `base_p2` que faltaban, la tabla y el commit de E46.
+2. Antes de P1:
+   - cambiar la URL de Ollama a `http://127.0.0.1:11434` en el Python, con commit local y árbol limpio;
+   - levantar Ollama con `qwen3:4b-instruct-2507-q4_K_M`;
+   - comprobar que P1 y P2 usen el mismo Java y la misma propiedad de vigilancia que `base_p2` (regla de E44);
+   - si el cambio de URL no es trivial o Ollama no levanta, no lanzar los pipelines y dejarlo anotado.
+3. P1: escenario pequeño, 5 casos, desde `llm-p2`.
+4. Después P2: escenario pequeño, 5 casos.
+   - `DEADLINE_MS` inicial 5000; disparador N = 40 negociaciones cerradas (E29).
+   - qwen3 recomienda el deadline y se aplica en vivo, con la validación [2001, 15000] y 3 intentos.
+- **En todo:**
+  - plantilla v4 sin cambios;
+  - registrar por caso el modelo, la versión del prompt, la temperatura, la semilla y el deadline recomendado y aplicado (en P2, también el momento del disparo);
+  - PC sin suspensión; preguntar antes de cerrar programas;
+  - pausa entre casos cerca del mediodía, sin cortar un caso a la mitad.
+- P3 y el mediano quedan para el 13-12.
+
+### Comprobación de la regla de E44 (**[leído]**, antes de lanzar)
+
+- **P2** (`llm/pipeline_p2.py:434-436`): lanza con `pipelines.LanzadorJadeVivo` y `-Dtds.archivoDeadline=<caso>/deadline_en_vivo.txt`. Usa la misma propiedad que `base_p2`.
+- **P1** (`llm/pipeline_p1.py:461`) usa por defecto `pipelines.LanzadorJade`. Ese lanzador corre con `correr_lote.correr` y **no pasa `-Dtds.archivoDeadline`**. Con el defecto, las corridas de P1 quedarían **sin** el hilo de `DeadlineEnVivo`, a diferencia de `base_p2` y P2. No cumple la regla de E44.
+- **[decisión]** No se tocó `pipeline_p1.py`. `ejecutar_p1` acepta un parámetro `lanzador` (`pipeline_p1.py:445-449`), y el script de la noche (`noche.py`) le entrega una subclase de `LanzadorJadeVivo` que:
+  - agrega `-Dtds.archivoDeadline=corridas/_noche/deadline_en_vivo_P1_NUNCA_SE_ESCRIBE.txt` (un archivo que nunca existe, igual que en `base_p2`);
+  - al retomar, toma una corrida existente tal cual, como `LanzadorJade`.
+- **Mismo Java:** se comprueba `git diff 3fe90b9 HEAD -- src` vacío antes de lanzar, porque los commits de la noche solo tocan Python y la bitácora. Las tres condiciones compilan desde `src/` en `llm-p2`.
+
+### Revisión automática de cada corrida (`noche.py`)
+
+- Estado OK o NO VALIDA.
+- `configuracion.json`: tope null, plan fijo false, NINGUNO, `git_sucio` false y el commit de la noche.
+  - En P1, además, `deadline_cambios` vacío y sin líneas de cambio en el log.
+  - P1 y P2 verifican aparte el deadline pedido.
+- El log dice `[DeadlineEnVivo] vigilando`.
+- Antes de cada corrida: el mismo commit y el árbol limpio.
+- Si algo no calza, `noche.py` crea `DETENER` en la carpeta del pipeline. El caso en curso termina, no empieza otro y P2 no arranca.
+- **Pausa:** crear `corridas/_noche/PAUSAR`. `noche.py` crea entonces `DETENER` en el pipeline en curso.
+
+### Corte por el reinicio de Windows Update y retoma (2026-12-13)
+
+- **[leído] Qué pasó:** a las 06:44:07 el registro de eventos del sistema (evento 1074 de User32) muestra que `C:\WINDOWS\uus\AMD64\MoUsoCoreWorker.exe` (Windows Update) pidió un reinicio en nombre de `NT AUTHORITY\SYSTEM`. Motivo: "Sistema operativo: service pack (planeado)", código 0x80020010. El equipo volvió a arrancar a las 06:44:34.
+- **[deducido] Por qué no se evitó:** lo configurado para la noche (el PC sin suspensión) impide que el equipo se duerma, pero no impide los reinicios de Windows Update. No se pausaron las actualizaciones antes de lanzar, y quedó como lección para las próximas noches.
+- **[ejecutado] Qué alcanzó a correr:** P1 terminó los casos 1 a 4 completos y con la revisión OK en todas las corridas.
+  - Del caso 5 quedaron guardadas la corrida inicial `p1_pequeno_noche_c05_ini_r01` (OK en 24,2 min) y la respuesta del LLM (4000 ms, 7,7 s).
+  - La corrida con el deadline del LLM, `p1_pequeno_noche_c05_llm`, había empezado a las 06:35:05 y se cortó a ~9 min con el reinicio, sin `resumen_plan.json`.
+  - P2 no alcanzó a empezar. La cadena (`cadena.py`) murió con el reinicio, sin escribir E47 ni E48.
+- **[decisión] Cómo seguir (Vito, 2026-12-13 ~08:15):** retomar.
+  - Vito pausa Windows Update.
+  - P1 se retoma con `--retomar` sobre la misma carpeta. Los casos 1 a 4 se saltan. En el caso 5 se reusa la corrida inicial y la respuesta del LLM ya guardada, sin volver a llamar al modelo, y solo se repite la corrida con el deadline del LLM.
+  - Después sigue P2 como estaba previsto.
+- **[ejecutado] Procesos cerrados después del reinicio (08:25, a pedido de Vito):** se cerraron Discord, Teams, el cliente del juego y su ayudante de fallos, Spotify, Steam y su ayudante web, el ícono de bandeja del antitrampas y WhatsApp.
+  - No se pudo cerrar el ayudante de sistema de Discord (Acceso denegado, proceso elevado).
+  - Siguen abiertos el sistema, los servicios, el explorador y la app de Claude.
+- **[ejecutado] Corrida a medias:** la carpeta `caso_c05/jade_llm` (con el log de la corrida cortada) se movió a `caso_c05/jade_llm_interrumpida_0644`. No se borró. La corrida nueva escribe en `jade_llm`.
+
+### Preparación de la noche (**[ejecutado]**, `corridas/_noche/cadena.log`)
+
+- **Commits locales de la noche** (sin push): `c6848c2` (E46), `5f550c2` (URL).
+- **Bases:** el lote `base_p2` terminó con `LOTE COMPLETO` (E46); la cadena esperó a que los puertos de JADE quedaran libres.
+- **URL:** `http://localhost:11434` → `http://127.0.0.1:11434` en `cliente_llm.py` (2), `comparar_modelos.py` (2), `pipeline_p1.py` (1) y `pipeline_p3.py` (1); P2 toma el defecto de P3. Solo esas 6 líneas (`git diff --numstat`: 2	2	llm/cliente_llm.py; 2	2	llm/comparar_modelos.py; 1	1	llm/pipeline_p1.py; 1	1	llm/pipeline_p3.py).
+- **Pruebas automáticas** (`pruebas/correr_pruebas.py`): antes del cambio código 0 con 0 fallas/errores; después código 0 con 0; fallas nuevas: ninguna. Salidas en `corridas/_noche/pruebas_antes_url.txt` y `pruebas_despues_url.txt`.
+- **Ollama** 0.40.22 levantado con `ollama serve` (log en `corridas/_noche/ollama_serve.log`); responde en `http://127.0.0.1:11434` con `qwen3:4b-instruct-2507-q4_K_M`.
+- **Comprobaciones de `noche.py` antes de lanzar:** árbol limpio; `src/` igual a `3fe90b9` (el Java de `base_p2`); defectos de P1 y P2 con la URL nueva; rango [2001, 15000] y 3 intentos; plantilla vigente v4; Ollama con el modelo.
+- **Durante la noche:** antes de cada corrida, mismo commit, árbol limpio, Ollama vivo y ningún caso anterior con falla; después de cada corrida, la revisión de `configuracion.json` y del log.
+
+### P1: configuración (**[ejecutado]**)
+
+- Carpeta: `corridas/_p1/noche_20261213_020800/` (`p1_config.json`, `p1_casos.csv`, `p1_tabla.md`, `llm_registro.json`, `caso_cNN/caso.json`).
+- Escenario pequeno; 5 casos; deadline inicial 5 000 ms; tope null; modelo `qwen3:4b-instruct-2507-q4_K_M`; temperatura 0; semilla 42; rango [2001, 15 000]; 3 intentos; precalentar True; tiempo máximo por corrida 360 min.
+- Lanzador: subclase de `LanzadorJadeVivo` de `noche.py`, con `-Dtds.archivoDeadline` hacia un archivo que nunca existe (regla de E44, igual que `base_p2`).
+
+### P1: caso por caso (**[ejecutado]**)
+
+- **Caso 1** — categoría `principal`; 2026-12-13 02:08:00 → 2026-12-13 03:22:40; caso 74,7 min.
+  - **Inicial `p1_pequeno_noche_c01_ini_r01`** (deadline 5 000 ms): 25 452 t; 87 con ganador; 45 945 mensajes; negociación 24,64 min; corrida 24,8 min; solapes 0; válida True (negociacion_completa).
+  - **LLM:** `qwen3:4b-instruct-2507-q4_K_M` (digest `0edcdef34593`, Ollama 0.40.22); prompt v4; temperatura 0; semilla 42; num_ctx 4096; keep_alive 5m.
+  - **Deadline:** vigente 5 000 ms → recomendado 8 000 → **aplicado 8 000 ms**; respaldo no.
+  - **Intentos:** 1 (reintentos 0; rechazos sobre el techo 0, bajo el mínimo 0; por motivo {}).
+  - **Latencia:** 49,45 s de punta a punta; total de los intentos 49,45 s; tokens prompt 1447, generados 200; precalentamiento 38,91 s (precalentado: True).
+  - **Justificación del LLM:** «Aumentar el DEADLINE_MS a 8000 ms permite que las palas esperen más tiempo para recibir respuestas de los camiones, reduciendo la probabilidad de que se cumpla el límite sin una propuesta válida (pct_todos_responden_sin_propuesta_valida = 93.3%), lo que mejora la posibilidad de encontrar un camión con una propuesta válida y evitar solapes. El valor actual de 5000 ms provoca que muchas negociaciones terminen sin ganador (pct_con_ganador solo 5.8%), y el tramo 3 muestra que casi todos los camiones responden sin ofrecer una propuesta válida, lo que indica una baja eficiencia. Un valor más alto pe…»
+  - **Con LLM `p1_pequeno_noche_c01_llm_r01`** (deadline 8 000 ms): 24 852 t; 82 con ganador; 48 985 mensajes; negociación 48,14 min; corrida 48,3 min; solapes 0; válida True (negociacion_completa).
+  - **Diferencia (con LLM − inicial):** -600 t (-2,36 %). Verificación de configuración: inicial True, con LLM True. Tiempo del resumen: 0,01 s.
+- **Caso 2** — categoría `principal`; 2026-12-13 03:22:40 → 2026-12-13 04:11:14; caso 48,6 min.
+  - **Inicial `p1_pequeno_noche_c02_ini_r01`** (deadline 5 000 ms): 26 425 t; 91 con ganador; 45 787 mensajes; negociación 23,51 min; corrida 23,7 min; solapes 0; válida True (negociacion_completa).
+  - **LLM:** `qwen3:4b-instruct-2507-q4_K_M` (digest `0edcdef34593`, Ollama 0.40.22); prompt v4; temperatura 0; semilla 42; num_ctx 4096; keep_alive 5m.
+  - **Deadline:** vigente 5 000 ms → recomendado 4 000 → **aplicado 4 000 ms**; respaldo no.
+  - **Intentos:** 1 (reintentos 0; rechazos sobre el techo 0, bajo el mínimo 0; por motivo {}).
+  - **Latencia:** 7,50 s de punta a punta; total de los intentos 7,50 s; tokens prompt 1452, generados 136; precalentamiento 3,23 s (precalentado: True).
+  - **Justificación del LLM:** «Reducir el deadline mejora la eficiencia al disminuir el tiempo de espera para respuestas, lo que reduce superposiciones y aumenta el número de cargas válidas. El valor actual de 5000 ms tiene un 1.2% de negociaciones que llegan al límite, lo que indica que muchas pala esperan demasiado; reducirlo a 4000 ms aumenta la presión para que los camiones respondan, mejorando la calidad del plan sin violar el requisito de no superposiciones.»
+  - **Con LLM `p1_pequeno_noche_c02_llm_r01`** (deadline 4 000 ms): 25 452 t; 87 con ganador; 45 886 mensajes; negociación 24,49 min; corrida 24,7 min; solapes 0; válida True (negociacion_completa).
+  - **Diferencia (con LLM − inicial):** -973 t (-3,68 %). Verificación de configuración: inicial True, con LLM True. Tiempo del resumen: 0,01 s.
+- **Caso 3** — categoría `principal`; 2026-12-13 04:11:14 → 2026-12-13 05:23:15; caso 72,0 min.
+  - **Inicial `p1_pequeno_noche_c03_ini_r01`** (deadline 5 000 ms): 25 752 t; 88 con ganador; 46 094 mensajes; negociación 24,58 min; corrida 24,7 min; solapes 0; válida True (negociacion_completa).
+  - **LLM:** `qwen3:4b-instruct-2507-q4_K_M` (digest `0edcdef34593`, Ollama 0.40.22); prompt v4; temperatura 0; semilla 42; num_ctx 4096; keep_alive 5m.
+  - **Deadline:** vigente 5 000 ms → recomendado 8 000 → **aplicado 8 000 ms**; respaldo no.
+  - **Intentos:** 1 (reintentos 0; rechazos sobre el techo 0, bajo el mínimo 0; por motivo {}).
+  - **Latencia:** 8,66 s de punta a punta; total de los intentos 8,66 s; tokens prompt 1449, generados 214; precalentamiento 3,19 s (precalentado: True).
+  - **Justificación del LLM:** «Aumentar el deadline permite que las palas esperen más tiempo para recibir respuestas de los camiones, reduciendo la probabilidad de que se cumpla el límite sin respuesta válida. El valor actual de 5000 ms tiene un 1.1% de negociaciones que llegan al límite sin respuesta, y en el tramo 3 se observa que casi todos los camiones responden pero sin propuesta válida (98.8% en tramo 2, 100% en tramo 3), lo que indica que el tiempo es insuficiente para que los camiones evalúen y ofrezcan propuestas válidas. Con 8000 ms se mejora el equilibrio entre tiempo de espera y calidad de las propuestas, favore…»
+  - **Con LLM `p1_pequeno_noche_c03_llm_r01`** (deadline 8 000 ms): 26 052 t; 89 con ganador; 48 947 mensajes; negociación 46,88 min; corrida 47,1 min; solapes 0; válida True (negociacion_completa).
+  - **Diferencia (con LLM − inicial):** +300 t (+1,17 %). Verificación de configuración: inicial True, con LLM True. Tiempo del resumen: 0,01 s.
+- **Caso 4** — categoría `principal`; 2026-12-13 05:23:15 → 2026-12-13 06:10:39; caso 47,4 min.
+  - **Inicial `p1_pequeno_noche_c04_ini_r01`** (deadline 5 000 ms): 25 752 t; 88 con ganador; 45 351 mensajes; negociación 23,54 min; corrida 23,7 min; solapes 0; válida True (negociacion_completa).
+  - **LLM:** `qwen3:4b-instruct-2507-q4_K_M` (digest `0edcdef34593`, Ollama 0.40.22); prompt v4; temperatura 0; semilla 42; num_ctx 4096; keep_alive 5m.
+  - **Deadline:** vigente 5 000 ms → recomendado 4 000 → **aplicado 4 000 ms**; respaldo no.
+  - **Intentos:** 1 (reintentos 0; rechazos sobre el techo 0, bajo el mínimo 0; por motivo {}).
+  - **Latencia:** 7,92 s de punta a punta; total de los intentos 7,92 s; tokens prompt 1452, generados 165; precalentamiento 3,21 s (precalentado: True).
+  - **Justificación del LLM:** «Reducir el deadline aumenta la probabilidad de que los camiones respondan antes de la hora límite, evitando superposiciones y mejorando la calidad del plan. El valor actual de 5000 ms tiene un alto porcentaje de negociaciones que llegan al límite (1.3%) y un alto porcentaje de respuestas sin propuesta válida (92.6%), lo que indica que el tiempo es demasiado largo para una respuesta eficiente. Un valor de 4000 ms equilibra la necesidad de respuesta con la viabilidad del sistema, permitiendo que los camiones actúen con mayor agilidad sin comprometer la validez del plan.»
+  - **Con LLM `p1_pequeno_noche_c04_llm_r01`** (deadline 4 000 ms): 27 698 t; 94 con ganador; 45 703 mensajes; negociación 23,29 min; corrida 23,5 min; solapes 0; válida True (negociacion_completa).
+  - **Diferencia (con LLM − inicial):** +1946 t (+7,56 %). Verificación de configuración: inicial True, con LLM True. Tiempo del resumen: 0,01 s.
+- **Caso 5** — categoría `principal`; 2026-12-13 06:10:39 → 2026-12-13 08:49:57; caso 24,2 min.
+  - **Inicial `p1_pequeno_noche_c05_ini_r01`** (deadline 5 000 ms): 25 452 t; 87 con ganador; 45 724 mensajes; negociación 24,08 min; corrida 24,2 min; solapes 0; válida True (negociacion_completa).
+  - **LLM:** `qwen3:4b-instruct-2507-q4_K_M` (digest `0edcdef34593`, Ollama 0.40.22); prompt v4; temperatura 0; semilla 42; num_ctx 4096; keep_alive 5m.
+  - **Deadline:** vigente 5 000 ms → recomendado 4 000 → **aplicado 4 000 ms**; respaldo no.
+  - **Intentos:** 1 (reintentos 0; rechazos sobre el techo 0, bajo el mínimo 0; por motivo {}).
+  - **Latencia:** 7,73 s de punta a punta; total de los intentos 7,73 s; tokens prompt 1447, generados 151; precalentamiento 2,85 s (precalentado: True).
+  - **Justificación del LLM:** «Reducir el deadline mejora la eficiencia al disminuir el tiempo de espera para respuestas, lo que reduce superposiciones y aumenta el número de cargas válidas. El valor de 4000 ms equilibra la necesidad de completar las negociaciones en tiempo real con la viabilidad de que los camiones respondan antes de la hora límite, especialmente dado que el 93% de las negociaciones ya reciben respuestas, y el 0.8% llega al límite, indicando que el tiempo actual es demasiado largo para mantener un flujo eficiente sin superposiciones.»
+  - **Con LLM `p1_pequeno_noche_c05_llm_r01`** (deadline 4 000 ms): 25 452 t; 87 con ganador; 45 313 mensajes; negociación 23,96 min; corrida 24,1 min; solapes 0; válida True (negociacion_completa).
+  - **Diferencia (con LLM − inicial):** +0 t (+0,00 %). Verificación de configuración: inicial True, con LLM True. Tiempo del resumen: 0,02 s.
+
+### P1: tabla del pipeline (`p1_tabla.md`, copiada tal cual)
+
+#### P1 · noche · escenario pequeno
+
+- Deadline inicial: 5000 ms; tope de la negociacion: ninguno (null); modelo: `qwen3:4b-instruct-2507-q4_K_M` (temperatura 0, semilla 42); techo 15000 ms; 3 intentos antes del respaldo.
+- Casos: 5 de 5 terminados; 5 en la comparacion principal; 0 excluidos (abajo).
+- Principal: `toneladas_descargadas_en_turno`. Valida = `corrida_valida` y 0 solapes por pala.
+
+#### Comparacion principal
+
+| caso | deadline LLM (ms) | respaldo | t inicial | t con LLM | diferencia | dif. % | latencia LLM (s) | precalentamiento (s) |
+|---:|---:|:---:|---:|---:|---:|---:|---:|---:|
+| 1 | 8000 | no | 25452 | 24852 | -600 | -2.36 | 49.4 | 38.9 |
+| 2 | 4000 | no | 26425 | 25452 | -973 | -3.68 | 7.5 | 3.2 |
+| 3 | 8000 | no | 25752 | 26052 | +300 | +1.17 | 8.7 | 3.2 |
+| 4 | 4000 | no | 25752 | 27698 | +1946 | +7.56 | 7.9 | 3.2 |
+| 5 | 4000 | no | 25452 | 25452 | +0 | +0.00 | 7.7 | 2.8 |
+
+Diferencia media: +134.6 t en 5 casos (2 con mas toneladas, 2 con menos, 1 iguales).
+
+#### Casos excluidos de la comparacion principal (informados aparte)
+
+Ninguno.
+
+#### Respaldo del LLM
+
+0 de 5 llamadas usaron el respaldo (se mantuvo el deadline inicial).
+
+### P1: hallazgos (**[deducido]**, cálculo automático; sin prueba estadística)
+
+Mediana [mín..máx]. Referencia: `base_p2` pequeño (n = 5, E46).
+
+| métrica | base_p2 pequeño | P1 inicial (n = 5) | P1 con LLM (n = 5) |
+|---|---|---|---|
+| t descargadas (principal) | 25 752 [24 852..28 298] | 25 752 [25 452..26 425] | 25 452 [24 852..27 698] |
+| con ganador | 88 [82..97] | 88 [87..91] | 87 [82..94] |
+| mensajes | 45 962 [45 475..48 586] | 45 787 [45 351..46 094] | 45 886 [45 313..48 985] |
+| duración negociación (min) | 24,14 [23,43..24,69] | 24,08 [23,51..24,64] | 24,49 [23,29..48,14] |
+| solapes | 0 [0..0] | 0 [0..0] | 0 [0..0] |
+
+- **Corridas iniciales de P1 vs `base_p2`:** tienen la misma configuración que la línea base (5000 ms, sin LLM, misma propiedad). Mediana de t 25 752: dentro del rango de `base_p2` pequeño. Sirven como control de que la línea base se reproduce.
+- **Deadlines aplicados por el LLM:** 4 000: 3, 8 000: 2 (valor: veces).
+- **Diferencia de t (con LLM − inicial), casos principales:** media +134,6; 2 con más t, 2 con menos, 1 iguales.
+- **t con LLM vs rango de `base_p2`:** 24 852 dentro, 25 452 dentro, 26 052 dentro, 27 698 dentro, 25 452 dentro.
+- **Duración de las corridas (min):** inicial 24,24 [23,68..24,81]; con LLM 24,68 [23,48..48,34].
+
+### P1: dudas (**[deducido]**, avisos automáticos)
+
+- Con n = 5, solo una diferencia grande sería detectable (igual que en E43). Falta decidir la prueba estadística (pendiente del plan experimental).
+
+### P1: revisión de cada corrida (`noche.log`)
+
+- `2026-12-13 02:32:51   corrida p1_pequeno_noche_c01_ini: OK en 24.8 min; revision: OK`
+- `2026-12-13 03:22:40   corrida p1_pequeno_noche_c01_llm: OK en 48.3 min; revision: OK`
+- `2026-12-13 03:46:21   corrida p1_pequeno_noche_c02_ini: OK en 23.7 min; revision: OK`
+- `2026-12-13 04:11:14   corrida p1_pequeno_noche_c02_llm: OK en 24.7 min; revision: OK`
+- `2026-12-13 04:35:58   corrida p1_pequeno_noche_c03_ini: OK en 24.7 min; revision: OK`
+- `2026-12-13 05:23:15   corrida p1_pequeno_noche_c03_llm: OK en 47.1 min; revision: OK`
+- `2026-12-13 05:46:58   corrida p1_pequeno_noche_c04_ini: OK en 23.7 min; revision: OK`
+- `2026-12-13 06:10:39   corrida p1_pequeno_noche_c04_llm: OK en 23.5 min; revision: OK`
+- `2026-12-13 06:34:54   corrida p1_pequeno_noche_c05_ini: OK en 24.2 min; revision: OK`
+- `2026-12-13 08:49:57   corrida p1_pequeno_noche_c05_llm: OK en 24.2 min; revision: OK`
+
+
+## 2026-12-13 · E48. Noche: P2 en el escenario pequeño (5 casos, cambio en vivo con N = 40)
+
+**[decisión]** Parte del plan de la noche (E47): P2 después de P1, escenario pequeño, 5 casos, `DEADLINE_MS` inicial 5000, disparador N = 40 negociaciones cerradas (E29), qwen3 recomienda y se aplica en vivo con la validación [2001, 15000] y 3 intentos, plantilla v4, máximo 1 cambio por corrida (E36).
+
+### Configuración (**[ejecutado]**)
+
+- Carpeta: `corridas/_p2/noche_20261213_084957/` (`p2_config.json`, `p2_casos.csv`, `p2_tabla.md`, `llm_registro.json`, `caso_cNN/`).
+- Escenario pequeno; 5 casos; deadline inicial 5 000 ms; N = 40; modelo `qwen3:4b-instruct-2507-q4_K_M`; temperatura 0; semilla 42; techo 15 000 ms; 3 intentos; plantilla vigente (v4).
+- Lanzador: `LanzadorJadeVivo` con `-Dtds.archivoDeadline=<caso>/deadline_en_vivo.txt` (el de P2), envuelto por `noche.py` solo para revisar cada corrida al terminar.
+
+### Caso por caso (**[ejecutado]**)
+
+- **Caso 1** — categoría `cambio`; 2026-12-13 08:49:57 → 2026-12-13 09:14:45; caso 24,8 min.
+  - **Disparo:** a los 49,13 s del lanzamiento, con 40 negociaciones vistas (40 leídas del CSV); deadline vigente 5 000 ms.
+  - **LLM:** `qwen3:4b-instruct-2507-q4_K_M` (digest `0edcdef34593`, Ollama 0.40.22); prompt v4; temperatura 0; semilla 42; num_ctx 4096; keep_alive 5m.
+  - **Deadline:** vigente 5 000 ms → recomendado 4 000 → **aplicado 4 000 ms**; respaldo no.
+  - **Intentos:** 1 (reintentos 0; rechazos sobre el techo 0, bajo el mínimo 0; por motivo {}).
+  - **Latencia:** 7,78 s de punta a punta; total de los intentos 7,78 s; tokens prompt 1407, generados 156; precalentamiento 5,19 s (precalentado: True).
+  - **Justificación del LLM:** «Reducir el deadline en un 20% mejora la eficiencia de las negociaciones al disminuir el tiempo de espera, lo que aumenta la probabilidad de que los camiones respondan con propuestas válidas antes de la hora límite, sin comprometer la viabilidad del plan (evitando superposiciones de cargas). El valor de 4000 ms se justifica porque el porcentaje de negociaciones que llegan al deadline (55%) es aceptable, y reducirlo ligeramente permite un mejor equilibrio entre tiempo y calidad de respuesta, manteniendo un alto porcentaje de propuestas válidas.»
+  - **Cambio en vivo:** escrito True, confirmado por Java True, 5 000 → 4 000 ms, espera 0,01 s; cerradas al cambio 50, abiertas 5 (con el valor viejo 5), cerca del cambio 2, mezcladas 0; negociaciones por deadline declarado {'5000': 55, '4000': 1442}.
+  - **Corrida `p2_pequeno_noche_c01_r01`** (deadline 5000→4000 ms): 25 452 t; 87 con ganador; 45 988 mensajes; negociación 24,49 min; corrida 24,7 min; solapes 0; válida True (negociacion_completa).
+  - `configuracion.json`: deadline_ms 5000, deadline_cambios [{'de': 5000, 'a': 4000, 'epoch_ms': 1797162663199}], git_commit 5f550c2, git_sucio False; verificación del pipeline True.
+- **Caso 2** — categoría `cambio`; 2026-12-13 09:14:45 → 2026-12-13 10:01:08; caso 46,4 min.
+  - **Disparo:** a los 47,12 s del lanzamiento, con 40 negociaciones vistas (40 leídas del CSV); deadline vigente 5 000 ms.
+  - **LLM:** `qwen3:4b-instruct-2507-q4_K_M` (digest `0edcdef34593`, Ollama 0.40.22); prompt v4; temperatura 0; semilla 42; num_ctx 4096; keep_alive 5m.
+  - **Deadline:** vigente 5 000 ms → recomendado 8 000 → **aplicado 8 000 ms**; respaldo no.
+  - **Intentos:** 1 (reintentos 0; rechazos sobre el techo 0, bajo el mínimo 0; por motivo {}).
+  - **Latencia:** 7,56 s de punta a punta; total de los intentos 7,56 s; tokens prompt 1406, generados 149; precalentamiento 1,94 s (precalentado: True).
+  - **Justificación del LLM:** «Aumentar el deadline permite que las palas esperen más tiempo para recibir respuestas de los camiones, reduciendo el porcentaje de negociaciones que llegan al límite (pct_llega_deadline: 42.5%), lo que mejora la probabilidad de obtener propuestas válidas y evitar superposiciones de cargas. El valor de 8000 ms equilibra la eficiencia del plan con la necesidad de evitar que las palas se queden sin respuesta, y se mantiene dentro del rango permitido (2001-15000).»
+  - **Cambio en vivo:** escrito True, confirmado por Java True, 5 000 → 8 000 ms, espera 0,11 s; cerradas al cambio 50, abiertas 3 (con el valor viejo 3), cerca del cambio 2, mezcladas 0; negociaciones por deadline declarado {'5000': 53, '8000': 1418}.
+  - **Corrida `p2_pequeno_noche_c02_r01`** (deadline 5000→8000 ms): 25 752 t; 89 con ganador; 45 162 mensajes; negociación 46,14 min; corrida 46,3 min; solapes 0; válida True (negociacion_completa).
+  - `configuracion.json`: deadline_ms 5000, deadline_cambios [{'de': 5000, 'a': 8000, 'epoch_ms': 1797164143821}], git_commit 5f550c2, git_sucio False; verificación del pipeline True.
+- **Caso 3** — categoría `cambio`; 2026-12-13 10:01:08 → 2026-12-13 10:49:18; caso 48,2 min.
+  - **Disparo:** a los 49,12 s del lanzamiento, con 40 negociaciones vistas (41 leídas del CSV); deadline vigente 5 000 ms.
+  - **LLM:** `qwen3:4b-instruct-2507-q4_K_M` (digest `0edcdef34593`, Ollama 0.40.22); prompt v4; temperatura 0; semilla 42; num_ctx 4096; keep_alive 5m.
+  - **Deadline:** vigente 5 000 ms → recomendado 8 000 → **aplicado 8 000 ms**; respaldo no.
+  - **Intentos:** 1 (reintentos 0; rechazos sobre el techo 0, bajo el mínimo 0; por motivo {}).
+  - **Latencia:** 7,50 s de punta a punta; total de los intentos 7,50 s; tokens prompt 1405, generados 140; precalentamiento 1,93 s (precalentado: True).
+  - **Justificación del LLM:** «Aumentar el deadline permite que las palas esperen más por respuestas de camiones, reduciendo el porcentaje de negociaciones que llegan al límite (pct_llega_deadline: 50% actual), lo que mejora la probabilidad de obtener una propuesta válida y evitar superposiciones de cargas. El valor de 8000 ms equilibra la eficiencia del plan con la viabilidad de las respuestas, y se mantiene dentro del rango permitido (2001-15000).»
+  - **Cambio en vivo:** escrito True, confirmado por Java True, 5 000 → 8 000 ms, espera 0,21 s; cerradas al cambio 51, abiertas 3 (con el valor viejo 3), cerca del cambio 2, mezcladas 0; negociaciones por deadline declarado {'5000': 54, '8000': 1470}.
+  - **Corrida `p2_pequeno_noche_c03_r01`** (deadline 5000→8000 ms): 26 652 t; 91 con ganador; 46 890 mensajes; negociación 47,94 min; corrida 48,1 min; solapes 0; válida True (negociacion_completa).
+  - `configuracion.json`: deadline_ms 5000, deadline_cambios [{'de': 5000, 'a': 8000, 'epoch_ms': 1797166928025}], git_commit 5f550c2, git_sucio False; verificación del pipeline True.
+- **Caso 4** — categoría `cambio`; 2026-12-13 10:49:18 → 2026-12-13 11:13:39; caso 24,4 min.
+  - **Disparo:** a los 47,13 s del lanzamiento, con 40 negociaciones vistas (41 leídas del CSV); deadline vigente 5 000 ms.
+  - **LLM:** `qwen3:4b-instruct-2507-q4_K_M` (digest `0edcdef34593`, Ollama 0.40.22); prompt v4; temperatura 0; semilla 42; num_ctx 4096; keep_alive 5m.
+  - **Deadline:** vigente 5 000 ms → recomendado 4 000 → **aplicado 4 000 ms**; respaldo no.
+  - **Intentos:** 1 (reintentos 0; rechazos sobre el techo 0, bajo el mínimo 0; por motivo {}).
+  - **Latencia:** 7,10 s de punta a punta; total de los intentos 7,10 s; tokens prompt 1400, generados 121; precalentamiento 1,93 s (precalentado: True).
+  - **Justificación del LLM:** «Reducir el deadline mejora la probabilidad de que los camiones respondan antes de la hora límite, evitando cargas superpuestas y aumentando la cantidad de toneladas transportadas. El valor de 4000 ms equilibra la eficiencia de la negociación con la viabilidad de respuesta de los camiones, y se basa en que el 30% actual de negociaciones llega al deadline, lo que indica un margen de mejora.»
+  - **Cambio en vivo:** escrito True, confirmado por Java True, 5 000 → 4 000 ms, espera 0,11 s; cerradas al cambio 51, abiertas 2 (con el valor viejo 2), cerca del cambio 3, mezcladas 0; negociaciones por deadline declarado {'5000': 53, '4000': 1441}.
+  - **Corrida `p2_pequeno_noche_c04_r01`** (deadline 5000→4000 ms): 25 452 t; 87 con ganador; 45 885 mensajes; negociación 24,12 min; corrida 24,3 min; solapes 0; válida True (negociacion_completa).
+  - `configuracion.json`: deadline_ms 5000, deadline_cambios [{'de': 5000, 'a': 4000, 'epoch_ms': 1797169815833}], git_commit 5f550c2, git_sucio False; verificación del pipeline True.
+- **Caso 5** — categoría `cambio`; 2026-12-13 11:13:39 → 2026-12-13 12:00:01; caso 46,4 min.
+  - **Disparo:** a los 47,12 s del lanzamiento, con 40 negociaciones vistas (40 leídas del CSV); deadline vigente 5 000 ms.
+  - **LLM:** `qwen3:4b-instruct-2507-q4_K_M` (digest `0edcdef34593`, Ollama 0.40.22); prompt v4; temperatura 0; semilla 42; num_ctx 4096; keep_alive 5m.
+  - **Deadline:** vigente 5 000 ms → recomendado 8 000 → **aplicado 8 000 ms**; respaldo no.
+  - **Intentos:** 1 (reintentos 0; rechazos sobre el techo 0, bajo el mínimo 0; por motivo {}).
+  - **Latencia:** 7,30 s de punta a punta; total de los intentos 7,30 s; tokens prompt 1403, generados 132; precalentamiento 1,95 s (precalentado: True).
+  - **Justificación del LLM:** «Aumentar el deadline permite que las palas esperen más tiempo para obtener respuestas válidas de los camiones, reduciendo la probabilidad de que se pierdan oportunidades de carga. Los datos muestran que actualmente 45% de las negociaciones llegan al límite, y en tramos como el 3, donde el porcentaje de respuestas válidas es bajo, un mayor tiempo de espera mejora la probabilidad de encontrar un ganador válido, optimizando así el transporte total de toneladas en el turno.»
+  - **Cambio en vivo:** escrito True, confirmado por Java True, 5 000 → 8 000 ms, espera 0,11 s; cerradas al cambio 50, abiertas 2 (con el valor viejo 2), cerca del cambio 3, mezcladas 0; negociaciones por deadline declarado {'5000': 52, '8000': 1423}.
+  - **Corrida `p2_pequeno_noche_c05_r01`** (deadline 5000→8000 ms): 25 452 t; 87 con ganador; 45 274 mensajes; negociación 46,14 min; corrida 46,3 min; solapes 0; válida True (negociacion_completa).
+  - `configuracion.json`: deadline_ms 5000, deadline_cambios [{'de': 5000, 'a': 8000, 'epoch_ms': 1797171277297}], git_commit 5f550c2, git_sucio False; verificación del pipeline True.
+
+### Tabla del pipeline (`p2_tabla.md`, copiada tal cual)
+
+#### P2 · noche · escenario pequeno
+
+- Deadline inicial: 5000 ms; tope de la negociacion: ninguno (null); disparo al cerrar N = 40 negociaciones; maximo 1 cambio en vivo (sin detener la corrida).
+- Modelo `qwen3:4b-instruct-2507-q4_K_M` (temperatura 0, semilla 42), plantilla v4 (prompt_deadline.txt); techo 15000 ms; 3 intentos antes del respaldo.
+- Valida = `corrida_valida` y 0 solapes por pala. "Abiertas": negociaciones en curso al aplicar el cambio (terminan con el valor viejo). "Mezcladas": empezaron a menos de 1000 ms del cambio y usaron dos valores.
+
+| caso | categoria | disparo (neg.) | deadline LLM (ms) | respaldo | cambio confirmado | abiertas (con el viejo) | mezcladas | deadline final | neg. | t | solapes | valida | latencia LLM (s) | caso (min) |
+|---:|---|---:|---:|:---:|:---:|---:|---:|---:|---:|---:|---:|:---:|---:|---:|
+| 1 | cambio | 40 | 4000 | no | si | 5 (5) | 0 | 4000 | 1497 | 25452 | 0 | True | 7.8 | 24.8 |
+| 2 | cambio | 40 | 8000 | no | si | 3 (3) | 0 | 8000 | 1471 | 25752 | 0 | True | 7.6 | 46.4 |
+| 3 | cambio | 40 | 8000 | no | si | 3 (3) | 0 | 8000 | 1524 | 26652 | 0 | True | 7.5 | 48.2 |
+| 4 | cambio | 40 | 4000 | no | si | 2 (2) | 0 | 4000 | 1494 | 25452 | 0 | True | 7.1 | 24.4 |
+| 5 | cambio | 40 | 8000 | no | si | 2 (2) | 0 | 8000 | 1475 | 25452 | 0 | True | 7.3 | 46.4 |
+
+### Hallazgos (**[deducido]**, cálculo automático; sin prueba estadística)
+
+Mediana [mín..máx]. Referencia: `base_p2` pequeño (n = 5, E46).
+
+| métrica | base_p2 pequeño | P2 (n = 5) |
+|---|---|---|
+| t descargadas (principal) | 25 752 [24 852..28 298] | 25 452 [25 452..26 652] |
+| con ganador | 88 [82..97] | 87 [87..91] |
+| mensajes | 45 962 [45 475..48 586] | 45 885 [45 162..46 890] |
+| duración negociación (min) | 24,14 [23,43..24,69] | 46,14 [24,12..47,94] |
+| solapes | 0 [0..0] | 0 [0..0] |
+
+- **Deadlines aplicados:** 4 000: 2, 8 000: 3 (valor: veces).
+- **Momento del disparo (s desde el lanzamiento):** 47,13 [47,12..49,13].
+- **t de P2 vs rango de `base_p2`:** 25 452 dentro, 25 752 dentro, 26 652 dentro, 25 452 dentro, 25 452 dentro.
+- **Negociaciones mezcladas** (dos valores de deadline, aceptado en E36): 0 en total.
+
+### Dudas (**[deducido]**, avisos automáticos)
+
+- En P2 las negociaciones abiertas al cambio terminan con el valor viejo; el plan es de una sola corrida con dos deadlines. Cómo se informa "llega al deadline" sigue pendiente (E37–E38).
+- Con n = 5 solo una diferencia grande sería detectable. La prueba estadística sigue por decidir.
+
+### Revisión de cada corrida (`noche.log`)
+
+- `2026-12-13 09:14:45   corrida p2_pequeno_noche_c01: OK en 24.7 min; revision: OK`
+- `2026-12-13 10:01:08   corrida p2_pequeno_noche_c02: OK en 46.3 min; revision: OK`
+- `2026-12-13 10:49:18   corrida p2_pequeno_noche_c03: OK en 48.1 min; revision: OK`
+- `2026-12-13 11:13:39   corrida p2_pequeno_noche_c04: OK en 24.3 min; revision: OK`
+- `2026-12-13 12:00:01   corrida p2_pequeno_noche_c05: OK en 46.3 min; revision: OK`
+
+### Cierre (**[ejecutado]**)
+
+- Fin de `noche.py`: código 0; 2026-12-13 12:00:01 NOCHE COMPLETA.
+- Registro por caso de las dos etapas: `corridas/_noche/registro_casos.csv`.
+- Entradas E47 y E48 escritas por `cadena.py` con los datos de los archivos; la lectura y la interpretación las completa el usuario con Claude al revisar.
+
+
+## Pendientes y decisiones abiertas (al 2026-12-13, después de E48)
 
 ### Cerrado (solo para referencia)
 
