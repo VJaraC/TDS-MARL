@@ -4855,11 +4855,108 @@ El lote (A + B, ~11–19 h) termina antes.
   - con la P3 de verificación, marca la falta de vigilancia, y en la detenida la línea `[ConfiguracionCorrida]` y los puertos calzan.
 - `escribir_registro` con esa P3 (reinicio a 8000 ms) da 67,8 s / 67,8 s y 63 negociaciones descartadas, con 49,4 min por caso. Con P1 y P2 de anoche da las mismas filas que el registro de la noche.
 
-### Resultados
+### Resultados de E49: P3 en el pequeño (parte A del lote) (**[ejecutado]**)
 
-Se completan en E49 (P3 pequeño) y E50 (mediano) cuando termine el lote.
+Carpeta `corridas/_p3/lote_peq_20261213_121658`. Corrió de 12:16 a 16:20 del 2026-12-13 con el commit `8304967`. Las 10 corridas (detenida y reiniciada de los 5 casos) pasaron la revisión del lote, incluida la vigilancia de E44 (`[DeadlineEnVivo] vigilando …\_lote_p3\deadline_en_vivo_NUNCA_SE_ESCRIBE.txt`).
 
-## Pendientes y decisiones abiertas (al 2026-12-13, después de E49)
+| caso | disparo | LLM | latencia | descartado hasta detener / hasta relanzar | neg. descartadas | t final | duración del caso |
+|---:|---|---:|---:|---|---:|---:|---:|
+| 1 | 47,1 s (40 vistas) | 8000 | 8,1 s | 56,3 s / 56,5 s | 50 | 25 452 | 50,3 min |
+| 2 | 47,1 s (40) | 8000 | 7,5 s | 55,7 s / 55,9 s | 51 | 27 325 | 47,7 min |
+| 3 | 47,1 s (40) | 8000 | 6,8 s | 55,0 s / 55,2 s | 48 | 28 598 | 47,9 min |
+| 4 | 45,1 s (40) | 8000 | 7,5 s | 53,6 s / 53,8 s | 50 | 26 125 | 47,9 min |
+| 5 | 45,1 s (40) | 8000 | 7,4 s | 53,5 s / 53,7 s | 50 | 25 752 | 49,8 min |
+
+- Los 5 casos son `reinicio`: el LLM recomendó 8000 ms en todos, en 1 intento y sin respaldo. Las 5 corridas finales son válidas, con 0 solapes.
+- **Tiempo descartado:** las dos formas difieren en solo 0,2 s por caso (53,5–56,3 s contra 53,7–56,5 s). Con esta máquina da casi lo mismo cuál se informe; sigue siendo decisión de Vito.
+- **Costo en duración:** con 8000 ms el caso dura ~48–50 min, contra ~24–26 min de una corrida a 4000 o 5000 ms.
+- **Toneladas contra `base_p2` pequeño:** ver la tabla de pruebas de E50 (P3 pequeño): mediana 26 125 contra 25 752, Hodges-Lehmann +373 t, **no se detectó diferencia** (p = 0,52).
+
+## 2026-12-14 · E50. Lote P3, parte B: el mediano intercalado (P1, P2, P3 × 5 rondas) y análisis de E47–E50
+
+**[decisión]** Vito pidió no tocar el repo ni la bitácora mientras corría el lote (memoria `no-tocar-repo-durante-lotes`). Por eso todo lo de E49 y E50 se escribe ahora, después de `LOTE COMPLETO` (2026-12-14 01:24:49).
+
+### Corte del lote a las 17:11 y relanzamiento (**[ejecutado]**)
+
+- **Corte:** 2026-12-13 17:11:25, justo después de terminar B1-P1 (P1 mediano `med_r01`, principal, 4000 ms, 82 486 t, revisión OK). El proceso terminó con `EXIT=1`.
+- **Causa:** `KeyError: 'hubo_reinicio'` en la línea de resumen del log de `main()`. Usaba `f[...]` con campos propios de P3, y las filas de P1 y P2 no los traen. En la parte A no saltó porque todas las filas eran de P3, y `--simular` no recorre esa línea. Fue un error del script, no de las corridas.
+- **Estado al corte:** `pasos_hechos.json` con A y B1-P1; `registro_casos.csv` correcto (6 filas); ninguna corrida a medias; puertos libres; sin Java vivo; árbol limpio en `8304967`.
+- **A y B1-P1 corrieron con `8304967`.** La copia del script que los corrió quedó en `corridas/_lote_p3/lote_p3_8304967_A_y_B1-P1.py`, porque el relanzamiento sobrescribe `corridas/_lote_p3/lote_p3.py`.
+- **Arreglo:** función `linea_resumen()` con `f.get`. Antes de relanzar se probó, a pedido de Vito, con filas reales: P1 de E47 (5), P2 de E48 (5), P3 de la parte A (5) y B1-P1 (1), 16 filas sin error. Las líneas de P3 salieron idénticas a las del log original. La prueba escribió en una carpeta temporal y el registro del lote quedó intacto (md5).
+- Commit `7cfa2b8` (solo `llm/lotes/lote_p3.py`; `src/` sigue igual a `3fe90b9`). `--simular --desde B1-P2`: ningún problema previo.
+- **Relanzado** 2026-12-13 17:38:29 con `--desde B1-P2` y el commit `7cfa2b8`. Se perdieron ~27 min y el intercalado se mantuvo (B1-P2 siguió a B1-P1).
+- Salidas de los dos lanzamientos y estas notas: `corridas/_lote_p3/notas_sesion/`.
+
+### Mediano: caso por caso (**[ejecutado]**)
+
+Las 25 corridas de B (P1: inicial y con LLM; P2: una; P3: detenida y reiniciada) pasaron la revisión del lote. Todas las finales son válidas, con 0 solapes y `negociacion_completa`.
+
+| ronda | P1 inicial (5000) | P1 con LLM | P2 (cambio en vivo) | P3 (reinicio) |
+|---:|---:|---:|---:|---:|
+| 1 | 81 586 | 82 486 (4000) | 81 732 (4000, disparo 84,3 s) | 78 586 (4000) |
+| 2 | 80 986 | 79 494 (4000) | 80 313 (4000, 86,4 s) | 79 940 (4000) |
+| 3 | 80 840 | 85 713 (4000) | 78 667 (4000, 90,4 s) | **93 862** (4000) |
+| 4 | 81 286 | **95 970** (4000) | 82 340 (4000, 85,3 s) | 79 713 (4000) |
+| 5 | 78 067 | 79 267 (4000) | 81 213 (4000, 83,3 s) | 81 959 (4000) |
+
+- **El LLM recomendó 4000 ms en los 15 casos del mediano**, en 1 intento y sin respaldo, con latencias de 7,6–8,7 s. En el pequeño (E47–E49) eligió 8000 o 4000 en P1 y P2 y siempre 8000 en P3.
+- **P2:** disparo a los 83,3–90,4 s con 150 negociaciones vistas; Java aplicó el cambio en vivo en 0,11–0,21 s.
+- **P3:** disparo a los 87,3 s; descartado 96,4–96,8 s hasta detener y 96,6–97,0 s hasta relanzar, con 170–174 negociaciones. Las dos formas vuelven a diferir en 0,2 s.
+- **P1, con LLM − inicial:** +900, −1 492, +4 873, +14 684 y +1 200 t.
+- **Las 5 iniciales de P1** (5000 ms, sin LLM, misma configuración que la base) dan 78 067–81 586: dentro del rango de `base_p2` mediano. La línea base se reproduce.
+- **Duración del caso:** P1 ~51 min (dos corridas); P2 ~25,5 min; P3 ~27 min.
+
+### Los dos casos altos: B3-P3 (93 862 t) y B4-P1 (95 970 t) (**[ejecutado]** la lectura de los planes, **[deducido]** la interpretación)
+
+Están ~7–9 DE sobre la media de `base_p2` mediano (80 451, DE 1 780). Se compararon los `resumen_plan.json` de las 30 corridas del mediano de este lote y de `base_p2`:
+- **No son un artefacto visible:** son válidos, con 0 solapes, `negociacion_completa`, los mismos 43 camiones con trabajo de 50 y la misma configuración que las demás corridas a 4000 ms. Entre las 20:30 y las 22:56 no se abrió ningún programa nuevo en el PC, aparte de la sesión de Claude Code.
+- **La diferencia está en cómo se reparten las palas.** En casi todas las corridas cargan 3 palas: o una pala "grande" (~40 000 t, ~125 cargas: PA04 o PA09) con una de ~27 000 y otras pequeñas (~78–81 mil t), o tres palas de ~27 000 (~81–83 mil t). En los dos casos altos coinciden la pala grande **y** dos más de ~22 000–28 000 t:
+  - B3-P3: PA04 41 312, PA08 27 252, PA07 22 460 (en las otras 29 corridas PA07 no pasa de 6 300 t).
+  - B4-P1: PA04 40 558, PA02 27 795, PA03 27 017.
+  - Eso da 318 y 325 ciclos planificados, contra 269–295 en las demás.
+- **Sin LLM no se ha visto:** en 15 corridas del mediano a 5000 ms sin LLM (5 `base_p2`, 5 bases antiguas y las 5 iniciales de P1) el máximo es 84 132 t.
+- **Con 4000 ms es 2 de 10** (las 5 de P1 con LLM y las 5 de P3; P2 cambia a 4000 a los ~85 s). Las otras 8 a 4000 ms dan 78 586–85 713.
+- **[deducido]** Parece un resultado real del sistema (otra combinación de asignaciones), no un error. Con 2 de 10 no se puede decir si el deadline de 4000 ms lo hace más probable o si es azar. **Duda para Vito:** si se estudia (por ejemplo, más corridas a 4000 ms sin LLM) o se informa como observación.
+
+### Pruebas: cada pipeline contra `base_p2` (**[ejecutado]**)
+
+Script `corridas/_lote_p3/analisis_e49_e50.py` (salidas `.md` y `.json` al lado). Reglas de Vito (2026-12-13):
+- comparar contra la **DE** de `base_p2`, no contra el rango;
+- con n = 5, escribir "no se detectó diferencia" e informar el tamaño del efecto con su intervalo;
+- la prueba formal es cada pipeline contra `base_p2`, con el Mann-Whitney U exacto bilateral de E43 (mismo código, `corridas/_p2/e43_5mas5/analisis.py`, solo biblioteca estándar) y Bonferroni ×3 (tres pipelines por escenario);
+- juntar P1 + P2 + P3 es solo descriptivo.
+
+**[decisión]** Tamaño del efecto: Hodges-Lehmann (mediana de las 25 diferencias LLM − base) con su intervalo exacto de la distribución de U. Con 5 + 5 el nivel alcanzable más cercano sobre 95 % es **96,8 %**. Con empates (frecuentes en el pequeño) el nivel es aproximado.
+
+Toneladas descargadas en el turno. P1 = corrida con LLM; P2 y P3 = corrida final.
+
+| escenario | pipeline | mediana | dif. de medias | dif./DE base | HL (LLM − base) | IC 96,8 % | p exacto | p Bonferroni |
+|---|---|---:|---:|---:|---:|---|---:|---:|
+| pequeño (base 25 752; DE 1 340) | P1 | 25 452 | −300 | −0,22 | −300 | [−2 846, +1 946] | 0,730 | 1,000 |
+| | P2 | 25 452 | −449 | −0,34 | 0 | [−2 846, +900] | 0,746 | 1,000 |
+| | P3 | 26 125 | +449 | +0,34 | +373 | [−2 173, +2 846] | 0,516 | 1,000 |
+| mediano (base 80 321; DE 1 780) | P1 | 82 486 | +4 135 | +2,32 | +2 165 | [−1 873, +15 649] | 0,310 | 0,929 |
+| | P2 | 81 213 | +402 | +0,23 | +592 | [−2 473, +3 138] | 0,690 | 1,000 |
+| | P3 | 79 940 | +2 361 | +1,33 | +600 | [−3 146, +13 541] | 1,000 | 1,000 |
+
+- **En ningún pipeline ni escenario se detectó diferencia** en toneladas contra `base_p2`.
+- En el mediano, las diferencias de medias de P1 (+2,32 DE) y P3 (+1,33 DE) se deben a los dos casos altos. Las medianas y Hodges-Lehmann son mucho menores, y los intervalos son anchos e incluyen el 0.
+- **Potencia:** con 5 + 5 el p bilateral exacto mínimo es 2/252 ≈ 0,008 (solo con separación total) y el umbral con Bonferroni es 0,05/3 ≈ 0,017. Solo una diferencia con separación total o casi total sería detectable.
+- **Descriptivo, P1 + P2 + P3 juntos (n = 15):** pequeño, mediana 25 752 (igual a la base) y diferencia de medias −100 t (−0,07 DE); mediano, mediana 81 213 y diferencia de medias +2 300 t (+1,29 DE, por los dos casos altos).
+
+### `noche.py` al repo (**[ejecutado]**, en este commit)
+
+- Vito pidió el 2026-12-13, mientras corría el lote, copiar `corridas/_noche/noche.py` a `llm/lotes/` y sumarlo a un commit local.
+- **[decisión]** Se hizo recién al terminar el lote: el lote exige el mismo commit y un árbol limpio antes de cada corrida, así que copiarlo antes lo habría detenido. Vito aceptó esperar.
+- Es la versión final de E47, con `--retomar-p1` (la que retomó P1 después del reinicio de Windows Update).
+
+### Cierre (**[ejecutado]**)
+
+- `LOTE COMPLETO` a las 01:24:49 del 2026-12-14, `EXIT=0`. 16 pasos en `pasos_hechos.json` y 20 casos en `registro_casos.csv` (5 de A y 15 de B).
+- Sin Java vivo, puertos libres, árbol limpio en `7cfa2b8` antes de este commit.
+- Con esto quedan 5 casos por pipeline en el pequeño y en el mediano, más `base_p2`: los datos de la comparación principal están completos. El grande sigue para la defensa (E46).
+
+## Pendientes y decisiones abiertas (al 2026-12-14, después de E50)
 
 ### Cerrado (solo para referencia)
 
@@ -4886,12 +4983,13 @@ Se completan en E49 (P3 pequeño) y E50 (mediano) cuando termine el lote.
 - **P1, corrida de verificación (E27):** si la justificación de qwen3 cuenta en la revisión manual.
 - **P3:**
   - el máximo de reinicios quedó en 1 (E31, configurable);
-  - el tiempo descartado se registra de dos formas, hasta la detención y hasta el relanzamiento (E32); desde E49 las dos van en el registro del lote. Cuál se informa lo decide Vito al redactar.
+  - el tiempo descartado se registra de dos formas, hasta la detención y hasta el relanzamiento (E32); desde E49 las dos van en el registro del lote; en E49 y E50 difieren en solo 0,2 s por caso. Cuál se informa lo decide Vito al redactar.
 - **P2, corrida con dos deadlines (E37–E38):** cómo se informan indicadores como "llega al deadline". `analisis_cambio` separa por deadline anotado, pero `resumen_logs` usa un solo `deadline_ms`.
 - **Disparador:** N = 40 / 150 / 400 (E29). Queda por decidir:
   - ~~si P3 usa la opción A u otra regla de `resultados_llm/calibracion/`~~: **cerrado en E49**, P3 usa la opción A con N = 40 / 150 (Vito lanzó el lote así);
   - qué se le muestra al LLM, que solo ve el arranque. El aviso v5 no funcionó (E30); falta probar otros datos (por ejemplo, solo los tramos recientes) u otra regla de disparo;
   - si se mide la sensibilidad del N al 80 % y al 95 %.
+- **Casos altos del mediano (E50):** B3-P3 (93 862 t) y B4-P1 (95 970 t), ambos a 4000 ms, válidos y con un reparto de palas que no aparece sin LLM. Si se estudian (por ejemplo, más corridas a 4000 ms sin LLM) o se informan como observación.
 - **Plantilla v5 (E30):** si `llm/plantillas/prompt_deadline_v5.txt` se queda como registro del experimento (lo usa `prueba_aviso_arranque.py`) o se borra.
 - **Confirmar que `LLMFalso` no mida el costo por defecto** (E9).
 - **Release:** si `empaquetar_release.py` debe incluir `llm/` (**[leído]** `empaquetar_release.py:54`).
@@ -4900,7 +4998,7 @@ Se completan en E49 (P3 pequeño) y E50 (mediano) cuando termine el lote.
 ### Plan experimental por definir
 
 - Repeticiones por escenario y por pipeline. Referencia: un caso de P1 en el escenario pequeño tomó 74 min con 8000 ms (E27), y una corrida a 5000 ms toma unos 24 min (E43).
-- Prueba estadística para comparar con y sin LLM. E43 usó Mann-Whitney con corrección de Bonferroni.
+- ~~Prueba estadística para comparar con y sin LLM~~: **aplicada en E50** (Mann-Whitney U exacto de E43 por pipeline contra `base_p2`, Bonferroni ×3, Hodges-Lehmann con IC 96,8 %). Falta que Vito la confirme para la tesis.
 - Segundo baseline: la regla simple de `LLMFalso`. Hoy solo existe el mecanismo `funcion=` **[decisión, duda 22]**.
 - Métricas: la principal es `toneladas_descargadas_en_turno` y la validez son 0 solapes por pala (E19). Secundarias: t/h y tiempo de viaje (script pendiente, ver "Hago yo"), la carga de comunicación (mensajes y envíos; `resumen_logs` los cuenta de forma opcional, duda 12) y las dos latencias (E35).
 - Las decisiones de esta bitácora son provisorias hasta conversarlas con el profesor guía (E45).
