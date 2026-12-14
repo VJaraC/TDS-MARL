@@ -83,6 +83,7 @@ DEFECTOS = {
     "seguir_si_inicial_no_valida": True,
     "tiempo_maximo_por_corrida_min": 360,  # seguro contra corridas colgadas (no es el tope de la negociacion)
     "compilar": True,
+    **cl.DEFECTOS_PROVEEDOR,             # "proveedor": "ollama" | "gemini" (linea llm-gemini)
 }
 CATEGORIAS = ("principal", "inicial_no_valida", "inicial_fallida", "llm_no_valida", "llm_fallida",
               "omitida_igual", "configuracion_no_verificada")
@@ -144,10 +145,11 @@ def validar_config_p1(datos):
     t = c["tiempo_maximo_por_corrida_min"]
     if t is not None and (isinstance(t, bool) or not isinstance(t, (int, float)) or t <= 0):
         errores.append("'tiempo_maximo_por_corrida_min' debe ser un numero de minutos > 0 o null")
+    cl.validar_proveedor(c, errores)
     if errores:
         raise ValueError("la configuracion de P1 tiene errores:\n  - " + "\n  - ".join(errores))
     c["escenario_corto"] = nombre_escenario(c["escenario_archivo"])
-    return c
+    return cl.ajustar_config_proveedor(c)
 
 
 def nombres_corridas(cfg, n):
@@ -451,7 +453,9 @@ def ejecutar_p1(config=None, *, retomar=None, lanzador=None, fabrica_cliente=Non
     Devuelve {"carpeta", "casos": [caso.json...], "por_categoria", "tabla", "csv", "detenido"}.
     """
     cfg, dir_p1, nueva = preparar(config, retomar)
-    if fabrica_cliente is None:
+    if fabrica_cliente is None and cfg["proveedor"] == "gemini":
+        fabrica_cliente = cl.cliente_gemini_de_config
+    elif fabrica_cliente is None:
         version, faltan = cm.verificar_ollama(cfg["url"], [cfg["modelo"]])
         if faltan:
             raise ValueError("Ollama (%s) no tiene el modelo %s: instalalo con 'ollama pull %s'"
@@ -465,6 +469,8 @@ def ejecutar_p1(config=None, *, retomar=None, lanzador=None, fabrica_cliente=Non
                                                      "config": _config_publica(cfg)})
     cfg["_ruta_registro"] = str(dir_p1 / "llm_registro.json")
     cliente = fabrica_cliente(cfg)
+    if cfg["proveedor"] == "gemini":
+        cliente.info_modelo()            # el modelo existe y responde (ErrorAPILLM -> se detiene)
     avisar("P1 %s: %d caso(s), escenario %s, deadline inicial %d ms, modelo %s. Carpeta: %s"
            % (cfg["nombre"], cfg["repeticiones"], cfg["escenario_corto"], cfg["deadline_inicial"],
               cfg["modelo"], dir_p1))

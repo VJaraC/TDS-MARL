@@ -3,6 +3,11 @@
 
 Interfaz comun:  cliente.recomendar(resumen, deadline_actual, contexto=None) -> resultado (dict)
   ClienteOllama  llamada HTTP a POST /api/chat de Ollama (urllib, sin dependencias).
+  ClienteGemini  Gemini en Vertex AI (SDK google-genai, vertexai=True, ADC; linea llm-gemini,
+                 llm/BITACORA_GEMINI.md). Mismo prompt, misma validacion y mismos intentos. Si la
+                 API falla (red, HTTP, tiempo, cuota) lanza ErrorAPILLM y la ejecucion se DETIENE:
+                 no se usa el respaldo. Es la unica pieza que no es biblioteca estandar (import
+                 diferido: sin el SDK, Ollama y el LLM falso siguen funcionando).
   LLMFalso       devuelve un valor fijo o calculado con una funcion(resumen, deadline_actual);
                  puede simular latencia y errores. Usa la MISMA validacion, el mismo
                  registro y la misma medicion que el cliente real: sirve para las
@@ -97,6 +102,17 @@ class ErrorLLM(Exception):
     def __init__(self, codigo, detalle=""):
         super().__init__("%s: %s" % (codigo, detalle) if detalle else codigo)
         self.codigo, self.detalle = codigo, detalle
+
+
+class ErrorAPILLM(RuntimeError):
+    """Falla de la API de un LLM remoto (Gemini). NO es un intento fallido: recomendar() no reintenta ni usa el
+    respaldo, deja de medir y vuelve a lanzar la excepcion; los pipelines la tratan como error y se detienen
+    (main devuelve 2). intentos = los intentos ya hechos en esa llamada (para el registro)."""
+
+    def __init__(self, codigo, detalle=""):
+        super().__init__("API del LLM: %s: %s" % (codigo, detalle) if detalle else "API del LLM: %s" % codigo)
+        self.codigo, self.detalle = codigo, detalle
+        self.intentos = []
 
 
 def leer_version_plantilla(ruta):
@@ -257,6 +273,14 @@ class ClienteLLM:
         """size_vram del modelo cargado (bytes), o None."""
         return None
 
+    def _metricas(self, completa):
+        """Metricas de un intento a partir de la respuesta completa (va en intento["ollama"], nombre historico)."""
+        return metricas_ollama(completa)
+
+    def _extra_resultado(self, intentos):
+        """Campos adicionales del resultado, propios de cada cliente (se agregan antes de registrar)."""
+        return {}
+
     # -- comun --
     def info_modelo(self):
         if self._info is None:
@@ -308,11 +332,18 @@ class ClienteLLM:
             try:
                 texto, completa = self._llamar(prompt, self.timeout_s, resumen, deadline_actual)
                 intento["respuesta_cruda"] = texto
-                intento["ollama"] = metricas_ollama(completa)
+                intento["ollama"] = self._metricas(completa)
                 valor, just, error, motivo = validar(texto, self.techo_ms)
                 intento.update(valor=valor, error=error, motivo=motivo)
             except ErrorLLM as e:
                 intento.update(error=e.codigo, motivo=e.detalle or e.codigo)
+            except ErrorAPILLM as e:                       # API remota caida: se detiene, sin respaldo
+                intento.update(error=e.codigo, motivo=e.detalle or e.codigo,
+                               latencia_ms=round((time.perf_counter() - ti) * 1000, 3))
+                intentos.append(intento)
+                medicion.detener()
+                e.intentos = intentos
+                raise
             intento["latencia_ms"] = round((time.perf_counter() - ti) * 1000, 3)
             intentos.append(intento)
             if intento["error"] is None:
@@ -372,6 +403,7 @@ class ClienteLLM:
             "marcas_tiempo": marcas,
             "contexto": contexto or {},
         }
+        resultado.update(self._extra_resultado(intentos))
         marcas["llamada_fin_epoch_ms"] = _ahora_ms()
         if diferir_cierre:
             resultado["llm_costo_pendiente"] = True
@@ -522,6 +554,254 @@ class ClienteOllama(ClienteLLM):
         return None if m is None else m.get("size_vram")
 
 
+# ── Gemini en Vertex AI (linea llm-gemini; llm/BITACORA_GEMINI.md, G0) ─────────
+
+GEMINI_UBICACION = "global"
+GEMINI_THINKING_LEVEL = "minimal"
+NIVELES_THINKING = ("minimal", "low", "medium", "high")
+# Precio oficial, USD por 1 millon de tokens, nivel Standard, endpoint global. Leido el 2026-12-14 en
+# https://cloud.google.com/model-garden/pricing (seccion "Gemini 3"): el thinking se cobra como salida
+# ("Text output (response and reasoning)"). Es una ESTIMACION; la factura real esta en Cloud Billing.
+PRECIOS_GEMINI_USD_POR_MTOK = {
+    "gemini-3.5-flash-lite": {"entrada": 0.30, "entrada_cache": 0.03, "salida": 2.50,
+                              "fuente": "https://cloud.google.com/model-garden/pricing (leido 2026-12-14)"},
+}
+AVISO_TEMPERATURA_GEMINI = ("temperatura no configurable: el modelo ignora temperature/top_p/top_k y usa "
+                            "temperature=1.0, top_p=0.95, top_k=64 (documentacion oficial de Gemini 3.5 Flash-Lite)")
+
+
+def _fecha_utc():
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+def validar_modelo_gemini(modelo):
+    """Texto del error o None. Version fija: sin alias 'latest' y sin nombres de Ollama (con ':')."""
+    if not isinstance(modelo, str) or not modelo.strip():
+        return "el modelo de Gemini es obligatorio (ej. gemini-3.5-flash-lite)"
+    if "latest" in modelo.lower():
+        return "modelo %r: no se aceptan alias 'latest' (version fija)" % modelo
+    if ":" in modelo or "/" in modelo:
+        return "modelo %r: debe ser el ID de Vertex AI (ej. gemini-3.5-flash-lite), no un nombre de Ollama" % modelo
+    return None
+
+
+def costo_gemini_usd(modelo, tokens_prompt, tokens_salida, tokens_thinking, tokens_cache=None):
+    """Costo estimado de un intento (USD) segun PRECIOS_GEMINI_USD_POR_MTOK, o None si no hay tarifa."""
+    t = PRECIOS_GEMINI_USD_POR_MTOK.get(modelo)
+    if t is None or tokens_prompt is None:
+        return None
+    cache = tokens_cache or 0
+    salida = (tokens_salida or 0) + (tokens_thinking or 0)
+    return round(((tokens_prompt - cache) * t["entrada"] + cache * t["entrada_cache"] + salida * t["salida"]) / 1e6,
+                 8)
+
+
+class ClienteGemini(ClienteLLM):
+    """Gemini en Vertex AI con el SDK google-genai (vertexai=True). Autenticacion: ADC (en la VM, la cuenta de
+    servicio de Compute con scope cloud-platform); no se usan claves de API.
+
+    - Version fija del modelo (sin alias 'latest'); se registra el model_version que devuelve cada respuesta.
+    - Salida JSON con el mismo esquema que Ollama (response_json_schema), thinking_level configurable
+      (defecto "minimal"). La temperatura NO se envia: el modelo la fija en 1.0 (aviso en llm_avisos).
+    - semilla: se envia como seed (la documentacion dice que el modelo la admite); None = no se envia.
+    - Reintentos del SDK desactivados (attempts=1) y timeout por intento = timeout_s: cualquier falla de la
+      API lanza ErrorAPILLM y la ejecucion se detiene, sin respaldo. Las respuestas invalidas (JSON o rango)
+      siguen el mismo camino que Ollama: hasta `intentos` intentos y, si todos fallan, el respaldo.
+    - Cada intento registra tokens de entrada, salida, thinking y cache, model_version, response_id, la
+      latencia y el costo estimado (USD); el resultado suma los tokens y el costo de todos los intentos.
+    """
+    tipo = "gemini"
+
+    def __init__(self, modelo, proyecto=None, ubicacion=GEMINI_UBICACION, thinking_level=GEMINI_THINKING_LEVEL,
+                 semilla=42, **comunes):
+        error = validar_modelo_gemini(modelo)
+        if error:
+            raise ValueError(error)
+        if thinking_level not in NIVELES_THINKING:
+            raise ValueError("thinking_level debe ser uno de %s" % (NIVELES_THINKING,))
+        proyecto = proyecto or os.environ.get("GOOGLE_CLOUD_PROJECT")
+        if not proyecto:
+            raise ValueError("falta el proyecto de GCP (proyecto_gcp o la variable GOOGLE_CLOUD_PROJECT)")
+        if semilla is not None and (isinstance(semilla, bool) or not isinstance(semilla, int)):
+            raise ValueError("semilla debe ser un entero o None")
+        comunes.setdefault("linea_base_s", 0)          # sin GPU local que medir
+        super().__init__(**comunes)
+        self.modelo, self.proyecto, self.ubicacion = modelo, proyecto, ubicacion
+        self.thinking_level, self.semilla = thinking_level, semilla
+        self._cliente = self._tipos = self._errores = None
+        self._sdk_version = None
+        self._fecha_llamada = None
+
+    def _sdk(self):
+        if self._cliente is None:
+            try:
+                from google import genai
+                from google.genai import errors, types
+            except ImportError as e:
+                raise ErrorAPILLM("sdk_no_instalado", "falta el paquete google-genai (%s)" % e)
+            self._tipos, self._errores = types, errors
+            self._sdk_version = getattr(genai, "__version__", None)
+            opciones = types.HttpOptions(timeout=int(self.timeout_s * 1000),
+                                         retry_options=types.HttpRetryOptions(attempts=1))
+            self._cliente = genai.Client(vertexai=True, project=self.proyecto, location=self.ubicacion,
+                                         http_options=opciones)
+        return self._cliente
+
+    def configuracion(self):
+        t = self._tipos
+        c = dict(response_mime_type="application/json", response_json_schema=ESQUEMA_RESPUESTA,
+                 thinking_config=t.ThinkingConfig(thinking_level=self.thinking_level.upper()))
+        if self.semilla is not None:
+            c["seed"] = self.semilla
+        return t.GenerateContentConfig(**c)
+
+    def _error_api(self, e):
+        if isinstance(e, ErrorAPILLM):
+            return e
+        if self._errores is not None and isinstance(e, self._errores.APIError):
+            return ErrorAPILLM("http_%s" % getattr(e, "code", "?"), str(e)[:1000])
+        nombre = type(e).__name__.lower()
+        if "timeout" in nombre or isinstance(e, (socket.timeout, TimeoutError)):
+            return ErrorAPILLM(TIEMPO_AGOTADO, "sin respuesta en %g s (%s)" % (self.timeout_s, type(e).__name__))
+        return ErrorAPILLM(ERROR_CONEXION, "%s: %s" % (type(e).__name__, str(e)[:1000]))
+
+    def _llamar(self, prompt, timeout_s, resumen, deadline_actual):
+        cliente = self._sdk()
+        t0 = time.perf_counter()
+        try:
+            r = cliente.models.generate_content(model=self.modelo, contents=prompt, config=self.configuracion())
+        except Exception as e:                           # red, HTTP (4xx/5xx, cuota), tiempo agotado
+            raise self._error_api(e)
+        latencia_api_ms = round((time.perf_counter() - t0) * 1000, 3)
+        u = r.usage_metadata
+        cand = r.candidates[0] if r.candidates else None
+        fin = getattr(getattr(cand, "finish_reason", None), "value", getattr(cand, "finish_reason", None))
+        completa = {
+            "model_version": r.model_version, "response_id": r.response_id,
+            "create_time": r.create_time.isoformat() if r.create_time else None,
+            "finish_reason": fin, "latencia_api_ms": latencia_api_ms,
+            "tokens_prompt": getattr(u, "prompt_token_count", None),
+            "tokens_salida": getattr(u, "candidates_token_count", None),
+            "tokens_thinking": getattr(u, "thoughts_token_count", None),
+            "tokens_cache": getattr(u, "cached_content_token_count", None),
+            "tokens_total": getattr(u, "total_token_count", None),
+            "traffic_type": getattr(getattr(u, "traffic_type", None), "value", None),
+            "bloqueo": str(r.prompt_feedback) if r.prompt_feedback else None,
+        }
+        try:
+            texto = r.text
+        except Exception:                                # partes no textuales: se trata como respuesta vacia
+            texto = None
+        # sin texto (bloqueo, MAX_TOKENS): el modelo respondio sin contenido; es un intento invalido, no una
+        # falla de la API, y sigue el camino de los reintentos
+        return texto if isinstance(texto, str) else "", completa
+
+    def _metricas(self, c):
+        if not isinstance(c, dict):
+            return None
+        return {"total_ms": c["latencia_api_ms"], "carga_ms": None, "eval_prompt_ms": None, "generacion_ms": None,
+                "tokens_prompt": c["tokens_prompt"], "tokens_generados": c["tokens_salida"],
+                "tokens_thinking": c["tokens_thinking"], "tokens_cache": c["tokens_cache"],
+                "tokens_total": c["tokens_total"], "tokens_por_s": None, "done_reason": c["finish_reason"],
+                "model_version": c["model_version"], "response_id": c["response_id"],
+                "create_time": c["create_time"], "traffic_type": c["traffic_type"], "bloqueo": c["bloqueo"],
+                "costo_usd_estimado": costo_gemini_usd(self.modelo, c["tokens_prompt"], c["tokens_salida"],
+                                                       c["tokens_thinking"], c["tokens_cache"])}
+
+    def _extra_resultado(self, intentos):
+        ms = [i["ollama"] for i in intentos if i.get("ollama")]
+        versiones = sorted({m["model_version"] for m in ms if m.get("model_version")})
+        extra = {"llm_fecha_utc": self._fecha_llamada,
+                 "llm_modelo_version_respuesta": versiones[0] if len(versiones) == 1 else versiones or None,
+                 "llm_tokens_thinking_total": _suma(m.get("tokens_thinking") for m in ms),
+                 "llm_tokens_cache_total": _suma(m.get("tokens_cache") for m in ms),
+                 "llm_costo_usd_estimado": _suma(m.get("costo_usd_estimado") for m in ms),
+                 "llm_tarifa": PRECIOS_GEMINI_USD_POR_MTOK.get(self.modelo)}
+        return extra
+
+    def recomendar(self, resumen, deadline_actual, contexto=None, diferir_cierre=False):
+        self._fecha_llamada = _fecha_utc()
+        try:
+            r = super().recomendar(resumen, deadline_actual, contexto, diferir_cierre)
+        except ErrorAPILLM as e:
+            if self.registro is not None:                # la llamada fallida tambien queda registrada
+                self.registro.agregar({
+                    "llm_tipo": self.tipo, "llm_modelo": self.modelo, "llm_fecha_utc": self._fecha_llamada,
+                    "llm_error_api": {"codigo": e.codigo, "detalle": e.detalle}, "llm_detenido": True,
+                    "llm_intentos": e.intentos, "llm_costo_usd_estimado": _suma(
+                        (i.get("ollama") or {}).get("costo_usd_estimado") for i in e.intentos),
+                    "contexto": contexto or {}})
+            raise
+        versiones = r.get("llm_modelo_version_respuesta")
+        if versiones and versiones != self.modelo:
+            r["llm_avisos"].append("model_version de la respuesta (%s) distinto del modelo pedido (%s)"
+                                   % (versiones, self.modelo))
+        return r
+
+    def _info_modelo(self):
+        cliente = self._sdk()
+        try:
+            m = cliente.models.get(model=self.modelo)
+        except Exception as e:
+            raise self._error_api(e)
+        detalles = {"proveedor": "vertex_ai", "proyecto": self.proyecto, "ubicacion": self.ubicacion,
+                    "thinking_level": self.thinking_level, "sdk": "google-genai %s" % self._sdk_version,
+                    "nombre_api": m.name, "version_api": m.version, "reintentos_sdk": 0,
+                    "timeout_s": self.timeout_s}
+        return {"llm_modelo": self.modelo, "llm_modelo_digest": None, "llm_modelo_detalles": detalles,
+                "llm_ollama_version": None, "llm_temperatura": None, "llm_semilla": self.semilla,
+                "llm_keep_alive": None, "llm_num_ctx": None, "avisos": [AVISO_TEMPERATURA_GEMINI]}
+
+
+# Configuracion de los pipelines (P1, P2, P3): "proveedor" elige el cliente.
+PROVEEDORES = ("ollama", "gemini")
+DEFECTOS_PROVEEDOR = {
+    "proveedor": "ollama",            # "ollama" (linea qwen3, PC) o "gemini" (linea llm-gemini, VM)
+    "proyecto_gcp": None,             # None = variable GOOGLE_CLOUD_PROJECT
+    "ubicacion": GEMINI_UBICACION,
+    "thinking_level": GEMINI_THINKING_LEVEL,
+}
+
+
+def validar_proveedor(c, errores):
+    """Valida las claves de DEFECTOS_PROVEEDOR (y el modelo si es Gemini); agrega los errores a la lista."""
+    if c.get("proveedor") not in PROVEEDORES:
+        errores.append("'proveedor' debe ser uno de %s" % (PROVEEDORES,))
+        return
+    if c["proveedor"] != "gemini":
+        return
+    e = validar_modelo_gemini(c.get("modelo"))
+    if e:
+        errores.append("'modelo': " + e)
+    if c.get("thinking_level") not in NIVELES_THINKING:
+        errores.append("'thinking_level' debe ser uno de %s" % (NIVELES_THINKING,))
+    for k in ("ubicacion",):
+        if not isinstance(c.get(k), str) or not c[k].strip():
+            errores.append("'%s' debe ser un texto no vacio" % k)
+    p = c.get("proyecto_gcp")
+    if p is None and not os.environ.get("GOOGLE_CLOUD_PROJECT"):
+        errores.append("con proveedor gemini hace falta 'proyecto_gcp' o la variable GOOGLE_CLOUD_PROJECT")
+    elif p is not None and (not isinstance(p, str) or not p.strip()):
+        errores.append("'proyecto_gcp' debe ser un texto o null")
+
+
+def ajustar_config_proveedor(c):
+    """Con Gemini, las claves propias de Ollama no se usan: quedan en None para que las tablas y el registro no
+    muestren valores que no se aplicaron (temperatura 0, url, keep_alive, num_ctx). Sin precalentamiento."""
+    if c.get("proveedor") == "gemini":
+        c.update(url=None, temperatura=None, keep_alive=None, num_ctx=None, precalentar=False)
+    return c
+
+
+def cliente_gemini_de_config(cfg):
+    """Fabrica de cliente para los pipelines (cfg ya validada). Sin tope: los pipelines corren con tope null."""
+    return ClienteGemini(cfg["modelo"], proyecto=cfg.get("proyecto_gcp"), ubicacion=cfg["ubicacion"],
+                         thinking_level=cfg["thinking_level"], semilla=cfg["semilla"], techo_ms=cfg["techo_ms"],
+                         tope_negociacion_min=None, intentos=cfg["intentos"], timeout_s=cfg["timeout_s"],
+                         ruta_registro=cfg.get("_ruta_registro"), medir_costo=cfg["medir_costo"],
+                         plantilla=cfg.get("plantilla_ruta") or PLANTILLA)
+
+
 class LLMFalso(ClienteLLM):
     """LLM falso: valor fijo o funcion(resumen, deadline_actual) -> entero. Mismo resultado y registro.
 
@@ -651,7 +931,11 @@ def main(argv=None):
     pr = sub.add_parser("probar", help="resume una corrida y pide una recomendacion")
     pr.add_argument("--corrida", required=True, help="carpeta corridas/<etiqueta>")
     pr.add_argument("--fraccion", type=float, help="resumir solo la primera fraccion de filas")
-    pr.add_argument("--modelo", help="modelo de Ollama")
+    pr.add_argument("--modelo", help="modelo de Ollama o ID de Gemini en Vertex AI")
+    pr.add_argument("--proveedor", choices=PROVEEDORES, default="ollama")
+    pr.add_argument("--proyecto", help="proyecto de GCP (Gemini; defecto GOOGLE_CLOUD_PROJECT)")
+    pr.add_argument("--ubicacion", default=GEMINI_UBICACION, help="location de Vertex AI (Gemini)")
+    pr.add_argument("--thinking-level", default=GEMINI_THINKING_LEVEL, choices=NIVELES_THINKING)
     pr.add_argument("--falso", type=int, help="usar el LLM falso con este valor fijo")
     pr.add_argument("--url", default="http://127.0.0.1:11434")
     pr.add_argument("--techo", type=int, default=TECHO_MS)
@@ -677,6 +961,9 @@ def main(argv=None):
                    ruta_registro=a.registro, medir_costo=not a.sin_costo)
     if a.falso is not None:
         cliente = LLMFalso(valor=a.falso, **comunes)
+    elif a.proveedor == "gemini":
+        cliente = ClienteGemini(a.modelo, proyecto=a.proyecto, ubicacion=a.ubicacion,
+                                thinking_level=a.thinking_level, semilla=a.semilla, **comunes)
     else:
         cliente = ClienteOllama(a.modelo, url=a.url, semilla=a.semilla, keep_alive=a.keep_alive,
                                 num_ctx=a.num_ctx, **comunes)

@@ -557,6 +557,9 @@ class LanzadorJadeVivo(LanzadorJade):
             except KeyboardInterrupt:
                 cl.terminar(proc)
                 motivo_fin = "interrumpida"
+            except BaseException:
+                cl.terminar(proc)        # p. ej. ErrorAPILLM (falla de la API de Gemini): no dejar la JVM viva
+                raise
         fin = time.time()
         res.update(fin_epoch_ms=int(fin * 1000), duracion_s=round(fin - t0, 1), codigo_salida=proc.returncode)
         if lector is not None:

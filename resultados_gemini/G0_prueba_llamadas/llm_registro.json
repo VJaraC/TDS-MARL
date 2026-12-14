@@ -1,0 +1,537 @@
+{
+ "version": 1,
+ "llamadas": [
+  {
+   "llm_tipo": "gemini",
+   "llm_modelo": "gemini-3.5-flash-lite",
+   "llm_modelo_digest": null,
+   "llm_modelo_detalles": {
+    "proveedor": "vertex_ai",
+    "proyecto": "project-b8a98070-a144-4d83-80f",
+    "ubicacion": "global",
+    "thinking_level": "minimal",
+    "sdk": "google-genai 3.9.0",
+    "nombre_api": "publishers/google/models/gemini-3.5-flash-lite",
+    "version_api": "default",
+    "reintentos_sdk": 0,
+    "timeout_s": 120.0
+   },
+   "llm_ollama_version": null,
+   "llm_temperatura": null,
+   "llm_semilla": 42,
+   "llm_keep_alive": null,
+   "llm_num_ctx": null,
+   "llm_deadline_actual_ms": 5000,
+   "llm_recomendacion": 5000,
+   "llm_deadline_aplicado_ms": 5000,
+   "llm_justificacion": "El deadline actual de 5000 ms permite que la duracion mediana sea de 3596 ms y solo el 4.3% de las negociaciones alcancen el limite. Ademas, el principal cuello de botella es la falta de propuestas validas (78.3%) y no la falta de tiempo, por lo que mantener el valor actual es adecuado.",
+   "llm_uso_respaldo": false,
+   "llm_motivo_respaldo": null,
+   "llm_avisos": [
+    "temperatura no configurable: el modelo ignora temperature/top_p/top_k y usa temperature=1.0, top_p=0.95, top_k=64 (documentacion oficial de Gemini 3.5 Flash-Lite)"
+   ],
+   "llm_limites": {
+    "minimo_ms": 2001,
+    "techo_ms": 15000,
+    "tolerancia_ms": 10,
+    "tope_negociacion_min": null
+   },
+   "llm_latencia_ms": 1073.064,
+   "llm_n_intentos": 1,
+   "llm_n_reintentos": 0,
+   "llm_tiempo_total_intentos_ms": 1072.951,
+   "llm_rechazos_sobre_techo": 0,
+   "llm_rechazos_bajo_minimo": 0,
+   "llm_rechazos_por_motivo": {},
+   "llm_ollama": {
+    "total_ms": 1072.887,
+    "carga_ms": null,
+    "eval_prompt_ms": null,
+    "generacion_ms": null,
+    "tokens_prompt": 1475,
+    "tokens_generados": 102,
+    "tokens_thinking": null,
+    "tokens_cache": null,
+    "tokens_total": 1577,
+    "tokens_por_s": null,
+    "done_reason": "STOP",
+    "model_version": "gemini-3.5-flash-lite",
+    "response_id": "f3sga5iXC_nB5usPh6iyiAs",
+    "create_time": "2026-12-14T23:27:59.183192+00:00",
+    "traffic_type": "ON_DEMAND",
+    "bloqueo": null,
+    "costo_usd_estimado": 0.0006975
+   },
+   "llm_tokens_prompt_total": 1475,
+   "llm_tokens_generados_total": 102,
+   "llm_plantilla_version": "v4",
+   "llm_prompt": "Debes recomendar un valor para el parametro DEADLINE_MS de un sistema multiagente que genera el plan inicial de una mina a cielo abierto. Palas y camiones negocian las cargas con el protocolo Contract Net.\n\nObjetivo: un mejor plan es el que transporta mas toneladas a destino dentro del turno de 6 horas. Un plan en que una pala tiene dos cargas superpuestas no es valido.\n\nQue es DEADLINE_MS, segun el codigo del sistema:\n- Cada negociacion la inicia una pala: envia una convocatoria (CFP) a los camiones con una hora limite igual a la hora de inicio mas DEADLINE_MS (en milisegundos).\n- La pala decide apenas recibe respuesta de todos los camiones o, si no, cuando se cumple la hora limite.\n- Cada camion revisa sus convocatorias una vez por segundo y responde una convocatoria cuando faltan 2000 ms o menos para su hora limite.\n- El valor vigente es 5000 ms.\n\nResumen de los registros de la negociacion (JSON). Los porcentajes se calculan sobre las negociaciones vistas. pct_llega_deadline: porcentaje de negociaciones en que la pala espero hasta su hora limite porque no recibio respuesta de todos los camiones antes (duracion >= deadline_ms - 10 ms). pct_todos_responden_sin_propuesta_valida: porcentaje de negociaciones en que todos los camiones respondieron antes de la hora limite y ninguno envio una propuesta valida (con hora igual o posterior a la ofrecida por la pala). No indica falta de tiempo: en esas negociaciones todos los camiones alcanzaron a responder. \"tramos\" divide las negociaciones vistas, en el orden en que terminaron, en partes de igual tamano. El bloque \"plan\" trae cifras del plan terminado, copiadas del sistema, y vale null mientras la negociacion sigue en curso:\n{\"version_resumen\":3,\"fuente\":\"crudo\",\"deadline_ms\":5000,\"escenario\":{\"archivo\":\"datosShovelTrucksPequeno.owl\",\"palas\":5,\"camiones\":15},\"parametros_negociacion\":{\"deadline_ms\":5000,\"umbral_confirmacion_ms\":60000,\"prob_disconfirm\":0.5,\"peso_espera_pala\":2,\"peso_viaje_vacio\":1,\"peso_viaje_cargado\":1,\"peso_espera_descarga\":1.5,\"peso_capacidad\":1000,\"paso_reoferta_ms\":60000,\"origen\":{\"deadline_ms\":\"codigo\",\"umbral_confirmacion_ms\":\"codigo\",\"prob_disconfirm\":\"codigo\",\"peso_espera_pala\":\"codigo\",\"peso_viaje_vacio\":\"codigo\",\"peso_viaje_cargado\":\"codigo\",\"peso_espera_descarga\":\"codigo\",\"peso_capacidad\":\"codigo\",\"paso_reoferta_ms\":\"codigo\"}},\"motivo_fin_negociacion\":\"en_curso\",\"plan\":null,\"cobertura\":{\"negociaciones_vistas\":373,\"minutos_transcurridos\":5.1},\"totales\":{\"pct_con_ganador\":15.5,\"pct_todos_responden_sin_propuesta_valida\":78.3,\"pct_llega_deadline\":4.3,\"pct_cierre_deadline\":0.3,\"pct_disconfirm\":3.2,\"pct_refuse_tras_request\":2.7,\"pct_sin_compatibles\":0.0,\"duracion_mediana_ms\":3596,\"duracion_maxima_ms\":5006,\"propuestas_promedio\":0.75,\"por_motivo\":{\"No hubieron propuestas\":292,\"deadline cumplido. No hubieron propuestas\":1,\"recibi Disconfirm\":12,\"recibi inform. ganador acepto\":58,\"recibi refuse despues de request\":10}},\"tramos\":[{\"tramo\":1,\"negociaciones\":124,\"pct_con_ganador\":13.7,\"pct_todos_responden_sin_propuesta_valida\":67.7,\"pct_llega_deadline\":12.9,\"pct_cierre_deadline\":0.8,\"pct_disconfirm\":9.7,\"duracion_mediana_ms\":3314.5},{\"tramo\":2,\"negociaciones\":124,\"pct_con_ganador\":16.1,\"pct_todos_responden_sin_propuesta_valida\":83.9,\"pct_llega_deadline\":0.0,\"pct_cierre_deadline\":0.0,\"pct_disconfirm\":0.0,\"duracion_mediana_ms\":3740},{\"tramo\":3,\"negociaciones\":125,\"pct_con_ganador\":16.8,\"pct_todos_responden_sin_propuesta_valida\":83.2,\"pct_llega_deadline\":0.0,\"pct_cierre_deadline\":0.0,\"pct_disconfirm\":0.0,\"duracion_mediana_ms\":3604}],\"por_pala\":{\"PA01\":{\"negociaciones\":74,\"pct_con_ganador\":5.4,\"pct_llega_deadline\":4.1},\"PA02\":{\"negociaciones\":75,\"pct_con_ganador\":5.3,\"pct_llega_deadline\":4.0},\"PA03\":{\"negociaciones\":75,\"pct_con_ganador\":62.7,\"pct_llega_deadline\":4.0},\"PA04\":{\"negociaciones\":75,\"pct_con_ganador\":1.3,\"pct_llega_deadline\":4.0},\"PA05\":{\"negociaciones\":74,\"pct_con_ganador\":2.7,\"pct_llega_deadline\":5.4}},\"mensajes\":null,\"ultimas_filas\":[]}\n\nIntervalo permitido: un numero entero de milisegundos entre 2001 y 15000, ambos incluidos.\n\nResponde solo con un objeto JSON con esta forma, sin texto adicional:\n{\"deadline_ms\": <entero>, \"justificacion\": \"<texto breve>\"}\n",
+   "llm_intentos": [
+    {
+     "n": 1,
+     "inicio_epoch_ms": 1797290879082,
+     "prompt": "Debes recomendar un valor para el parametro DEADLINE_MS de un sistema multiagente que genera el plan inicial de una mina a cielo abierto. Palas y camiones negocian las cargas con el protocolo Contract Net.\n\nObjetivo: un mejor plan es el que transporta mas toneladas a destino dentro del turno de 6 horas. Un plan en que una pala tiene dos cargas superpuestas no es valido.\n\nQue es DEADLINE_MS, segun el codigo del sistema:\n- Cada negociacion la inicia una pala: envia una convocatoria (CFP) a los camiones con una hora limite igual a la hora de inicio mas DEADLINE_MS (en milisegundos).\n- La pala decide apenas recibe respuesta de todos los camiones o, si no, cuando se cumple la hora limite.\n- Cada camion revisa sus convocatorias una vez por segundo y responde una convocatoria cuando faltan 2000 ms o menos para su hora limite.\n- El valor vigente es 5000 ms.\n\nResumen de los registros de la negociacion (JSON). Los porcentajes se calculan sobre las negociaciones vistas. pct_llega_deadline: porcentaje de negociaciones en que la pala espero hasta su hora limite porque no recibio respuesta de todos los camiones antes (duracion >= deadline_ms - 10 ms). pct_todos_responden_sin_propuesta_valida: porcentaje de negociaciones en que todos los camiones respondieron antes de la hora limite y ninguno envio una propuesta valida (con hora igual o posterior a la ofrecida por la pala). No indica falta de tiempo: en esas negociaciones todos los camiones alcanzaron a responder. \"tramos\" divide las negociaciones vistas, en el orden en que terminaron, en partes de igual tamano. El bloque \"plan\" trae cifras del plan terminado, copiadas del sistema, y vale null mientras la negociacion sigue en curso:\n{\"version_resumen\":3,\"fuente\":\"crudo\",\"deadline_ms\":5000,\"escenario\":{\"archivo\":\"datosShovelTrucksPequeno.owl\",\"palas\":5,\"camiones\":15},\"parametros_negociacion\":{\"deadline_ms\":5000,\"umbral_confirmacion_ms\":60000,\"prob_disconfirm\":0.5,\"peso_espera_pala\":2,\"peso_viaje_vacio\":1,\"peso_viaje_cargado\":1,\"peso_espera_descarga\":1.5,\"peso_capacidad\":1000,\"paso_reoferta_ms\":60000,\"origen\":{\"deadline_ms\":\"codigo\",\"umbral_confirmacion_ms\":\"codigo\",\"prob_disconfirm\":\"codigo\",\"peso_espera_pala\":\"codigo\",\"peso_viaje_vacio\":\"codigo\",\"peso_viaje_cargado\":\"codigo\",\"peso_espera_descarga\":\"codigo\",\"peso_capacidad\":\"codigo\",\"paso_reoferta_ms\":\"codigo\"}},\"motivo_fin_negociacion\":\"en_curso\",\"plan\":null,\"cobertura\":{\"negociaciones_vistas\":373,\"minutos_transcurridos\":5.1},\"totales\":{\"pct_con_ganador\":15.5,\"pct_todos_responden_sin_propuesta_valida\":78.3,\"pct_llega_deadline\":4.3,\"pct_cierre_deadline\":0.3,\"pct_disconfirm\":3.2,\"pct_refuse_tras_request\":2.7,\"pct_sin_compatibles\":0.0,\"duracion_mediana_ms\":3596,\"duracion_maxima_ms\":5006,\"propuestas_promedio\":0.75,\"por_motivo\":{\"No hubieron propuestas\":292,\"deadline cumplido. No hubieron propuestas\":1,\"recibi Disconfirm\":12,\"recibi inform. ganador acepto\":58,\"recibi refuse despues de request\":10}},\"tramos\":[{\"tramo\":1,\"negociaciones\":124,\"pct_con_ganador\":13.7,\"pct_todos_responden_sin_propuesta_valida\":67.7,\"pct_llega_deadline\":12.9,\"pct_cierre_deadline\":0.8,\"pct_disconfirm\":9.7,\"duracion_mediana_ms\":3314.5},{\"tramo\":2,\"negociaciones\":124,\"pct_con_ganador\":16.1,\"pct_todos_responden_sin_propuesta_valida\":83.9,\"pct_llega_deadline\":0.0,\"pct_cierre_deadline\":0.0,\"pct_disconfirm\":0.0,\"duracion_mediana_ms\":3740},{\"tramo\":3,\"negociaciones\":125,\"pct_con_ganador\":16.8,\"pct_todos_responden_sin_propuesta_valida\":83.2,\"pct_llega_deadline\":0.0,\"pct_cierre_deadline\":0.0,\"pct_disconfirm\":0.0,\"duracion_mediana_ms\":3604}],\"por_pala\":{\"PA01\":{\"negociaciones\":74,\"pct_con_ganador\":5.4,\"pct_llega_deadline\":4.1},\"PA02\":{\"negociaciones\":75,\"pct_con_ganador\":5.3,\"pct_llega_deadline\":4.0},\"PA03\":{\"negociaciones\":75,\"pct_con_ganador\":62.7,\"pct_llega_deadline\":4.0},\"PA04\":{\"negociaciones\":75,\"pct_con_ganador\":1.3,\"pct_llega_deadline\":4.0},\"PA05\":{\"negociaciones\":74,\"pct_con_ganador\":2.7,\"pct_llega_deadline\":5.4}},\"mensajes\":null,\"ultimas_filas\":[]}\n\nIntervalo permitido: un numero entero de milisegundos entre 2001 y 15000, ambos incluidos.\n\nResponde solo con un objeto JSON con esta forma, sin texto adicional:\n{\"deadline_ms\": <entero>, \"justificacion\": \"<texto breve>\"}\n",
+     "respuesta_cruda": "{\n  \"deadline_ms\": 5000,\n  \"justificacion\": \"El deadline actual de 5000 ms permite que la duracion mediana sea de 3596 ms y solo el 4.3% de las negociaciones alcancen el limite. Ademas, el principal cuello de botella es la falta de propuestas validas (78.3%) y no la falta de tiempo, por lo que mantener el valor actual es adecuado.\"\n}",
+     "valor": 5000,
+     "error": null,
+     "motivo": null,
+     "ollama": {
+      "total_ms": 1072.887,
+      "carga_ms": null,
+      "eval_prompt_ms": null,
+      "generacion_ms": null,
+      "tokens_prompt": 1475,
+      "tokens_generados": 102,
+      "tokens_thinking": null,
+      "tokens_cache": null,
+      "tokens_total": 1577,
+      "tokens_por_s": null,
+      "done_reason": "STOP",
+      "model_version": "gemini-3.5-flash-lite",
+      "response_id": "f3sga5iXC_nB5usPh6iyiAs",
+      "create_time": "2026-12-14T23:27:59.183192+00:00",
+      "traffic_type": "ON_DEMAND",
+      "bloqueo": null,
+      "costo_usd_estimado": 0.0006975
+     },
+     "latencia_ms": 1072.951
+    }
+   ],
+   "llm_costo": {
+    "gpu": null,
+    "gpu_reposo": null,
+    "cpu_ram": {
+     "ollama": null,
+     "java": null,
+     "nucleos": 4,
+     "intervalo_ms": 200
+    },
+    "avisos": [
+     "nvidia-smi no disponible: metricas de GPU en null",
+     "no se encontraron procesos cuyo nombre empiece por 'ollama'"
+    ],
+    "vram_modelo_bytes": null
+   },
+   "marcas_tiempo": {
+    "llamada_inicio_epoch_ms": 1797290878366,
+    "latencia_inicio_epoch_ms": 1797290879082,
+    "latencia_fin_epoch_ms": 1797290880155,
+    "llamada_fin_epoch_ms": 1797290880155
+   },
+   "contexto": {
+    "prueba": "G0",
+    "resumen": "base_pequeno_r01_25"
+   },
+   "llm_fecha_utc": "2026-12-14T23:27:58Z",
+   "llm_modelo_version_respuesta": "gemini-3.5-flash-lite",
+   "llm_tokens_thinking_total": null,
+   "llm_tokens_cache_total": null,
+   "llm_costo_usd_estimado": 0.0006975,
+   "llm_tarifa": {
+    "entrada": 0.3,
+    "entrada_cache": 0.03,
+    "salida": 2.5,
+    "fuente": "https://cloud.google.com/model-garden/pricing (leido 2026-12-14)"
+   }
+  },
+  {
+   "llm_tipo": "gemini",
+   "llm_modelo": "gemini-3.5-flash-lite",
+   "llm_modelo_digest": null,
+   "llm_modelo_detalles": {
+    "proveedor": "vertex_ai",
+    "proyecto": "project-b8a98070-a144-4d83-80f",
+    "ubicacion": "global",
+    "thinking_level": "minimal",
+    "sdk": "google-genai 3.9.0",
+    "nombre_api": "publishers/google/models/gemini-3.5-flash-lite",
+    "version_api": "default",
+    "reintentos_sdk": 0,
+    "timeout_s": 120.0
+   },
+   "llm_ollama_version": null,
+   "llm_temperatura": null,
+   "llm_semilla": 42,
+   "llm_keep_alive": null,
+   "llm_num_ctx": null,
+   "llm_deadline_actual_ms": 5000,
+   "llm_recomendacion": 3500,
+   "llm_deadline_aplicado_ms": 3500,
+   "llm_justificacion": "La duracion mediana de las negociaciones es de aproximadamente 3509 ms y en los tramos 2 y 3 el porcentaje de llegada al deadline es inferior al 1 por ciento, lo que indica que reducir el deadline a 3500 ms agilizara el proceso de planificacion sin perjudicar la recepcion de propuestas validas.",
+   "llm_uso_respaldo": false,
+   "llm_motivo_respaldo": null,
+   "llm_avisos": [
+    "temperatura no configurable: el modelo ignora temperature/top_p/top_k y usa temperature=1.0, top_p=0.95, top_k=64 (documentacion oficial de Gemini 3.5 Flash-Lite)"
+   ],
+   "llm_limites": {
+    "minimo_ms": 2001,
+    "techo_ms": 15000,
+    "tolerancia_ms": 10,
+    "tope_negociacion_min": null
+   },
+   "llm_latencia_ms": 966.465,
+   "llm_n_intentos": 1,
+   "llm_n_reintentos": 0,
+   "llm_tiempo_total_intentos_ms": 966.363,
+   "llm_rechazos_sobre_techo": 0,
+   "llm_rechazos_bajo_minimo": 0,
+   "llm_rechazos_por_motivo": {},
+   "llm_ollama": {
+    "total_ms": 966.303,
+    "carga_ms": null,
+    "eval_prompt_ms": null,
+    "generacion_ms": null,
+    "tokens_prompt": 1655,
+    "tokens_generados": 97,
+    "tokens_thinking": null,
+    "tokens_cache": null,
+    "tokens_total": 1752,
+    "tokens_por_s": null,
+    "done_reason": "STOP",
+    "model_version": "gemini-3.5-flash-lite",
+    "response_id": "gHsga8HNDeaJ5usPkuPHmAs",
+    "create_time": "2026-12-14T23:28:00.222913+00:00",
+    "traffic_type": "ON_DEMAND",
+    "bloqueo": null,
+    "costo_usd_estimado": 0.000739
+   },
+   "llm_tokens_prompt_total": 1655,
+   "llm_tokens_generados_total": 97,
+   "llm_plantilla_version": "v4",
+   "llm_prompt": "Debes recomendar un valor para el parametro DEADLINE_MS de un sistema multiagente que genera el plan inicial de una mina a cielo abierto. Palas y camiones negocian las cargas con el protocolo Contract Net.\n\nObjetivo: un mejor plan es el que transporta mas toneladas a destino dentro del turno de 6 horas. Un plan en que una pala tiene dos cargas superpuestas no es valido.\n\nQue es DEADLINE_MS, segun el codigo del sistema:\n- Cada negociacion la inicia una pala: envia una convocatoria (CFP) a los camiones con una hora limite igual a la hora de inicio mas DEADLINE_MS (en milisegundos).\n- La pala decide apenas recibe respuesta de todos los camiones o, si no, cuando se cumple la hora limite.\n- Cada camion revisa sus convocatorias una vez por segundo y responde una convocatoria cuando faltan 2000 ms o menos para su hora limite.\n- El valor vigente es 5000 ms.\n\nResumen de los registros de la negociacion (JSON). Los porcentajes se calculan sobre las negociaciones vistas. pct_llega_deadline: porcentaje de negociaciones en que la pala espero hasta su hora limite porque no recibio respuesta de todos los camiones antes (duracion >= deadline_ms - 10 ms). pct_todos_responden_sin_propuesta_valida: porcentaje de negociaciones en que todos los camiones respondieron antes de la hora limite y ninguno envio una propuesta valida (con hora igual o posterior a la ofrecida por la pala). No indica falta de tiempo: en esas negociaciones todos los camiones alcanzaron a responder. \"tramos\" divide las negociaciones vistas, en el orden en que terminaron, en partes de igual tamano. El bloque \"plan\" trae cifras del plan terminado, copiadas del sistema, y vale null mientras la negociacion sigue en curso:\n{\"version_resumen\":3,\"fuente\":\"crudo\",\"deadline_ms\":5000,\"escenario\":{\"archivo\":\"datosShovelTrucksMediano.owl\",\"palas\":10,\"camiones\":50},\"parametros_negociacion\":{\"deadline_ms\":5000,\"umbral_confirmacion_ms\":60000,\"prob_disconfirm\":0.5,\"peso_espera_pala\":2,\"peso_viaje_vacio\":1,\"peso_viaje_cargado\":1,\"peso_espera_descarga\":1.5,\"peso_capacidad\":1000,\"paso_reoferta_ms\":60000,\"origen\":{\"deadline_ms\":\"codigo\",\"umbral_confirmacion_ms\":\"codigo\",\"prob_disconfirm\":\"codigo\",\"peso_espera_pala\":\"codigo\",\"peso_viaje_vacio\":\"codigo\",\"peso_viaje_cargado\":\"codigo\",\"peso_espera_descarga\":\"codigo\",\"peso_capacidad\":\"codigo\",\"paso_reoferta_ms\":\"codigo\"}},\"motivo_fin_negociacion\":\"en_curso\",\"plan\":null,\"cobertura\":{\"negociaciones_vistas\":727,\"minutos_transcurridos\":5.2},\"totales\":{\"pct_con_ganador\":24.9,\"pct_todos_responden_sin_propuesta_valida\":60.4,\"pct_llega_deadline\":13.2,\"pct_cierre_deadline\":0.6,\"pct_disconfirm\":8.5,\"pct_refuse_tras_request\":5.6,\"pct_sin_compatibles\":0.0,\"duracion_mediana_ms\":3509,\"duracion_maxima_ms\":5019,\"propuestas_promedio\":8.28,\"por_motivo\":{\"No hubieron propuestas\":439,\"deadline cumplido. No hubieron propuestas\":4,\"recibi Disconfirm\":62,\"recibi inform. ganador acepto\":181,\"recibi refuse despues de request\":41}},\"tramos\":[{\"tramo\":1,\"negociaciones\":242,\"pct_con_ganador\":27.3,\"pct_todos_responden_sin_propuesta_valida\":31.4,\"pct_llega_deadline\":38.8,\"pct_cierre_deadline\":0.8,\"pct_disconfirm\":24.8,\"duracion_mediana_ms\":3382},{\"tramo\":2,\"negociaciones\":242,\"pct_con_ganador\":22.7,\"pct_todos_responden_sin_propuesta_valida\":75.2,\"pct_llega_deadline\":0.4,\"pct_cierre_deadline\":0.4,\"pct_disconfirm\":0.8,\"duracion_mediana_ms\":3451.5},{\"tramo\":3,\"negociaciones\":243,\"pct_con_ganador\":24.7,\"pct_todos_responden_sin_propuesta_valida\":74.5,\"pct_llega_deadline\":0.4,\"pct_cierre_deadline\":0.4,\"pct_disconfirm\":0.0,\"duracion_mediana_ms\":3587}],\"por_pala\":{\"PA01\":{\"negociaciones\":73,\"pct_con_ganador\":9.6,\"pct_llega_deadline\":13.7},\"PA02\":{\"negociaciones\":73,\"pct_con_ganador\":5.5,\"pct_llega_deadline\":12.3},\"PA03\":{\"negociaciones\":73,\"pct_con_ganador\":79.5,\"pct_llega_deadline\":12.3},\"PA04\":{\"negociaciones\":73,\"pct_con_ganador\":8.2,\"pct_llega_deadline\":12.3},\"PA05\":{\"negociaciones\":72,\"pct_con_ganador\":2.8,\"pct_llega_deadline\":16.7},\"PA06\":{\"negociaciones\":73,\"pct_con_ganador\":0.0,\"pct_llega_deadline\":12.3},\"PA07\":{\"negociaciones\":72,\"pct_con_ganador\":13.9,\"pct_llega_deadline\":13.9},\"PA08\":{\"negociaciones\":74,\"pct_con_ganador\":97.3,\"pct_llega_deadline\":9.5},\"PA09\":{\"negociaciones\":72,\"pct_con_ganador\":27.8,\"pct_llega_deadline\":13.9},\"PA10\":{\"negociaciones\":72,\"pct_con_ganador\":2.8,\"pct_llega_deadline\":15.3}},\"mensajes\":null,\"ultimas_filas\":[]}\n\nIntervalo permitido: un numero entero de milisegundos entre 2001 y 15000, ambos incluidos.\n\nResponde solo con un objeto JSON con esta forma, sin texto adicional:\n{\"deadline_ms\": <entero>, \"justificacion\": \"<texto breve>\"}\n",
+   "llm_intentos": [
+    {
+     "n": 1,
+     "inicio_epoch_ms": 1797290880160,
+     "prompt": "Debes recomendar un valor para el parametro DEADLINE_MS de un sistema multiagente que genera el plan inicial de una mina a cielo abierto. Palas y camiones negocian las cargas con el protocolo Contract Net.\n\nObjetivo: un mejor plan es el que transporta mas toneladas a destino dentro del turno de 6 horas. Un plan en que una pala tiene dos cargas superpuestas no es valido.\n\nQue es DEADLINE_MS, segun el codigo del sistema:\n- Cada negociacion la inicia una pala: envia una convocatoria (CFP) a los camiones con una hora limite igual a la hora de inicio mas DEADLINE_MS (en milisegundos).\n- La pala decide apenas recibe respuesta de todos los camiones o, si no, cuando se cumple la hora limite.\n- Cada camion revisa sus convocatorias una vez por segundo y responde una convocatoria cuando faltan 2000 ms o menos para su hora limite.\n- El valor vigente es 5000 ms.\n\nResumen de los registros de la negociacion (JSON). Los porcentajes se calculan sobre las negociaciones vistas. pct_llega_deadline: porcentaje de negociaciones en que la pala espero hasta su hora limite porque no recibio respuesta de todos los camiones antes (duracion >= deadline_ms - 10 ms). pct_todos_responden_sin_propuesta_valida: porcentaje de negociaciones en que todos los camiones respondieron antes de la hora limite y ninguno envio una propuesta valida (con hora igual o posterior a la ofrecida por la pala). No indica falta de tiempo: en esas negociaciones todos los camiones alcanzaron a responder. \"tramos\" divide las negociaciones vistas, en el orden en que terminaron, en partes de igual tamano. El bloque \"plan\" trae cifras del plan terminado, copiadas del sistema, y vale null mientras la negociacion sigue en curso:\n{\"version_resumen\":3,\"fuente\":\"crudo\",\"deadline_ms\":5000,\"escenario\":{\"archivo\":\"datosShovelTrucksMediano.owl\",\"palas\":10,\"camiones\":50},\"parametros_negociacion\":{\"deadline_ms\":5000,\"umbral_confirmacion_ms\":60000,\"prob_disconfirm\":0.5,\"peso_espera_pala\":2,\"peso_viaje_vacio\":1,\"peso_viaje_cargado\":1,\"peso_espera_descarga\":1.5,\"peso_capacidad\":1000,\"paso_reoferta_ms\":60000,\"origen\":{\"deadline_ms\":\"codigo\",\"umbral_confirmacion_ms\":\"codigo\",\"prob_disconfirm\":\"codigo\",\"peso_espera_pala\":\"codigo\",\"peso_viaje_vacio\":\"codigo\",\"peso_viaje_cargado\":\"codigo\",\"peso_espera_descarga\":\"codigo\",\"peso_capacidad\":\"codigo\",\"paso_reoferta_ms\":\"codigo\"}},\"motivo_fin_negociacion\":\"en_curso\",\"plan\":null,\"cobertura\":{\"negociaciones_vistas\":727,\"minutos_transcurridos\":5.2},\"totales\":{\"pct_con_ganador\":24.9,\"pct_todos_responden_sin_propuesta_valida\":60.4,\"pct_llega_deadline\":13.2,\"pct_cierre_deadline\":0.6,\"pct_disconfirm\":8.5,\"pct_refuse_tras_request\":5.6,\"pct_sin_compatibles\":0.0,\"duracion_mediana_ms\":3509,\"duracion_maxima_ms\":5019,\"propuestas_promedio\":8.28,\"por_motivo\":{\"No hubieron propuestas\":439,\"deadline cumplido. No hubieron propuestas\":4,\"recibi Disconfirm\":62,\"recibi inform. ganador acepto\":181,\"recibi refuse despues de request\":41}},\"tramos\":[{\"tramo\":1,\"negociaciones\":242,\"pct_con_ganador\":27.3,\"pct_todos_responden_sin_propuesta_valida\":31.4,\"pct_llega_deadline\":38.8,\"pct_cierre_deadline\":0.8,\"pct_disconfirm\":24.8,\"duracion_mediana_ms\":3382},{\"tramo\":2,\"negociaciones\":242,\"pct_con_ganador\":22.7,\"pct_todos_responden_sin_propuesta_valida\":75.2,\"pct_llega_deadline\":0.4,\"pct_cierre_deadline\":0.4,\"pct_disconfirm\":0.8,\"duracion_mediana_ms\":3451.5},{\"tramo\":3,\"negociaciones\":243,\"pct_con_ganador\":24.7,\"pct_todos_responden_sin_propuesta_valida\":74.5,\"pct_llega_deadline\":0.4,\"pct_cierre_deadline\":0.4,\"pct_disconfirm\":0.0,\"duracion_mediana_ms\":3587}],\"por_pala\":{\"PA01\":{\"negociaciones\":73,\"pct_con_ganador\":9.6,\"pct_llega_deadline\":13.7},\"PA02\":{\"negociaciones\":73,\"pct_con_ganador\":5.5,\"pct_llega_deadline\":12.3},\"PA03\":{\"negociaciones\":73,\"pct_con_ganador\":79.5,\"pct_llega_deadline\":12.3},\"PA04\":{\"negociaciones\":73,\"pct_con_ganador\":8.2,\"pct_llega_deadline\":12.3},\"PA05\":{\"negociaciones\":72,\"pct_con_ganador\":2.8,\"pct_llega_deadline\":16.7},\"PA06\":{\"negociaciones\":73,\"pct_con_ganador\":0.0,\"pct_llega_deadline\":12.3},\"PA07\":{\"negociaciones\":72,\"pct_con_ganador\":13.9,\"pct_llega_deadline\":13.9},\"PA08\":{\"negociaciones\":74,\"pct_con_ganador\":97.3,\"pct_llega_deadline\":9.5},\"PA09\":{\"negociaciones\":72,\"pct_con_ganador\":27.8,\"pct_llega_deadline\":13.9},\"PA10\":{\"negociaciones\":72,\"pct_con_ganador\":2.8,\"pct_llega_deadline\":15.3}},\"mensajes\":null,\"ultimas_filas\":[]}\n\nIntervalo permitido: un numero entero de milisegundos entre 2001 y 15000, ambos incluidos.\n\nResponde solo con un objeto JSON con esta forma, sin texto adicional:\n{\"deadline_ms\": <entero>, \"justificacion\": \"<texto breve>\"}\n",
+     "respuesta_cruda": "{\n  \"deadline_ms\": 3500,\n  \"justificacion\": \"La duracion mediana de las negociaciones es de aproximadamente 3509 ms y en los tramos 2 y 3 el porcentaje de llegada al deadline es inferior al 1 por ciento, lo que indica que reducir el deadline a 3500 ms agilizara el proceso de planificacion sin perjudicar la recepcion de propuestas validas.\"\n}",
+     "valor": 3500,
+     "error": null,
+     "motivo": null,
+     "ollama": {
+      "total_ms": 966.303,
+      "carga_ms": null,
+      "eval_prompt_ms": null,
+      "generacion_ms": null,
+      "tokens_prompt": 1655,
+      "tokens_generados": 97,
+      "tokens_thinking": null,
+      "tokens_cache": null,
+      "tokens_total": 1752,
+      "tokens_por_s": null,
+      "done_reason": "STOP",
+      "model_version": "gemini-3.5-flash-lite",
+      "response_id": "gHsga8HNDeaJ5usPkuPHmAs",
+      "create_time": "2026-12-14T23:28:00.222913+00:00",
+      "traffic_type": "ON_DEMAND",
+      "bloqueo": null,
+      "costo_usd_estimado": 0.000739
+     },
+     "latencia_ms": 966.363
+    }
+   ],
+   "llm_costo": {
+    "gpu": null,
+    "gpu_reposo": null,
+    "cpu_ram": {
+     "ollama": null,
+     "java": null,
+     "nucleos": 4,
+     "intervalo_ms": 200
+    },
+    "avisos": [
+     "nvidia-smi no disponible: metricas de GPU en null",
+     "no se encontraron procesos cuyo nombre empiece por 'ollama'"
+    ],
+    "vram_modelo_bytes": null
+   },
+   "marcas_tiempo": {
+    "llamada_inicio_epoch_ms": 1797290880156,
+    "latencia_inicio_epoch_ms": 1797290880160,
+    "latencia_fin_epoch_ms": 1797290881127,
+    "llamada_fin_epoch_ms": 1797290881127
+   },
+   "contexto": {
+    "prueba": "G0",
+    "resumen": "base_mediano_r01_25"
+   },
+   "llm_fecha_utc": "2026-12-14T23:28:00Z",
+   "llm_modelo_version_respuesta": "gemini-3.5-flash-lite",
+   "llm_tokens_thinking_total": null,
+   "llm_tokens_cache_total": null,
+   "llm_costo_usd_estimado": 0.000739,
+   "llm_tarifa": {
+    "entrada": 0.3,
+    "entrada_cache": 0.03,
+    "salida": 2.5,
+    "fuente": "https://cloud.google.com/model-garden/pricing (leido 2026-12-14)"
+   }
+  },
+  {
+   "llm_tipo": "gemini",
+   "llm_modelo": "gemini-3.5-flash-lite",
+   "llm_modelo_digest": null,
+   "llm_modelo_detalles": {
+    "proveedor": "vertex_ai",
+    "proyecto": "project-b8a98070-a144-4d83-80f",
+    "ubicacion": "global",
+    "thinking_level": "minimal",
+    "sdk": "google-genai 3.9.0",
+    "nombre_api": "publishers/google/models/gemini-3.5-flash-lite",
+    "version_api": "default",
+    "reintentos_sdk": 0,
+    "timeout_s": 120.0
+   },
+   "llm_ollama_version": null,
+   "llm_temperatura": null,
+   "llm_semilla": 42,
+   "llm_keep_alive": null,
+   "llm_num_ctx": null,
+   "llm_deadline_actual_ms": 5000,
+   "llm_recomendacion": 3000,
+   "llm_deadline_aplicado_ms": 3000,
+   "llm_justificacion": "La duracion mediana de las negociaciones es de aproximadamente 3993 ms y en el tramo final la mayoria de los camiones responde antes del limite, alcanzando un pct_llega_deadline muy bajo (1.1%). Reducir el deadline a 3000 ms agiliza el proceso de contratacion sin afectar negativamente las respuestas validas.",
+   "llm_uso_respaldo": false,
+   "llm_motivo_respaldo": null,
+   "llm_avisos": [
+    "temperatura no configurable: el modelo ignora temperature/top_p/top_k y usa temperature=1.0, top_p=0.95, top_k=64 (documentacion oficial de Gemini 3.5 Flash-Lite)"
+   ],
+   "llm_limites": {
+    "minimo_ms": 2001,
+    "techo_ms": 15000,
+    "tolerancia_ms": 10,
+    "tope_negociacion_min": null
+   },
+   "llm_latencia_ms": 1067.555,
+   "llm_n_intentos": 1,
+   "llm_n_reintentos": 0,
+   "llm_tiempo_total_intentos_ms": 1067.417,
+   "llm_rechazos_sobre_techo": 0,
+   "llm_rechazos_bajo_minimo": 0,
+   "llm_rechazos_por_motivo": {},
+   "llm_ollama": {
+    "total_ms": 1067.363,
+    "carga_ms": null,
+    "eval_prompt_ms": null,
+    "generacion_ms": null,
+    "tokens_prompt": 1839,
+    "tokens_generados": 103,
+    "tokens_thinking": null,
+    "tokens_cache": null,
+    "tokens_total": 1942,
+    "tokens_por_s": null,
+    "done_reason": "STOP",
+    "model_version": "gemini-3.5-flash-lite",
+    "response_id": "gXsga52wC_bA5usPvdrbsQU",
+    "create_time": "2026-12-14T23:28:01.186397+00:00",
+    "traffic_type": "ON_DEMAND",
+    "bloqueo": null,
+    "costo_usd_estimado": 0.0008092
+   },
+   "llm_tokens_prompt_total": 1839,
+   "llm_tokens_generados_total": 103,
+   "llm_plantilla_version": "v4",
+   "llm_prompt": "Debes recomendar un valor para el parametro DEADLINE_MS de un sistema multiagente que genera el plan inicial de una mina a cielo abierto. Palas y camiones negocian las cargas con el protocolo Contract Net.\n\nObjetivo: un mejor plan es el que transporta mas toneladas a destino dentro del turno de 6 horas. Un plan en que una pala tiene dos cargas superpuestas no es valido.\n\nQue es DEADLINE_MS, segun el codigo del sistema:\n- Cada negociacion la inicia una pala: envia una convocatoria (CFP) a los camiones con una hora limite igual a la hora de inicio mas DEADLINE_MS (en milisegundos).\n- La pala decide apenas recibe respuesta de todos los camiones o, si no, cuando se cumple la hora limite.\n- Cada camion revisa sus convocatorias una vez por segundo y responde una convocatoria cuando faltan 2000 ms o menos para su hora limite.\n- El valor vigente es 5000 ms.\n\nResumen de los registros de la negociacion (JSON). Los porcentajes se calculan sobre las negociaciones vistas. pct_llega_deadline: porcentaje de negociaciones en que la pala espero hasta su hora limite porque no recibio respuesta de todos los camiones antes (duracion >= deadline_ms - 10 ms). pct_todos_responden_sin_propuesta_valida: porcentaje de negociaciones en que todos los camiones respondieron antes de la hora limite y ninguno envio una propuesta valida (con hora igual o posterior a la ofrecida por la pala). No indica falta de tiempo: en esas negociaciones todos los camiones alcanzaron a responder. \"tramos\" divide las negociaciones vistas, en el orden en que terminaron, en partes de igual tamano. El bloque \"plan\" trae cifras del plan terminado, copiadas del sistema, y vale null mientras la negociacion sigue en curso:\n{\"version_resumen\":3,\"fuente\":\"crudo\",\"deadline_ms\":5000,\"escenario\":{\"archivo\":\"datosShovelTrucksGrande_original.owl\",\"palas\":15,\"camiones\":105},\"parametros_negociacion\":{\"deadline_ms\":5000,\"umbral_confirmacion_ms\":60000,\"prob_disconfirm\":0.5,\"peso_espera_pala\":2,\"peso_viaje_vacio\":1,\"peso_viaje_cargado\":1,\"peso_espera_descarga\":1.5,\"peso_capacidad\":1000,\"paso_reoferta_ms\":60000,\"origen\":{\"deadline_ms\":\"codigo\",\"umbral_confirmacion_ms\":\"codigo\",\"prob_disconfirm\":\"codigo\",\"peso_espera_pala\":\"codigo\",\"peso_viaje_vacio\":\"codigo\",\"peso_viaje_cargado\":\"codigo\",\"peso_espera_descarga\":\"codigo\",\"peso_capacidad\":\"codigo\",\"paso_reoferta_ms\":\"codigo\"}},\"motivo_fin_negociacion\":\"en_curso\",\"plan\":null,\"cobertura\":{\"negociaciones_vistas\":1075,\"minutos_transcurridos\":5.5},\"totales\":{\"pct_con_ganador\":27.3,\"pct_todos_responden_sin_propuesta_valida\":43.5,\"pct_llega_deadline\":20.0,\"pct_cierre_deadline\":1.1,\"pct_disconfirm\":11.7,\"pct_refuse_tras_request\":16.3,\"pct_sin_compatibles\":0.0,\"duracion_mediana_ms\":3993,\"duracion_maxima_ms\":5031,\"propuestas_promedio\":23.52,\"por_motivo\":{\"No hubieron propuestas\":468,\"deadline cumplido. No hubieron propuestas\":12,\"recibi Disconfirm\":126,\"recibi inform. ganador acepto\":294,\"recibi refuse despues de request\":175}},\"tramos\":[{\"tramo\":1,\"negociaciones\":358,\"pct_con_ganador\":27.9,\"pct_todos_responden_sin_propuesta_valida\":0.0,\"pct_llega_deadline\":47.5,\"pct_cierre_deadline\":0.0,\"pct_disconfirm\":30.7,\"duracion_mediana_ms\":3837.5},{\"tramo\":2,\"negociaciones\":358,\"pct_con_ganador\":24.3,\"pct_todos_responden_sin_propuesta_valida\":62.0,\"pct_llega_deadline\":11.5,\"pct_cierre_deadline\":3.4,\"pct_disconfirm\":3.6,\"duracion_mediana_ms\":3974},{\"tramo\":3,\"negociaciones\":359,\"pct_con_ganador\":29.8,\"pct_todos_responden_sin_propuesta_valida\":68.5,\"pct_llega_deadline\":1.1,\"pct_cierre_deadline\":0.0,\"pct_disconfirm\":0.8,\"duracion_mediana_ms\":3998}],\"por_pala\":{\"PA01\":{\"negociaciones\":75,\"pct_con_ganador\":2.7,\"pct_llega_deadline\":14.7},\"PA02\":{\"negociaciones\":72,\"pct_con_ganador\":12.5,\"pct_llega_deadline\":22.2},\"PA03\":{\"negociaciones\":71,\"pct_con_ganador\":78.9,\"pct_llega_deadline\":15.5},\"PA04\":{\"negociaciones\":68,\"pct_con_ganador\":48.5,\"pct_llega_deadline\":25.0},\"PA05\":{\"negociaciones\":73,\"pct_con_ganador\":11.0,\"pct_llega_deadline\":17.8},\"PA06\":{\"negociaciones\":75,\"pct_con_ganador\":1.3,\"pct_llega_deadline\":14.7},\"PA07\":{\"negociaciones\":71,\"pct_con_ganador\":7.0,\"pct_llega_deadline\":25.4},\"PA08\":{\"negociaciones\":70,\"pct_con_ganador\":75.7,\"pct_llega_deadline\":21.4},\"PA09\":{\"negociaciones\":72,\"pct_con_ganador\":4.2,\"pct_llega_deadline\":20.8},\"PA10\":{\"negociaciones\":74,\"pct_con_ganador\":35.1,\"pct_llega_deadline\":14.9},\"PA13\":{\"negociaciones\":74,\"pct_con_ganador\":0.0,\"pct_llega_deadline\":14.9},\"PA14\":{\"negociaciones\":72,\"pct_con_ganador\":6.9,\"pct_llega_deadline\":22.2},\"PA15\":{\"negociaciones\":69,\"pct_con_ganador\":79.7,\"pct_llega_deadline\":18.8},\"PA20\":{\"negociaciones\":67,\"pct_con_ganador\":47.8,\"pct_llega_deadline\":32.8},\"PA21\":{\"negociaciones\":72,\"pct_con_ganador\":8.3,\"pct_llega_deadline\":20.8}},\"mensajes\":null,\"ultimas_filas\":[]}\n\nIntervalo permitido: un numero entero de milisegundos entre 2001 y 15000, ambos incluidos.\n\nResponde solo con un objeto JSON con esta forma, sin texto adicional:\n{\"deadline_ms\": <entero>, \"justificacion\": \"<texto breve>\"}\n",
+   "llm_intentos": [
+    {
+     "n": 1,
+     "inicio_epoch_ms": 1797290881133,
+     "prompt": "Debes recomendar un valor para el parametro DEADLINE_MS de un sistema multiagente que genera el plan inicial de una mina a cielo abierto. Palas y camiones negocian las cargas con el protocolo Contract Net.\n\nObjetivo: un mejor plan es el que transporta mas toneladas a destino dentro del turno de 6 horas. Un plan en que una pala tiene dos cargas superpuestas no es valido.\n\nQue es DEADLINE_MS, segun el codigo del sistema:\n- Cada negociacion la inicia una pala: envia una convocatoria (CFP) a los camiones con una hora limite igual a la hora de inicio mas DEADLINE_MS (en milisegundos).\n- La pala decide apenas recibe respuesta de todos los camiones o, si no, cuando se cumple la hora limite.\n- Cada camion revisa sus convocatorias una vez por segundo y responde una convocatoria cuando faltan 2000 ms o menos para su hora limite.\n- El valor vigente es 5000 ms.\n\nResumen de los registros de la negociacion (JSON). Los porcentajes se calculan sobre las negociaciones vistas. pct_llega_deadline: porcentaje de negociaciones en que la pala espero hasta su hora limite porque no recibio respuesta de todos los camiones antes (duracion >= deadline_ms - 10 ms). pct_todos_responden_sin_propuesta_valida: porcentaje de negociaciones en que todos los camiones respondieron antes de la hora limite y ninguno envio una propuesta valida (con hora igual o posterior a la ofrecida por la pala). No indica falta de tiempo: en esas negociaciones todos los camiones alcanzaron a responder. \"tramos\" divide las negociaciones vistas, en el orden en que terminaron, en partes de igual tamano. El bloque \"plan\" trae cifras del plan terminado, copiadas del sistema, y vale null mientras la negociacion sigue en curso:\n{\"version_resumen\":3,\"fuente\":\"crudo\",\"deadline_ms\":5000,\"escenario\":{\"archivo\":\"datosShovelTrucksGrande_original.owl\",\"palas\":15,\"camiones\":105},\"parametros_negociacion\":{\"deadline_ms\":5000,\"umbral_confirmacion_ms\":60000,\"prob_disconfirm\":0.5,\"peso_espera_pala\":2,\"peso_viaje_vacio\":1,\"peso_viaje_cargado\":1,\"peso_espera_descarga\":1.5,\"peso_capacidad\":1000,\"paso_reoferta_ms\":60000,\"origen\":{\"deadline_ms\":\"codigo\",\"umbral_confirmacion_ms\":\"codigo\",\"prob_disconfirm\":\"codigo\",\"peso_espera_pala\":\"codigo\",\"peso_viaje_vacio\":\"codigo\",\"peso_viaje_cargado\":\"codigo\",\"peso_espera_descarga\":\"codigo\",\"peso_capacidad\":\"codigo\",\"paso_reoferta_ms\":\"codigo\"}},\"motivo_fin_negociacion\":\"en_curso\",\"plan\":null,\"cobertura\":{\"negociaciones_vistas\":1075,\"minutos_transcurridos\":5.5},\"totales\":{\"pct_con_ganador\":27.3,\"pct_todos_responden_sin_propuesta_valida\":43.5,\"pct_llega_deadline\":20.0,\"pct_cierre_deadline\":1.1,\"pct_disconfirm\":11.7,\"pct_refuse_tras_request\":16.3,\"pct_sin_compatibles\":0.0,\"duracion_mediana_ms\":3993,\"duracion_maxima_ms\":5031,\"propuestas_promedio\":23.52,\"por_motivo\":{\"No hubieron propuestas\":468,\"deadline cumplido. No hubieron propuestas\":12,\"recibi Disconfirm\":126,\"recibi inform. ganador acepto\":294,\"recibi refuse despues de request\":175}},\"tramos\":[{\"tramo\":1,\"negociaciones\":358,\"pct_con_ganador\":27.9,\"pct_todos_responden_sin_propuesta_valida\":0.0,\"pct_llega_deadline\":47.5,\"pct_cierre_deadline\":0.0,\"pct_disconfirm\":30.7,\"duracion_mediana_ms\":3837.5},{\"tramo\":2,\"negociaciones\":358,\"pct_con_ganador\":24.3,\"pct_todos_responden_sin_propuesta_valida\":62.0,\"pct_llega_deadline\":11.5,\"pct_cierre_deadline\":3.4,\"pct_disconfirm\":3.6,\"duracion_mediana_ms\":3974},{\"tramo\":3,\"negociaciones\":359,\"pct_con_ganador\":29.8,\"pct_todos_responden_sin_propuesta_valida\":68.5,\"pct_llega_deadline\":1.1,\"pct_cierre_deadline\":0.0,\"pct_disconfirm\":0.8,\"duracion_mediana_ms\":3998}],\"por_pala\":{\"PA01\":{\"negociaciones\":75,\"pct_con_ganador\":2.7,\"pct_llega_deadline\":14.7},\"PA02\":{\"negociaciones\":72,\"pct_con_ganador\":12.5,\"pct_llega_deadline\":22.2},\"PA03\":{\"negociaciones\":71,\"pct_con_ganador\":78.9,\"pct_llega_deadline\":15.5},\"PA04\":{\"negociaciones\":68,\"pct_con_ganador\":48.5,\"pct_llega_deadline\":25.0},\"PA05\":{\"negociaciones\":73,\"pct_con_ganador\":11.0,\"pct_llega_deadline\":17.8},\"PA06\":{\"negociaciones\":75,\"pct_con_ganador\":1.3,\"pct_llega_deadline\":14.7},\"PA07\":{\"negociaciones\":71,\"pct_con_ganador\":7.0,\"pct_llega_deadline\":25.4},\"PA08\":{\"negociaciones\":70,\"pct_con_ganador\":75.7,\"pct_llega_deadline\":21.4},\"PA09\":{\"negociaciones\":72,\"pct_con_ganador\":4.2,\"pct_llega_deadline\":20.8},\"PA10\":{\"negociaciones\":74,\"pct_con_ganador\":35.1,\"pct_llega_deadline\":14.9},\"PA13\":{\"negociaciones\":74,\"pct_con_ganador\":0.0,\"pct_llega_deadline\":14.9},\"PA14\":{\"negociaciones\":72,\"pct_con_ganador\":6.9,\"pct_llega_deadline\":22.2},\"PA15\":{\"negociaciones\":69,\"pct_con_ganador\":79.7,\"pct_llega_deadline\":18.8},\"PA20\":{\"negociaciones\":67,\"pct_con_ganador\":47.8,\"pct_llega_deadline\":32.8},\"PA21\":{\"negociaciones\":72,\"pct_con_ganador\":8.3,\"pct_llega_deadline\":20.8}},\"mensajes\":null,\"ultimas_filas\":[]}\n\nIntervalo permitido: un numero entero de milisegundos entre 2001 y 15000, ambos incluidos.\n\nResponde solo con un objeto JSON con esta forma, sin texto adicional:\n{\"deadline_ms\": <entero>, \"justificacion\": \"<texto breve>\"}\n",
+     "respuesta_cruda": "{\n  \"deadline_ms\": 3000,\n  \"justificacion\": \"La duracion mediana de las negociaciones es de aproximadamente 3993 ms y en el tramo final la mayoria de los camiones responde antes del limite, alcanzando un pct_llega_deadline muy bajo (1.1%). Reducir el deadline a 3000 ms agiliza el proceso de contratacion sin afectar negativamente las respuestas validas.\"\n}",
+     "valor": 3000,
+     "error": null,
+     "motivo": null,
+     "ollama": {
+      "total_ms": 1067.363,
+      "carga_ms": null,
+      "eval_prompt_ms": null,
+      "generacion_ms": null,
+      "tokens_prompt": 1839,
+      "tokens_generados": 103,
+      "tokens_thinking": null,
+      "tokens_cache": null,
+      "tokens_total": 1942,
+      "tokens_por_s": null,
+      "done_reason": "STOP",
+      "model_version": "gemini-3.5-flash-lite",
+      "response_id": "gXsga52wC_bA5usPvdrbsQU",
+      "create_time": "2026-12-14T23:28:01.186397+00:00",
+      "traffic_type": "ON_DEMAND",
+      "bloqueo": null,
+      "costo_usd_estimado": 0.0008092
+     },
+     "latencia_ms": 1067.417
+    }
+   ],
+   "llm_costo": {
+    "gpu": null,
+    "gpu_reposo": null,
+    "cpu_ram": {
+     "ollama": null,
+     "java": null,
+     "nucleos": 4,
+     "intervalo_ms": 200
+    },
+    "avisos": [
+     "nvidia-smi no disponible: metricas de GPU en null",
+     "no se encontraron procesos cuyo nombre empiece por 'ollama'"
+    ],
+    "vram_modelo_bytes": null
+   },
+   "marcas_tiempo": {
+    "llamada_inicio_epoch_ms": 1797290881128,
+    "latencia_inicio_epoch_ms": 1797290881133,
+    "latencia_fin_epoch_ms": 1797290882200,
+    "llamada_fin_epoch_ms": 1797290882201
+   },
+   "contexto": {
+    "prueba": "G0",
+    "resumen": "base_grande_r01_25"
+   },
+   "llm_fecha_utc": "2026-12-14T23:28:01Z",
+   "llm_modelo_version_respuesta": "gemini-3.5-flash-lite",
+   "llm_tokens_thinking_total": null,
+   "llm_tokens_cache_total": null,
+   "llm_costo_usd_estimado": 0.0008092,
+   "llm_tarifa": {
+    "entrada": 0.3,
+    "entrada_cache": 0.03,
+    "salida": 2.5,
+    "fuente": "https://cloud.google.com/model-garden/pricing (leido 2026-12-14)"
+   }
+  },
+  {
+   "llm_tipo": "gemini",
+   "llm_modelo": "gemini-3.5-flash-lite",
+   "llm_modelo_digest": null,
+   "llm_modelo_detalles": {
+    "proveedor": "vertex_ai",
+    "proyecto": "project-b8a98070-a144-4d83-80f",
+    "ubicacion": "global",
+    "thinking_level": "minimal",
+    "sdk": "google-genai 3.9.0",
+    "nombre_api": "publishers/google/models/gemini-3.5-flash-lite",
+    "version_api": "default",
+    "reintentos_sdk": 0,
+    "timeout_s": 120.0
+   },
+   "llm_ollama_version": null,
+   "llm_temperatura": null,
+   "llm_semilla": 42,
+   "llm_keep_alive": null,
+   "llm_num_ctx": null,
+   "llm_deadline_actual_ms": 5000,
+   "llm_recomendacion": 3000,
+   "llm_deadline_aplicado_ms": 3000,
+   "llm_justificacion": "El valor vigente es 5000 ms y la duracion mediana de las negociaciones es de 3728.5 ms, mientras que el 92.6% de las veces todos los camiones responden sin propuesta valida antes del deadline sin agotar el tiempo. Reducir el deadline a 3000 ms agilizara la formacion del plan sin afectar la tasa de exito.",
+   "llm_uso_respaldo": false,
+   "llm_motivo_respaldo": null,
+   "llm_avisos": [
+    "temperatura no configurable: el modelo ignora temperature/top_p/top_k y usa temperature=1.0, top_p=0.95, top_k=64 (documentacion oficial de Gemini 3.5 Flash-Lite)"
+   ],
+   "llm_limites": {
+    "minimo_ms": 2001,
+    "techo_ms": 15000,
+    "tolerancia_ms": 10,
+    "tope_negociacion_min": null
+   },
+   "llm_latencia_ms": 948.751,
+   "llm_n_intentos": 1,
+   "llm_n_reintentos": 0,
+   "llm_tiempo_total_intentos_ms": 948.668,
+   "llm_rechazos_sobre_techo": 0,
+   "llm_rechazos_bajo_minimo": 0,
+   "llm_rechazos_por_motivo": {},
+   "llm_ollama": {
+    "total_ms": 948.615,
+    "carga_ms": null,
+    "eval_prompt_ms": null,
+    "generacion_ms": null,
+    "tokens_prompt": 1527,
+    "tokens_generados": 110,
+    "tokens_thinking": null,
+    "tokens_cache": null,
+    "tokens_total": 1637,
+    "tokens_por_s": null,
+    "done_reason": "STOP",
+    "model_version": "gemini-3.5-flash-lite",
+    "response_id": "gnsga5q0D_mK5usP-a-5oAk",
+    "create_time": "2026-12-14T23:28:02.252442+00:00",
+    "traffic_type": "ON_DEMAND",
+    "bloqueo": null,
+    "costo_usd_estimado": 0.0007331
+   },
+   "llm_tokens_prompt_total": 1527,
+   "llm_tokens_generados_total": 110,
+   "llm_plantilla_version": "v4",
+   "llm_prompt": "Debes recomendar un valor para el parametro DEADLINE_MS de un sistema multiagente que genera el plan inicial de una mina a cielo abierto. Palas y camiones negocian las cargas con el protocolo Contract Net.\n\nObjetivo: un mejor plan es el que transporta mas toneladas a destino dentro del turno de 6 horas. Un plan en que una pala tiene dos cargas superpuestas no es valido.\n\nQue es DEADLINE_MS, segun el codigo del sistema:\n- Cada negociacion la inicia una pala: envia una convocatoria (CFP) a los camiones con una hora limite igual a la hora de inicio mas DEADLINE_MS (en milisegundos).\n- La pala decide apenas recibe respuesta de todos los camiones o, si no, cuando se cumple la hora limite.\n- Cada camion revisa sus convocatorias una vez por segundo y responde una convocatoria cuando faltan 2000 ms o menos para su hora limite.\n- El valor vigente es 5000 ms.\n\nResumen de los registros de la negociacion (JSON). Los porcentajes se calculan sobre las negociaciones vistas. pct_llega_deadline: porcentaje de negociaciones en que la pala espero hasta su hora limite porque no recibio respuesta de todos los camiones antes (duracion >= deadline_ms - 10 ms). pct_todos_responden_sin_propuesta_valida: porcentaje de negociaciones en que todos los camiones respondieron antes de la hora limite y ninguno envio una propuesta valida (con hora igual o posterior a la ofrecida por la pala). No indica falta de tiempo: en esas negociaciones todos los camiones alcanzaron a responder. \"tramos\" divide las negociaciones vistas, en el orden en que terminaron, en partes de igual tamano. El bloque \"plan\" trae cifras del plan terminado, copiadas del sistema, y vale null mientras la negociacion sigue en curso:\n{\"version_resumen\":3,\"fuente\":\"crudo\",\"deadline_ms\":5000,\"escenario\":{\"archivo\":\"datosShovelTrucksPequeno.owl\",\"palas\":5,\"camiones\":15},\"parametros_negociacion\":{\"deadline_ms\":5000,\"umbral_confirmacion_ms\":60000,\"prob_disconfirm\":0.5,\"peso_espera_pala\":2,\"peso_viaje_vacio\":1,\"peso_viaje_cargado\":1,\"peso_espera_descarga\":1.5,\"peso_capacidad\":1000,\"paso_reoferta_ms\":60000,\"origen\":{\"deadline_ms\":\"codigo\",\"umbral_confirmacion_ms\":\"codigo\",\"prob_disconfirm\":\"codigo\",\"peso_espera_pala\":\"codigo\",\"peso_viaje_vacio\":\"codigo\",\"peso_viaje_cargado\":\"codigo\",\"peso_espera_descarga\":\"codigo\",\"peso_capacidad\":\"codigo\",\"paso_reoferta_ms\":\"codigo\"}},\"motivo_fin_negociacion\":\"negociacion_completa\",\"plan\":{\"toneladas_descargadas_en_turno\":25752,\"ciclos_planificados_en_turno\":86,\"solapes_total\":0,\"corrida_valida\":true},\"cobertura\":{\"negociaciones_vistas\":1492,\"minutos_transcurridos\":24.4},\"totales\":{\"pct_con_ganador\":5.9,\"pct_todos_responden_sin_propuesta_valida\":92.6,\"pct_llega_deadline\":1.1,\"pct_cierre_deadline\":0.1,\"pct_disconfirm\":0.8,\"pct_refuse_tras_request\":0.7,\"pct_sin_compatibles\":0.0,\"duracion_mediana_ms\":3728.5,\"duracion_maxima_ms\":5006,\"propuestas_promedio\":0.21,\"por_motivo\":{\"No hubieron propuestas\":1381,\"deadline cumplido. No hubieron propuestas\":1,\"recibi Disconfirm\":12,\"recibi inform. ganador acepto\":88,\"recibi refuse despues de request\":10}},\"tramos\":[{\"tramo\":1,\"negociaciones\":497,\"pct_con_ganador\":16.3,\"pct_todos_responden_sin_propuesta_valida\":79.1,\"pct_llega_deadline\":3.2,\"pct_cierre_deadline\":0.2,\"pct_disconfirm\":2.4,\"duracion_mediana_ms\":3561},{\"tramo\":2,\"negociaciones\":497,\"pct_con_ganador\":1.4,\"pct_todos_responden_sin_propuesta_valida\":98.6,\"pct_llega_deadline\":0.0,\"pct_cierre_deadline\":0.0,\"pct_disconfirm\":0.0,\"duracion_mediana_ms\":3804},{\"tramo\":3,\"negociaciones\":498,\"pct_con_ganador\":0.0,\"pct_todos_responden_sin_propuesta_valida\":100.0,\"pct_llega_deadline\":0.0,\"pct_cierre_deadline\":0.0,\"pct_disconfirm\":0.0,\"duracion_mediana_ms\":3817}],\"por_pala\":{\"PA01\":{\"negociaciones\":348,\"pct_con_ganador\":1.1,\"pct_llega_deadline\":0.9},\"PA02\":{\"negociaciones\":349,\"pct_con_ganador\":1.1,\"pct_llega_deadline\":0.9},\"PA03\":{\"negociaciones\":109,\"pct_con_ganador\":70.6,\"pct_llega_deadline\":2.8},\"PA04\":{\"negociaciones\":325,\"pct_con_ganador\":0.3,\"pct_llega_deadline\":0.9},\"PA05\":{\"negociaciones\":361,\"pct_con_ganador\":0.6,\"pct_llega_deadline\":1.1}},\"mensajes\":null,\"ultimas_filas\":[]}\n\nIntervalo permitido: un numero entero de milisegundos entre 2001 y 15000, ambos incluidos.\n\nResponde solo con un objeto JSON con esta forma, sin texto adicional:\n{\"deadline_ms\": <entero>, \"justificacion\": \"<texto breve>\"}\n",
+   "llm_intentos": [
+    {
+     "n": 1,
+     "inicio_epoch_ms": 1797290882206,
+     "prompt": "Debes recomendar un valor para el parametro DEADLINE_MS de un sistema multiagente que genera el plan inicial de una mina a cielo abierto. Palas y camiones negocian las cargas con el protocolo Contract Net.\n\nObjetivo: un mejor plan es el que transporta mas toneladas a destino dentro del turno de 6 horas. Un plan en que una pala tiene dos cargas superpuestas no es valido.\n\nQue es DEADLINE_MS, segun el codigo del sistema:\n- Cada negociacion la inicia una pala: envia una convocatoria (CFP) a los camiones con una hora limite igual a la hora de inicio mas DEADLINE_MS (en milisegundos).\n- La pala decide apenas recibe respuesta de todos los camiones o, si no, cuando se cumple la hora limite.\n- Cada camion revisa sus convocatorias una vez por segundo y responde una convocatoria cuando faltan 2000 ms o menos para su hora limite.\n- El valor vigente es 5000 ms.\n\nResumen de los registros de la negociacion (JSON). Los porcentajes se calculan sobre las negociaciones vistas. pct_llega_deadline: porcentaje de negociaciones en que la pala espero hasta su hora limite porque no recibio respuesta de todos los camiones antes (duracion >= deadline_ms - 10 ms). pct_todos_responden_sin_propuesta_valida: porcentaje de negociaciones en que todos los camiones respondieron antes de la hora limite y ninguno envio una propuesta valida (con hora igual o posterior a la ofrecida por la pala). No indica falta de tiempo: en esas negociaciones todos los camiones alcanzaron a responder. \"tramos\" divide las negociaciones vistas, en el orden en que terminaron, en partes de igual tamano. El bloque \"plan\" trae cifras del plan terminado, copiadas del sistema, y vale null mientras la negociacion sigue en curso:\n{\"version_resumen\":3,\"fuente\":\"crudo\",\"deadline_ms\":5000,\"escenario\":{\"archivo\":\"datosShovelTrucksPequeno.owl\",\"palas\":5,\"camiones\":15},\"parametros_negociacion\":{\"deadline_ms\":5000,\"umbral_confirmacion_ms\":60000,\"prob_disconfirm\":0.5,\"peso_espera_pala\":2,\"peso_viaje_vacio\":1,\"peso_viaje_cargado\":1,\"peso_espera_descarga\":1.5,\"peso_capacidad\":1000,\"paso_reoferta_ms\":60000,\"origen\":{\"deadline_ms\":\"codigo\",\"umbral_confirmacion_ms\":\"codigo\",\"prob_disconfirm\":\"codigo\",\"peso_espera_pala\":\"codigo\",\"peso_viaje_vacio\":\"codigo\",\"peso_viaje_cargado\":\"codigo\",\"peso_espera_descarga\":\"codigo\",\"peso_capacidad\":\"codigo\",\"paso_reoferta_ms\":\"codigo\"}},\"motivo_fin_negociacion\":\"negociacion_completa\",\"plan\":{\"toneladas_descargadas_en_turno\":25752,\"ciclos_planificados_en_turno\":86,\"solapes_total\":0,\"corrida_valida\":true},\"cobertura\":{\"negociaciones_vistas\":1492,\"minutos_transcurridos\":24.4},\"totales\":{\"pct_con_ganador\":5.9,\"pct_todos_responden_sin_propuesta_valida\":92.6,\"pct_llega_deadline\":1.1,\"pct_cierre_deadline\":0.1,\"pct_disconfirm\":0.8,\"pct_refuse_tras_request\":0.7,\"pct_sin_compatibles\":0.0,\"duracion_mediana_ms\":3728.5,\"duracion_maxima_ms\":5006,\"propuestas_promedio\":0.21,\"por_motivo\":{\"No hubieron propuestas\":1381,\"deadline cumplido. No hubieron propuestas\":1,\"recibi Disconfirm\":12,\"recibi inform. ganador acepto\":88,\"recibi refuse despues de request\":10}},\"tramos\":[{\"tramo\":1,\"negociaciones\":497,\"pct_con_ganador\":16.3,\"pct_todos_responden_sin_propuesta_valida\":79.1,\"pct_llega_deadline\":3.2,\"pct_cierre_deadline\":0.2,\"pct_disconfirm\":2.4,\"duracion_mediana_ms\":3561},{\"tramo\":2,\"negociaciones\":497,\"pct_con_ganador\":1.4,\"pct_todos_responden_sin_propuesta_valida\":98.6,\"pct_llega_deadline\":0.0,\"pct_cierre_deadline\":0.0,\"pct_disconfirm\":0.0,\"duracion_mediana_ms\":3804},{\"tramo\":3,\"negociaciones\":498,\"pct_con_ganador\":0.0,\"pct_todos_responden_sin_propuesta_valida\":100.0,\"pct_llega_deadline\":0.0,\"pct_cierre_deadline\":0.0,\"pct_disconfirm\":0.0,\"duracion_mediana_ms\":3817}],\"por_pala\":{\"PA01\":{\"negociaciones\":348,\"pct_con_ganador\":1.1,\"pct_llega_deadline\":0.9},\"PA02\":{\"negociaciones\":349,\"pct_con_ganador\":1.1,\"pct_llega_deadline\":0.9},\"PA03\":{\"negociaciones\":109,\"pct_con_ganador\":70.6,\"pct_llega_deadline\":2.8},\"PA04\":{\"negociaciones\":325,\"pct_con_ganador\":0.3,\"pct_llega_deadline\":0.9},\"PA05\":{\"negociaciones\":361,\"pct_con_ganador\":0.6,\"pct_llega_deadline\":1.1}},\"mensajes\":null,\"ultimas_filas\":[]}\n\nIntervalo permitido: un numero entero de milisegundos entre 2001 y 15000, ambos incluidos.\n\nResponde solo con un objeto JSON con esta forma, sin texto adicional:\n{\"deadline_ms\": <entero>, \"justificacion\": \"<texto breve>\"}\n",
+     "respuesta_cruda": "{\n  \"deadline_ms\": 3000,\n  \"justificacion\": \"El valor vigente es 5000 ms y la duracion mediana de las negociaciones es de 3728.5 ms, mientras que el 92.6% de las veces todos los camiones responden sin propuesta valida antes del deadline sin agotar el tiempo. Reducir el deadline a 3000 ms agilizara la formacion del plan sin afectar la tasa de exito.\"\n}",
+     "valor": 3000,
+     "error": null,
+     "motivo": null,
+     "ollama": {
+      "total_ms": 948.615,
+      "carga_ms": null,
+      "eval_prompt_ms": null,
+      "generacion_ms": null,
+      "tokens_prompt": 1527,
+      "tokens_generados": 110,
+      "tokens_thinking": null,
+      "tokens_cache": null,
+      "tokens_total": 1637,
+      "tokens_por_s": null,
+      "done_reason": "STOP",
+      "model_version": "gemini-3.5-flash-lite",
+      "response_id": "gnsga5q0D_mK5usP-a-5oAk",
+      "create_time": "2026-12-14T23:28:02.252442+00:00",
+      "traffic_type": "ON_DEMAND",
+      "bloqueo": null,
+      "costo_usd_estimado": 0.0007331
+     },
+     "latencia_ms": 948.668
+    }
+   ],
+   "llm_costo": {
+    "gpu": null,
+    "gpu_reposo": null,
+    "cpu_ram": {
+     "ollama": null,
+     "java": null,
+     "nucleos": 4,
+     "intervalo_ms": 200
+    },
+    "avisos": [
+     "nvidia-smi no disponible: metricas de GPU en null",
+     "no se encontraron procesos cuyo nombre empiece por 'ollama'"
+    ],
+    "vram_modelo_bytes": null
+   },
+   "marcas_tiempo": {
+    "llamada_inicio_epoch_ms": 1797290882202,
+    "latencia_inicio_epoch_ms": 1797290882206,
+    "latencia_fin_epoch_ms": 1797290883155,
+    "llamada_fin_epoch_ms": 1797290883155
+   },
+   "contexto": {
+    "prueba": "G0",
+    "resumen": "base_pequeno_r01_completo"
+   },
+   "llm_fecha_utc": "2026-12-14T23:28:02Z",
+   "llm_modelo_version_respuesta": "gemini-3.5-flash-lite",
+   "llm_tokens_thinking_total": null,
+   "llm_tokens_cache_total": null,
+   "llm_costo_usd_estimado": 0.0007331,
+   "llm_tarifa": {
+    "entrada": 0.3,
+    "entrada_cache": 0.03,
+    "salida": 2.5,
+    "fuente": "https://cloud.google.com/model-garden/pricing (leido 2026-12-14)"
+   }
+  }
+ ]
+}

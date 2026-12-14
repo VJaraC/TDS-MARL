@@ -1,0 +1,74 @@
+[
+ {
+  "resumen": "base_pequeno_r01_25",
+  "fecha_utc": "2026-12-14T23:27:58Z",
+  "modelo": "gemini-3.5-flash-lite",
+  "model_version": "gemini-3.5-flash-lite",
+  "deadline_ms": 5000,
+  "respaldo": false,
+  "intentos": 1,
+  "tokens_entrada": 1475,
+  "tokens_salida": 102,
+  "tokens_thinking": null,
+  "latencia_ms": 1073.064,
+  "costo_usd": 0.0006975,
+  "justificacion": "El deadline actual de 5000 ms permite que la duracion mediana sea de 3596 ms y solo el 4.3% de las negociaciones alcancen el limite. Ademas, el principal cuello de botella es la falta de propuestas validas (78.3%) y no la falta de tiempo, por lo que mantener el valor actual es adecuado.",
+  "avisos": [
+   "temperatura no configurable: el modelo ignora temperature/top_p/top_k y usa temperature=1.0, top_p=0.95, top_k=64 (documentacion oficial de Gemini 3.5 Flash-Lite)"
+  ]
+ },
+ {
+  "resumen": "base_mediano_r01_25",
+  "fecha_utc": "2026-12-14T23:28:00Z",
+  "modelo": "gemini-3.5-flash-lite",
+  "model_version": "gemini-3.5-flash-lite",
+  "deadline_ms": 3500,
+  "respaldo": false,
+  "intentos": 1,
+  "tokens_entrada": 1655,
+  "tokens_salida": 97,
+  "tokens_thinking": null,
+  "latencia_ms": 966.465,
+  "costo_usd": 0.000739,
+  "justificacion": "La duracion mediana de las negociaciones es de aproximadamente 3509 ms y en los tramos 2 y 3 el porcentaje de llegada al deadline es inferior al 1 por ciento, lo que indica que reducir el deadline a 3500 ms agilizara el proceso de planificacion sin perjudicar la recepcion de propuestas validas.",
+  "avisos": [
+   "temperatura no configurable: el modelo ignora temperature/top_p/top_k y usa temperature=1.0, top_p=0.95, top_k=64 (documentacion oficial de Gemini 3.5 Flash-Lite)"
+  ]
+ },
+ {
+  "resumen": "base_grande_r01_25",
+  "fecha_utc": "2026-12-14T23:28:01Z",
+  "modelo": "gemini-3.5-flash-lite",
+  "model_version": "gemini-3.5-flash-lite",
+  "deadline_ms": 3000,
+  "respaldo": false,
+  "intentos": 1,
+  "tokens_entrada": 1839,
+  "tokens_salida": 103,
+  "tokens_thinking": null,
+  "latencia_ms": 1067.555,
+  "costo_usd": 0.0008092,
+  "justificacion": "La duracion mediana de las negociaciones es de aproximadamente 3993 ms y en el tramo final la mayoria de los camiones responde antes del limite, alcanzando un pct_llega_deadline muy bajo (1.1%). Reducir el deadline a 3000 ms agiliza el proceso de contratacion sin afectar negativamente las respuestas validas.",
+  "avisos": [
+   "temperatura no configurable: el modelo ignora temperature/top_p/top_k y usa temperature=1.0, top_p=0.95, top_k=64 (documentacion oficial de Gemini 3.5 Flash-Lite)"
+  ]
+ },
+ {
+  "resumen": "base_pequeno_r01_completo",
+  "fecha_utc": "2026-12-14T23:28:02Z",
+  "modelo": "gemini-3.5-flash-lite",
+  "model_version": "gemini-3.5-flash-lite",
+  "deadline_ms": 3000,
+  "respaldo": false,
+  "intentos": 1,
+  "tokens_entrada": 1527,
+  "tokens_salida": 110,
+  "tokens_thinking": null,
+  "latencia_ms": 948.751,
+  "costo_usd": 0.0007331,
+  "justificacion": "El valor vigente es 5000 ms y la duracion mediana de las negociaciones es de 3728.5 ms, mientras que el 92.6% de las veces todos los camiones responden sin propuesta valida antes del deadline sin agotar el tiempo. Reducir el deadline a 3000 ms agilizara la formacion del plan sin afectar la tasa de exito.",
+  "avisos": [
+   "temperatura no configurable: el modelo ignora temperature/top_p/top_k y usa temperature=1.0, top_p=0.95, top_k=64 (documentacion oficial de Gemini 3.5 Flash-Lite)"
+  ]
+ }
+]

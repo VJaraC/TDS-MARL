@@ -642,7 +642,9 @@ def ejecutar_p2(config=None, *, lanzador=None, fabrica_cliente=None, avisar=prin
     y vuelve a lanzar KeyboardInterrupt.
     """
     cfg, dir_p2 = preparar(config)
-    if fabrica_cliente is None:
+    if fabrica_cliente is None and cfg["proveedor"] == "gemini":
+        fabrica_cliente = cl.cliente_gemini_de_config
+    elif fabrica_cliente is None:
         version, faltan = cm.verificar_ollama(cfg["url"], [cfg["modelo"]])
         if faltan:
             raise ValueError("Ollama (%s) no tiene el modelo %s: instalalo con 'ollama pull %s'"
@@ -656,6 +658,8 @@ def ejecutar_p2(config=None, *, lanzador=None, fabrica_cliente=None, avisar=prin
                                                  "config": p3._config_publica(cfg)})
     cfg["_ruta_registro"] = str(dir_p2 / "llm_registro.json")
     cliente = fabrica_cliente(cfg)
+    if cfg["proveedor"] == "gemini":
+        cliente.info_modelo()            # el modelo existe y responde (ErrorAPILLM -> se detiene)
     avisar("P2 %s: %d caso(s), escenario %s, deadline inicial %d ms, N = %d, maximo %d cambio en vivo, modelo %s, "
            "plantilla %s. Carpeta: %s" % (cfg["nombre"], cfg["repeticiones"], cfg["escenario_corto"],
                                           cfg["deadline_inicial"], cfg["n_efectivo"], MAX_CAMBIOS,
