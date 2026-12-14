@@ -43,7 +43,7 @@ Medido el 2026-12-14 a las 23:11 UTC, a 3 h 57 min del arranque:
 
 - **Procesos:** ningún proceso consumía CPU de forma sostenida. Los que más tiempo de CPU acumulaban eran `google_guest_agent` (8 s en ~4 h), `guest_telemetry` (5 s), `google_osconfig`, `multipathd`, `snapd` y `systemd`. Todos se mantienen en 0,0 %.
 - **Servicios activos (21):** chrony, cron, dbus, getty, google-guest-agent y su gestor de plugins, google-osconfig-agent, multipathd, networkd-dispatcher, polkit, rsyslog, serial-getty, snapd, ssh, systemd (journald, logind, networkd, resolved, udevd), unattended-upgrades y la sesión del usuario.
-- **Temporizadores que pueden interferir de forma intermitente (no constante)** **[deducido]:** `apt-daily.timer` y `apt-daily-upgrade.timer`, que con `unattended-upgrades` descargan e instalan actualizaciones (CPU y disco durante unos minutos, una o dos veces al día). También `sysstat-collect` cada 10 min (despreciable), `man-db`, `update-notifier-download`, `motd-news` y, cada semana, `fstrim` y `e2scrub_all`. **No se desactivó nada.** Desactivar las actualizaciones automáticas durante los lotes lo decide el usuario.
+- **Temporizadores que pueden interferir de forma intermitente (no constante)** **[deducido]:** `apt-daily.timer` y `apt-daily-upgrade.timer`, que con `unattended-upgrades` descargan e instalan actualizaciones (CPU y disco durante unos minutos, una o dos veces al día). También `sysstat-collect` cada 10 min (despreciable), `man-db`, `update-notifier-download`, `motd-news` y, cada semana, `fstrim` y `e2scrub_all`. En G0 no se desactivó nada en la VM. **[decisión, 14-12]** El lanzador deshabilita los tres primeros solo mientras dura cada lote (ver "Cómo se correrán los lotes").
 
 ### Instalación
 
@@ -71,10 +71,10 @@ Medido el 2026-12-14 a las 23:11 UTC, a 3 h 57 min del arranque:
   - **La temperatura no se envía.** Cada llamada deja en `llm_avisos` que es fija en 1,0, y `llm_temperatura` queda en `null`.
   - **Versión fija.** Se rechaza un modelo con `latest` o con forma de nombre de Ollama (`:` o `/`). Si el `model_version` de la respuesta difiere del modelo pedido, queda un aviso.
   - **Si la API falla, se detiene.** Esto cubre red, HTTP (incluidos 429 de cuota y 5xx) y tiempo agotado. Los reintentos internos del SDK están desactivados (`HttpRetryOptions(attempts=1)`) y el timeout por intento es `timeout_s`. La falla lanza `ErrorAPILLM`, una subclase de `RuntimeError`. `recomendar()` deja de medir, registra la llamada fallida (`llm_error_api`, `llm_detenido: true`) y vuelve a lanzar la excepción. **No se usa el respaldo.** Los `main` de P1, P2 y P3 la reciben como error y devuelven 2.
-  - **Respuestas inválidas** (JSON mal formado o fuera de rango): siguen igual que con Ollama, con hasta 3 intentos y después el respaldo (se mantiene el deadline vigente). **[decisión mía, a confirmar]** Es el mismo camino de la línea qwen3. Detenerse ahí también cambiaría la definición de las categorías `*_respaldo`.
+  - **Respuestas inválidas** (JSON mal formado o fuera de rango): siguen igual que con Ollama, con hasta 3 intentos y después el respaldo (se mantiene el deadline vigente). **[decisión, 14-12, confirmada por el usuario]** Se usa el mismo camino de la línea qwen3 y **se registra cada uso del respaldo**: en la llamada (`llm_uso_respaldo`, `llm_motivo_respaldo` y `llm_rechazos_por_motivo`), en `registro_casos.csv` del lote y en `corridas/_lote_gemini/respaldos.csv`, con una fila por uso (ver "Cómo se correrán los lotes").
   - **Registro de cada intento** (bajo la clave `ollama`, por compatibilidad con los agregadores): `model_version`, `response_id`, `create_time`, `finish_reason`, tokens de entrada, salida, thinking, caché y total, latencia de la API y costo estimado en USD.
   - **Registro de cada llamada:** `llm_modelo`, `llm_modelo_version_respuesta`, `llm_fecha_utc`, `llm_latencia_ms`, `llm_tokens_prompt_total`, `llm_tokens_generados_total`, `llm_tokens_thinking_total`, `llm_costo_usd_estimado`, `llm_tarifa` (precio y fuente) y `llm_modelo_detalles` (proyecto, location, thinking_level, versión del SDK, reintentos del SDK = 0).
-  - **Semilla.** Se envía `seed = 42`, el mismo valor de la línea qwen3, porque el modelo lo admite. **[decisión mía, a confirmar]** Con temperatura 1,0, la semilla no garantiza respuestas idénticas. Para no enviarla: `semilla: null`.
+  - **Semilla.** Se envía `seed = 42`, el mismo valor de la línea qwen3, porque el modelo lo admite. **[decisión, 14-12, confirmada por el usuario]** Con temperatura 1,0, la semilla no garantiza respuestas idénticas.
 - **[ejecutado]** Selección por configuración: P1, P2 y P3 aceptan `"proveedor": "ollama" | "gemini"` (defecto `ollama`, así que el comportamiento anterior no cambia), además de `proyecto_gcp` (o la variable `GOOGLE_CLOUD_PROJECT`), `ubicacion` y `thinking_level`.
   - Con `gemini`, las claves propias de Ollama (`url`, `temperatura`, `keep_alive`, `num_ctx`) quedan en `null` y no hay precalentamiento.
   - Antes del primer caso se comprueba que el modelo responde (`models.get`).
@@ -133,10 +133,15 @@ Medido el 2026-12-14 a las 23:11 UTC, a 3 h 57 min del arranque:
   - Todas las corridas llevan `-Dtds.archivoDeadline`, incluida la base (regla de E44).
   - **Ante cualquier falla** (incluida una falla de la API) crea `DETENER` y **el lote se detiene** con código distinto de 0.
   - Pausa: `corridas/_lote_gemini/PAUSAR`. Para retomar: `--desde <paso>`.
+  - **Usos del respaldo:** después de cada paso (y si un paso termina con error), el lote escribe `corridas/_lote_gemini/respaldos.csv` a partir de los `llm_registro.json`. Hay una fila por uso, con paso, pipeline, caso, disparo, fecha, deadline vigente y aplicado, intentos, rechazos por motivo y motivo. También deja en `lote.log` una línea `RESPALDO …` por uso y el conteo del paso y del lote. Las fallas de la API no aparecen ahí: detienen el lote.
 - **[ejecutado]** `llm/lotes/lanzar_lote_vm.sh <plan.json>`, que se corre **dentro de la VM**:
   1. hace la comprobación previa con `--simular` (si falla, no lanza ni apaga);
   2. abre la sesión **tmux** `lote`, con el lote bajo `xvfb-run` y el Python del venv; la salida va a `corridas/_lote_gemini/consola.log`;
-  3. al terminar, bien o mal, escribe `corridas/_lote_gemini/FIN` y ejecuta **`sudo shutdown -h now`** (salvo con `--sin-apagar`).
+  3. **[decisión, 14-12]** antes del lote, **detiene y deshabilita** `apt-daily.timer`, `apt-daily-upgrade.timer` y `unattended-upgrades` (`systemctl stop` y `disable`), para que las actualizaciones automáticas no metan CPU ni disco intermitentes durante las corridas.
+     - Si `apt-daily.service` o `apt-daily-upgrade.service` ya estaban en curso, espera a que terminen, sin cortarlos a medias.
+     - Si siguen corriendo después de 20 min, no lanza el lote (código 5), pero igual reactiva y apaga.
+  4. al terminar, bien o mal, y **antes del shutdown**, los **reactiva** (`systemctl enable --now`). El estado (`is-enabled`) queda anotado antes y después en `consola.log`;
+  5. luego escribe `corridas/_lote_gemini/FIN` y ejecuta **`sudo shutdown -h now`** (salvo con `--sin-apagar`, que igual reactiva).
 - **[ejecutado]** `llm/lotes/plan_gemini_ejemplo.json` es un **ejemplo no decidido** que replica la estructura de E46-E50 (base pequeño y mediano; P1, P2 y P3 pequeño; mediano intercalado), con tope de gasto de USD 1. **El plan real lo fija el usuario.**
 - Para lanzar (cuando el usuario lo decida), desde el PC:
 
@@ -150,8 +155,8 @@ Medido el 2026-12-14 a las 23:11 UTC, a 3 h 57 min del arranque:
 
 ### Pendiente (decisiones del usuario)
 
-1. Confirmar o cambiar las dos decisiones mías: `seed = 42`, y que las respuestas inválidas usen el respaldo (solo la falla de la API detiene).
-2. Si se desactivan `apt-daily`, `apt-daily-upgrade` y `unattended-upgrades` mientras corren los lotes.
+1. ~~`seed = 42` y respaldo ante respuestas inválidas~~: **confirmados por el usuario (14-12)**, con registro de cada uso del respaldo.
+2. ~~Actualizaciones automáticas durante los lotes~~: **decidido (14-12)**. El lanzador las detiene y deshabilita antes del lote y las reactiva al terminar, antes del shutdown.
 3. El plan del lote (condiciones, escenarios, número de casos y orden) y el tope de gasto.
 4. Piloto: no lanzado.
 

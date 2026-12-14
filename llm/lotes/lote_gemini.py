@@ -197,6 +197,49 @@ def escribir_registro():
     return filas
 
 
+COLUMNAS_RESPALDO = ["paso", "pipeline", "caso", "disparo", "fecha_utc", "llm_modelo", "deadline_vigente_ms",
+                     "deadline_aplicado_ms", "n_intentos", "rechazos_por_motivo", "motivo", "registro"]
+
+
+def escribir_respaldos():
+    """corridas/_lote_gemini/respaldos.csv: una fila por CADA uso del respaldo (los 3 intentos con respuesta
+    invalida -> se mantiene el deadline vigente, igual que en qwen3), leida de los llm_registro.json. Devuelve
+    las filas. Las fallas de la API no estan aqui: detienen el lote."""
+    filas = []
+    for paso, pid, d in estado["hechos"]:
+        reg = Path(d) / "llm_registro.json"
+        if pid == "base" or not reg.exists():
+            continue
+        for ll in (pl.leer_json(reg) or {}).get("llamadas", []):
+            if not ll.get("llm_uso_respaldo"):
+                continue
+            ctx = ll.get("contexto") or {}
+            filas.append({"paso": paso, "pipeline": pid, "caso": ctx.get("caso"), "disparo": ctx.get("disparo"),
+                          "fecha_utc": ll.get("llm_fecha_utc"), "llm_modelo": ll.get("llm_modelo"),
+                          "deadline_vigente_ms": ll.get("llm_deadline_actual_ms"),
+                          "deadline_aplicado_ms": ll.get("llm_deadline_aplicado_ms"),
+                          "n_intentos": ll.get("llm_n_intentos"),
+                          "rechazos_por_motivo": json.dumps(ll.get("llm_rechazos_por_motivo"), ensure_ascii=False),
+                          "motivo": ll.get("llm_motivo_respaldo"), "registro": os.path.relpath(reg, REPO)})
+    tmp = LOTE / "respaldos.csv.tmp"
+    with open(tmp, "w", encoding="utf-8", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=COLUMNAS_RESPALDO)
+        w.writeheader()
+        for fila in filas:
+            w.writerow({k: ("" if fila.get(k) is None else fila.get(k)) for k in COLUMNAS_RESPALDO})
+    os.replace(tmp, LOTE / "respaldos.csv")
+    return filas
+
+
+def informar_respaldos(paso):
+    filas = escribir_respaldos()
+    propias = [f for f in filas if f["paso"] == paso]
+    for f in propias:
+        log("  RESPALDO en %s %s caso %s: deadline vigente %s ms se mantiene; %s"
+            % (paso, f["pipeline"], f["caso"], f["deadline_vigente_ms"], f["motivo"]))
+    log("PASO %s: %d uso(s) del respaldo; %d en todo el lote (respaldos.csv)" % (paso, len(propias), len(filas)))
+
+
 def guardar_hechos():
     pl.escribir_json(LOTE / "pasos_hechos.json",
                      [{"paso": p, "pipeline": pid, "carpeta": c} for p, pid, c in estado["hechos"]])
@@ -475,6 +518,7 @@ def main():
                 estado["dir_pipeline"] = None
                 guardar_hechos()
             escribir_registro()
+            informar_respaldos(paso)
             log("PASO %s termino con error: %s\n%s" % (paso, e, traceback.format_exc()))
             log("LOTE DETENIDO en %s; gasto estimado USD %.4f" % (paso, costo_acumulado()))
             return 6
@@ -482,6 +526,7 @@ def main():
         estado["dir_pipeline"] = None
         guardar_hechos()
         escribir_registro()
+        informar_respaldos(paso)
         log("PASO %s terminado; gasto estimado acumulado USD %.4f" % (paso, costo_acumulado()))
         fallas = fallas_en(pid, res["carpeta"])
         if fallas and not estado["fallo"]:

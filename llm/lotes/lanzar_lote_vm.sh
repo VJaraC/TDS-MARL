@@ -10,9 +10,12 @@
 #      Gemini responde, DISPLAY, psutil); si algo falla NO lanza (y no apaga);
 #   2. abre la sesion tmux "lote" con el lote corriendo bajo Xvfb (Java necesita DISPLAY) y el Python de
 #      ~/venv-gemini (google-genai + psutil); la salida queda en corridas/_lote_gemini/consola.log;
-#   3. el lote valida cada corrida y se DETIENE ante la primera falla (codigo != 0);
-#   4. al terminar, bien o mal, escribe corridas/_lote_gemini/FIN (codigo y hora) y ejecuta
-#      sudo shutdown -h now (salvo --sin-apagar).
+#   3. antes del lote DETIENE y DESHABILITA apt-daily.timer, apt-daily-upgrade.timer y unattended-upgrades
+#      (actualizaciones automaticas: CPU y disco intermitentes, G0). Si apt-daily o apt-daily-upgrade ya
+#      estaban corriendo, espera a que terminen (no se cortan a medias); tras 20 min sin terminar, no lanza;
+#   4. el lote valida cada corrida y se DETIENE ante la primera falla (codigo != 0);
+#   5. al terminar, bien o mal: REACTIVA (enable --now) los tres, escribe corridas/_lote_gemini/FIN (codigo
+#      y hora) y ejecuta sudo shutdown -h now (salvo --sin-apagar). Todo queda en consola.log.
 # Seguir el lote:  tmux attach -t lote   (salir sin cortarlo: Ctrl-b d)
 # Pausar:          touch corridas/_lote_gemini/PAUSAR   (termina el caso en curso; luego se apaga igual)
 set -euo pipefail
@@ -34,10 +37,29 @@ cat > "$INTERIOR" <<EOF
 #!/bin/bash
 cd '$REPO'
 export GOOGLE_CLOUD_PROJECT='$GOOGLE_CLOUD_PROJECT'
-xvfb-run -a -s '-screen 0 1280x1024x24' '$PY' llm/lotes/lote_gemini.py '$PLAN' 2>&1 | tee -a corridas/_lote_gemini/consola.log
-cod=\${PIPESTATUS[0]}
+CONSOLA=corridas/_lote_gemini/consola.log
+UNIDADES="apt-daily.timer apt-daily-upgrade.timer unattended-upgrades.service"
+nota() { echo "\$(date '+%Y-%m-%d %H:%M:%S') [lanzador] \$*" | tee -a "\$CONSOLA"; }
+nota "deteniendo y deshabilitando: \$UNIDADES"
+sudo systemctl stop \$UNIDADES
+sudo systemctl disable \$UNIDADES 2>&1 | tee -a "\$CONSOLA"
+espera=0
+while systemctl is-active --quiet apt-daily.service || systemctl is-active --quiet apt-daily-upgrade.service; do
+  [ \$espera -ge 1200 ] && break
+  nota "apt-daily(-upgrade).service en curso: se espera a que termine (\$espera s)"; sleep 30; espera=\$((espera + 30))
+done
+if systemctl is-active --quiet apt-daily.service || systemctl is-active --quiet apt-daily-upgrade.service; then
+  nota "apt sigue corriendo tras 20 min: NO se lanza el lote"; cod=5
+else
+  nota "estado: \$(systemctl is-enabled \$UNIDADES | tr '\n' ' ')(esperado: disabled x3)"
+  xvfb-run -a -s '-screen 0 1280x1024x24' '$PY' llm/lotes/lote_gemini.py '$PLAN' 2>&1 | tee -a "\$CONSOLA"
+  cod=\${PIPESTATUS[0]}
+fi
+nota "reactivando: \$UNIDADES"
+sudo systemctl enable --now \$UNIDADES 2>&1 | tee -a "\$CONSOLA"
+nota "estado: \$(systemctl is-enabled \$UNIDADES | tr '\n' ' ')(esperado: enabled x3)"
 echo "codigo \$cod \$(date -u +%Y-%m-%dT%H:%M:%SZ)" > corridas/_lote_gemini/FIN
-echo "LOTE TERMINADO con codigo \$cod"
+nota "LOTE TERMINADO con codigo \$cod"
 sync
 if [ $APAGAR = 1 ]; then echo 'apagando la VM'; sudo shutdown -h now; else exec bash; fi
 EOF
