@@ -165,3 +165,121 @@ Medido el 2026-12-14 a las 23:11 UTC, a 3 h 57 min del arranque:
 - Commits locales en `llm-gemini`, **sin push**.
 - La VM quedó **detenida** (`gcloud compute instances stop`).
 - Costo de Gemini en G0: USD 0,003 estimado (4 llamadas).
+
+---
+
+## 2026-12-15 · G1. Piloto de la línea base sin LLM en la VM (5 corridas, P, M, P, M, P)
+
+**[decisión]** Encargo del usuario del 14-12: piloto **solo con la línea base sin LLM**, 5 corridas intercaladas pequeño, mediano, pequeño, mediano, pequeño, en las mismas condiciones que `base_p2` y sin push. Objetivos: ver si la máquina cambia los resultados, medir el steal de CPU y el tiempo por corrida, y estimar el lote real. Los cambios se editan en el repo normal (por un worktree), con commit, y llegan a la VM por bundle.
+
+**[deducido]** La regla de la cabecera ("ninguna comparación de esta línea usa corridas del PC") se refiere a comparar **condiciones**. Este piloto compara la **máquina**, con la misma condición (base) a cada lado, y por eso usa `base_p2` del PC a propósito.
+
+### Preparación
+
+- **[ejecutado]** El repo normal (`C:\Users\Vito\Documents\TDS-MARL`) sigue en la rama `llm-p2`. Para no cambiarla se creó el worktree `C:\Users\Vito\Documents\TDS-MARL-llm-gemini` con la rama `llm-gemini`, y ahí se hizo el commit **`6cdb270`**:
+  - `llm/lotes/plan_piloto_base.json`: 5 pasos `base`, 1 repetición cada uno, deadline 5000 ms, tope de gasto USD 0,05;
+  - registro de CPU en el lanzador: `vmstat -t 30` y `mpstat 30` durante todo el lote, en `corridas/_lote_gemini/cpu_vmstat.log` y `cpu_mpstat.log`;
+  - en la base, el mismo seguro de 120 min por corrida que usó `base_p2`.
+- **[ejecutado]** En la VM, antes del bundle: rama `llm-gemini`, HEAD `fda5de8`, árbol limpio. El bundle se aplicó con `git merge --ff-only` (fast-forward a `6cdb270`).
+- **[ejecutado]** Condiciones iguales a `base_p2`: `src/` igual a `3fe90b9` (lo comprueba el lote), sin cambios en Java ni en `schedules.csv`, semilla 42 (constante `SEMILLA_ALEATORIA = 42L` del Java, no es un `-D`), `usar_plan_inicial_fijo = false`, `metodo_rescheduling = NINGUNO`, `deadline_cambios = []` (los cuatro según `configuracion.json` de cada corrida).
+- **[ejecutado]** Comando de la primera corrida comparado con `base_p2_pequeno_r01`:
+
+  | | base_p2 (PC) | Piloto (VM) |
+  |---|---|---|
+  | `-Dtds.etiqueta` | `base_p2_pequeno_r01` | `gbase_pequeno_piloto1_c01_r01` |
+  | `-Dfile.encoding=UTF-8`, `-Dtds.escenario=datosShovelTrucksPequeno.owl`, `-Dtds.deadlineMs=5000`, `-Dtds.topeNegociacionMin=null`, `-Dtds.sinDialogo=true`, `-Dtds.sinVentana=true` | iguales | iguales, en el mismo orden |
+  | `-Dtds.archivoDeadline` (activa el hilo; nunca se escribe) | `C:\…\corridas\_base_p2\deadline_en_vivo_NUNCA_SE_ESCRIBE.txt` | `/home/Vito/TDS-MARL/corridas/_lote_gemini/deadline_en_vivo_NUNCA_SE_ESCRIBE.txt` |
+  | `-cp` | `bin;lib\jade.jar;jgrapht-core-1.0.1.jar` (Windows) | lo mismo con rutas Linux y `:` |
+  | Máquina | Windows, Java 21.0.12.1 | Linux con Xvfb, Java 21.0.13.1 |
+
+- **[ejecutado] Diferencia de Java.** La VM usa **OpenJDK 21.0.13.1** y el PC usó **21.0.12.1** (campo `java_version` de `configuracion.json` en las 5 corridas de la VM y en las 10 de `base_p2`). Es la misma versión mayor (21), con una actualización de parche de diferencia, y el código de `src/` es el mismo. **[deducido]** Esta diferencia queda mezclada con la de la máquina: el piloto no puede separar el efecto del Java del efecto del sistema operativo o del hardware.
+
+### Ejecución
+
+- **[ejecutado]** Lanzado con `llm/lotes/lanzar_lote_vm.sh llm/lotes/plan_piloto_base.json` el **15-12 a las 00:04:20 UTC** (sesión tmux `lote`). El lanzador dejó `apt-daily.timer`, `apt-daily-upgrade.timer` y `unattended-upgrades` en `disabled` (verificado) y los volvió a `enabled` a las 02:08:42 (verificado al encender la VM después).
+- **[ejecutado]** `LOTE COMPLETO` a las **02:08:41 UTC**; `FIN` = `codigo 0`; apagado automático a las 02:09. 0 usos del respaldo y gasto en Gemini USD 0 (la base no llama al LLM). Sin incidentes.
+- **[ejecutado]** Durante el lote el usuario preguntó si convenía pasar a n4-standard-8. **[deducido]** No: la CPU estuvo ~98 % ociosa y la duración la marcan las esperas del deadline, no el cálculo.
+- **[ejecutado]** A las 02:21 UTC se encendió la VM solo para revisar `FIN` y copiar los resultados (`g1_resultados.tgz`, SHA-256 `9b73efeb…fe87d`, igual en la VM y en el PC) y se detuvo de nuevo (`TERMINATED`, 02:23:48 UTC).
+
+### Validación de cada corrida
+
+**[ejecutado]** `llm/lotes/analisis_piloto_g1.py` (solo biblioteca estándar) revisa en cada corrida: estado OK, `corrida_valida`, `motivo_fin_negociacion = negociacion_completa`, solapes por pala, configuración, advertencias y control cruzado de mensajes, y que el comando tenga `-Dtds.archivoDeadline`.
+
+| Corrida | Paso | Estado | Motivo | Solapes (todas las palas) | t en el turno | Ganadores | Mensajes | Negociación (min) | Total (min) |
+|---|---|---|---|---|---:|---:|---:|---:|---:|
+| gbase_pequeno_piloto1_c01_r01 | piloto1-P | OK, válida | negociacion_completa | 0 | 27 998 | 96 | 45 791 | 23,48 | 23,55 |
+| gbase_mediano_piloto2_c01_r01 | piloto2-M | OK, válida | negociacion_completa | 0 | 77 548 | 266 | 333 067 | 25,82 | 25,90 |
+| gbase_pequeno_piloto3_c01_r01 | piloto3-P | OK, válida | negociacion_completa | 0 | 24 852 | 82 | 48 970 | 24,58 | 24,65 |
+| gbase_mediano_piloto4_c01_r01 | piloto4-M | OK, válida | negociacion_completa | 0 | 77 013 | 264 | 317 182 | 25,72 | 25,80 |
+| gbase_pequeno_piloto5_c01_r01 | piloto5-P | OK, válida | negociacion_completa | 0 | 25 752 | 88 | 45 413 | 24,11 | 24,19 |
+
+Las 5 son válidas, con **0 solapes en cada pala** y sin advertencias. Las 10 de `base_p2` (pequeño y mediano) pasan la misma revisión.
+
+### Comparación con base_p2 (PC) por escenario
+
+**[ejecutado]** Mann-Whitney U **exacto**, bilateral, con rangos promedio para empates (igual que E43). Bonferroni sobre **10 pruebas** (5 métricas × 2 escenarios). Efecto: diferencia de medianas (VM − PC), también en unidades de la DE muestral de `base_p2`, y estimador de Hodges-Lehmann (HL) con su intervalo exacto. Mediana [mín..máx] y DE.
+
+**Advertencia.** Con 3 + 5 y 2 + 5 corridas esto es **solo una señal**. El p más chico que se puede obtener es 2/56 = 0,036 en pequeño y 2/21 = 0,095 en mediano. Con Bonferroni (α = 0,05/10 = 0,005) **ninguna diferencia podía salir significativa**, por grande que fuera. Por la misma razón el intervalo de HL solo alcanza una confianza de 96,4 % en pequeño y 90,5 % en mediano.
+
+**Pequeño** (VM n = 3; PC n = 5)
+
+| Métrica | VM | PC (base_p2) | VM − PC (en DE del PC) | HL [IC 96,4 %] | p | p Bonferroni |
+|---|---|---|---|---|---:|---:|
+| t descargadas en el turno | 25 752 [24 852..27 998], DE 1 620 | 25 752 [24 852..28 298], DE 1 340 | 0 (0,00) | 0 [−3 446..3 146] | 0,964 | 1 |
+| mensajes | 45 791 [45 413..48 970], DE 1 954 | 45 962 [45 475..48 586], DE 1 241 | −171 (−0,14) | −62 [−3 173..3 495] | 0,786 | 1 |
+| negociaciones con ganador | 88 [82..96], DE 7,0 | 88 [82..97], DE 5,5 | 0 (0,00) | 0 [−15..14] | 0,964 | 1 |
+| duración de la negociación (min) | 24,11 [23,48..24,58], DE 0,55 | 24,14 [23,43..24,69], DE 0,45 | −0,03 (−0,07) | −0,03 [−1,22..1,14] | 1,000 | 1 |
+| duración total de la corrida (min) | 24,19 [23,55..24,65], DE 0,55 | 24,31 [23,59..24,86], DE 0,46 | −0,12 (−0,27) | −0,12 [−1,31..1,06] | 0,571 | 1 |
+
+**Mediano** (VM n = 2; PC n = 5)
+
+| Métrica | VM | PC (base_p2) | VM − PC (en DE del PC) | HL [IC 90,5 %] | p | p Bonferroni |
+|---|---|---|---|---|---:|---:|
+| t descargadas en el turno | 77 281 [77 013..77 548], DE 378 | 80 321 [78 594..83 086], DE 1 780 | −3 041 (−1,71) | −3 041 [−6 073..−1 046] | 0,095 | 0,952 |
+| mensajes | 325 125 [317 182..333 067], DE 11 232 | 315 706 [314 126..317 636], DE 1 272 | +9 419 (+7,41) | +9 244 [−454..18 941] | 0,190 | 1 |
+| negociaciones con ganador | 265 [264..266], DE 1,4 | 275 [271..285], DE 5,9 | −10 (−1,69) | −10 [−21..−5] | 0,095 | 0,952 |
+| duración de la negociación (min) | 25,77 [25,72..25,82], DE 0,07 | 25,05 [24,98..25,79], DE 0,34 | +0,71 (+2,10) | +0,70 [−0,07..0,83] | 0,190 | 1 |
+| duración total de la corrida (min) | 25,85 [25,80..25,90], DE 0,07 | 25,23 [25,16..25,99], DE 0,35 | +0,63 (+1,78) | +0,61 [−0,19..0,74] | 0,333 | 1 |
+
+- **[deducido] Pequeño:** no se detectó diferencia. Las medianas de la VM y del PC coinciden en toneladas y ganadores, y dos corridas de la VM repiten exactamente valores del PC (24 852 t y 82 ganadores, como `base_p2_pequeno_r01`; 25 752 t y 88 ganadores, como `r03`). Las diferencias en duración son de una fracción de DE.
+- **[deducido] Mediano:** no se detectó diferencia, pero **hay una señal**. Las 2 corridas de la VM quedan por debajo de las 5 del PC en toneladas (−1,7 DE) y en ganadores (−1,7 DE), y por encima en duración de la negociación (+2,1 DE). Con n = 2 no se sabe si es la máquina o el azar. **Recomendación (mía):** que la base del lote real tenga sus propias 5 corridas de mediano en la VM y que nada de esta línea se compare con el mediano del PC (como ya dice la regla).
+- **[deducido] Posible atípico, no descartado:** `gbase_mediano_piloto2_c01_r01` (paso `piloto2-M`) tuvo **333 067 mensajes**. El máximo de `base_p2` mediano es 317 636 y la otra corrida de la VM tuvo 317 182: queda 15 431 sobre el máximo del PC, unas 13,6 DE de `base_p2` sobre su mediana. Sus otras métricas no se salen (77 548 t, 266 ganadores, 25,82 min de negociación) y la corrida es válida, con negociación completa, 0 solapes y control cruzado de mensajes sin diferencia. **Se mantiene en el análisis.** Con n = 2 la mediana de la VM es el promedio de las dos corridas, así que esta corrida explica casi toda la diferencia en mensajes (+7,4 DE). No se buscó la causa.
+
+### Conclusión
+
+**[decisión, 15-12]** La línea Gemini **se compara solo dentro de la VM, con su propia base**. P1, P2 y P3 con Gemini se contrastan contra corridas base hechas en la VM, no contra `base_p2` del PC. Motivos: la señal del mediano, la diferencia de máquina y de Java, que el piloto no puede separar, y que con estos n no se puede descartar una diferencia. Esto confirma la regla de la cabecera.
+
+### CPU (steal) y tiempos
+
+- **[ejecutado]** Registro cada 30 s durante todo el lote (00:04–02:08 UTC):
+  - `vmstat`: 249 muestras. **Steal medio 0,008 %, máximo 1 %** (una sola muestra; `vmstat` redondea a enteros). Usuario medio 1,2 %, ociosa media 98,2 %.
+  - `mpstat`: 248 muestras. **%steal medio 0,000, máximo 0,00.** %usr medio 1,3 (máximo 15,5, al arrancar cada corrida), %idle medio 98,3.
+- **[ejecutado]** Tiempo por corrida (desde el lanzamiento hasta la salida de Java): pequeño 23,55 / 24,65 / 24,19 min; mediano 25,90 / 25,80 min. Entre corridas no hay tiempo muerto (el lote encadena al segundo). Lote completo: **2 h 04 min**.
+- **[deducido]** Una VM más grande no acortaría las corridas: la CPU está casi ociosa y la duración la fijan las esperas del deadline.
+
+### Estimación del lote real
+
+- **[leído]** Precio de la VM (Cloud Billing Catalog API, 15-12, `effectiveTime` 2026-12-14, us-central1, on-demand): N4 USD 0,03119 por vCPU-hora y USD 0,00354 por GiB-hora. **n4-standard-4 = 4 × 0,03119 + 16 × 0,00354 = USD 0,181 por hora encendida.**
+- **[leído]** Disco: Hyperdisk Balanced de 50 GB con 3 300 IOPS y 215 MB/s aprovisionados. Capacidad USD 0,08 por GiB-mes, IOPS USD 0,005 por IOPS-mes y throughput USD 0,04 por MB/s-mes. **[deducido, no verificado]** Si los primeros 3 000 IOPS y 140 MB/s son gratis (como dice la documentación de Hyperdisk Balanced), el disco cuesta ~USD 8,5 al mes (~USD 0,28 al día), **también con la VM detenida**.
+- **[deducido]** Por corrida: ~24,2 min (pequeño) y ~25,9 min (mediano) con deadline 5000 ms → ~USD 0,075 de VM cada una.
+- **[deducido]** Con el plan de ejemplo (`plan_gemini_ejemplo.json`: base 5 P + 5 M; P1, P2 y P3 con 5 P cada uno; P1, P2 y P3 con 1 M cada uno = 28 corridas):
+  - base: 5 × 24,2 + 5 × 25,9 ≈ **4,2 h**;
+  - con LLM: 15 de pequeño + 3 de mediano. Si Gemini recomienda deadlines ≤ 5000 ms (en G0 recomendó 3000–5000), duran como la base: ≈ **7,3 h**. Si recomienda 8000 ms y P3 reinicia, cada caso de P3 sube a ~49 min (dato de qwen3, `llm/BITACORA.md`): cota alta ≈ **11 h**;
+  - total **≈ 11,5 h a 15 h** en una VM, es decir **USD 2,1 a 2,8** de VM.
+  - Gemini: ~1 llamada por caso a ~USD 0,00075 (G0) → **~USD 0,02** para 18 casos. El tope del plan de ejemplo (USD 1) sobra.
+  - Repartido en varias VMs n4-standard-4 idénticas (JADE usa puertos fijos, una corrida por VM) se acortan las horas de reloj, con el mismo costo de cómputo más ~USD 0,28 al día por cada disco extra.
+
+### Resultados
+
+- **[ejecutado]** Copiados al PC en el worktree: `corridas/gbase_*_r01/` (5 corridas), `corridas/_lote_gemini/` (`lote.log`, `consola.log`, `registro_casos.csv`, `respaldos.csv` vacío, `pasos_hechos.json`, `cpu_vmstat.log`, `cpu_mpstat.log`, `FIN`, `plan.json` y `<paso>/c01/corrida.json`) y `corridas/g1_resultados.tgz`. `corridas/` está en `.gitignore`. Las corridas siguen también en la VM; el `.tgz` se borró allí después de copiarlo.
+- **[ejecutado]** Resultado del análisis: `corridas/_lote_gemini/analisis_g1.json`.
+
+### Estado al cerrar G1
+
+- La VM quedó **detenida** (`gcloud compute instances describe … status` = `TERMINATED`).
+- En la VM, HEAD `6cdb270`, árbol limpio. Este registro y `analisis_piloto_g1.py` van en un commit local en `llm-gemini`, **sin push**. La VM no lo tiene todavía. El bundle queda preparado en el PC y se aplicará en la VM (`git fetch` del bundle y `git merge --ff-only`) la próxima vez que se encienda, antes del próximo lote. No se enciende la VM solo para esto.
+
+### Pendiente (decisiones del usuario)
+
+1. El plan del lote real: condiciones, escenarios, número de casos y orden, el tope de gasto y si las 5 corridas del piloto cuentan como parte de la base (recomendación mía: no, porque son un piloto con otra etiqueta, y la base debe tener sus propias corridas de mediano).
+2. Si se reparte el lote en varias VMs.
