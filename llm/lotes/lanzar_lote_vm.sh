@@ -16,7 +16,8 @@
 #   3. antes del lote DETIENE y DESHABILITA apt-daily.timer, apt-daily-upgrade.timer y unattended-upgrades
 #      (actualizaciones automaticas: CPU y disco intermitentes, G0). Si apt-daily o apt-daily-upgrade ya
 #      estaban corriendo, espera a que terminen (no se cortan a medias); tras 20 min sin terminar, no lanza;
-#   4. el lote valida cada corrida y se DETIENE ante la primera falla (codigo != 0); durante todo el lote se
+#   4. el lote valida cada corrida: una NO VALIDA se anota y el lote sigue; ante una falla de infraestructura
+#      o de control se DETIENE (codigo != 0); durante todo el lote se
 #      registra la CPU cada 30 s (steal incluido) en corridas/_lote_gemini/cpu_vmstat.log y cpu_mpstat.log;
 #   5. al terminar, bien o mal: REACTIVA (enable --now) los tres, escribe corridas/_lote_gemini/FIN (codigo
 #      y hora) y ejecuta sudo shutdown -h now (salvo --sin-apagar). Todo queda en consola.log.

@@ -8,7 +8,8 @@ mediano (8 casos), con N = 5.
 Cortes simulados:
   - corte duro (como un reinicio de Google o la VM detenida): el proceso del lote muere en medio de un caso;
   - falla de una corrida de Java (el lote se detiene);
-  - corrida no valida (el lote se detiene; al retomar ese caso no se repite).
+  - corrida no valida (se anota, no se repite y el lote sigue);
+  - seguro de tiempo (por corrida), Gemini sin respuesta y tope de gasto (el lote se detiene).
 
 Uso (desde la raiz del repo):  python -m unittest pruebas.test_lote_gemini -v
 """
@@ -48,9 +49,11 @@ PASOS = [("r1-%s-%s" % (L, pid), pid, esc) for esc, L in (("pequeno", "P"), ("me
          for pid in ("base", "P1", "P2", "P3")]
 
 
-def plan_juguete(ruta):
+def plan_juguete(ruta, solo=None):
     pasos = []
     for paso, pid, esc in PASOS:
+        if solo is not None and paso not in solo:
+            continue
         if pid == "base":
             c = {"escenario": esc, "repeticiones": 1, "nombre": "ronda1", "deadline_ms": 5000}
         else:
@@ -74,11 +77,21 @@ class Lote(tp.RepoVivo):
         plan_juguete(self.plan)
         self.valor = 8000              # lo que recomienda el LLM falso (8000: P2 cambia en vivo y P3 reinicia)
         self.fallas_llm = ()
+        self.latencia_llm = 0.0
+        self.error_api = None          # si se da: el LLM falso lanza ErrorAPILLM (como Gemini sin respuesta)
         viejo = lg.LOTE
 
         def fabrica(cfg):
             extra = {"plantilla": cfg["plantilla_ruta"]} if cfg.get("plantilla_ruta") else {}
-            return cll.LLMFalso(valor=self.valor, fallas=self.fallas_llm, medir_costo=False, linea_base_s=0,
+            error = self.error_api
+
+            class Falso(cll.LLMFalso):
+                def _llamar(yo, *a, **k):
+                    if error is not None:
+                        raise error
+                    return super()._llamar(*a, **k)
+            return Falso(valor=self.valor, fallas=self.fallas_llm, latencia_s=self.latencia_llm,
+                                medir_costo=False, linea_base_s=0,
                                 comando_gpu=None, modulo_psutil=None, ruta_registro=cfg["_ruta_registro"],
                                 tope_negociacion_min=None, **extra)
 
@@ -150,8 +163,13 @@ class Lote(tp.RepoVivo):
         self.assertEqual(len(filas), 1 + 8)
         # todas las corridas con -Dtds.archivoDeadline (regla de E44) y seguro de 120 min en P1-P3
         self.assertTrue(all(any(x.startswith("-Dtds.archivoDeadline=") for x in a) for a in self.llamadas()))
-        cfg = json.loads(next((self.lote / "r1-P-P1").glob("*/p1_config.json")).read_text(encoding="utf-8"))
-        self.assertEqual(cfg["config"]["tiempo_maximo_por_corrida_min"], 120)
+        # seguro por corrida: 120 min en la base, 360 en P1-P3 (en la configuracion guardada y en el lanzador)
+        for paso, archivo in (("r1-P-P1", "p1_config.json"), ("r1-P-P2", "p2_config.json"),
+                              ("r1-P-P3", "p3_config.json")):
+            cfg = json.loads(next((self.lote / paso).glob("*/" + archivo)).read_text(encoding="utf-8"))
+            self.assertEqual(cfg["config"]["tiempo_maximo_por_corrida_min"], 360, paso)
+        self.assertEqual([lg.lanzador_para(pid, COMMIT).tiempo_maximo_min for pid in ("base", "P1", "P2", "P3")],
+                         [120, 360, 360, 360])
 
     def test_corte_duro_retoma_desde_el_caso_a_medias(self):
         # corridas de Java en orden: 1 base-P, 2 P1-P inicial, 3 P1-P con LLM -> se corta al empezar la 3
@@ -226,19 +244,72 @@ class Lote(tp.RepoVivo):
         hist = [(h["paso"], h["resultado"]) for h in self.estado()["historial"]]
         self.assertIn(("r1-P-P2", "descartado"), hist)
 
-    def test_no_valida_detiene_y_al_retomar_no_se_repite(self):
-        self.valor = 4444              # el java falso deja corrida_valida = false con 4444 ms
+    def test_no_valida_se_anota_y_el_lote_sigue(self):
+        self.valor = 4444              # el java falso deja corrida_valida = false con 4444 ms (todas las del LLM)
         cod, sal = self.lote_main()
-        self.assertEqual(cod, 3, sal[-2000:])
-        self.assertEqual(self.resultados(), {"r1-P-base": "ok", "r1-P-P1": "no_valido"})
-        self.assertIn("NO VALIDA", self.estado()["casos"]["r1-P-P1"]["motivo"])
-        self.valor = 6000
+        self.assertEqual(cod, 0, sal[-3000:])                       # el lote NO se detiene
+        r = self.resultados()
+        self.assertEqual(r, {p: ("ok" if pid == "base" else "no_valido") for p, pid, _ in PASOS})
+        casos = self.estado()["casos"]
+        self.assertIn("NO VALIDA", casos["r1-P-P1"]["motivo"])
+        self.assertIs(casos["r1-P-P1"]["valido"], False)
+        self.assertIn("CASO r1-P-P1: tiene corridas NO VALIDAS; queda anotado (no se repite) y el lote sigue.", sal)
+        self.assertIn("LOTE COMPLETO", sal)
+        n = len(self.lanzamientos())
+        self.assertEqual(n, 12)                                     # 2 base + 2 x (2 P1 + 1 P2 + 2 P3)
+        # al retomar no se repite nada: no quedan pendientes
+        cod, sal = self.lote_main("--retomar", "--simular")
+        self.assertIn("no queda ninguno", sal)
+        cod, sal = self.lote_main("--retomar")
+        self.assertEqual(cod, 0)
+        self.assertEqual(len(self.lanzamientos()), n)
+
+    def test_seguro_de_tiempo_es_por_corrida(self):
+        # cada corrida ~1-2 s, el seguro de P1-P3 en 3 s y el LLM tarda 2 s: el caso de P1 (2 corridas + LLM)
+        # dura mas que el seguro, pero ninguna corrida por si sola -> el caso termina ok
+        self.latencia_llm = 2.0
+        # solo base y P1: con 2 s de LLM, la corrida falsa de P2 termina antes de que se escriba el cambio
+        plan_juguete(self.plan, solo=("r1-P-base", "r1-P-P1"))
+        with mock.patch.object(lg, "TIEMPO_MAXIMO_LLM_MIN", 0.05), \
+                mock.patch.dict(os.environ, {"JAVA_VIVO_FILAS": "40", "JAVA_VIVO_PAUSA": "0.02"}):
+            cod, sal = self.lote_main()
+        self.assertEqual(cod, 0, sal[-3000:])
+        caso = self.estado()["casos"]["r1-P-P1"]
+        self.assertEqual((caso["resultado"], caso["n_corridas_java"]), ("ok", 2))
+        c = json.loads(next((self.lote / "r1-P-P1").glob("*/caso_c01/caso.json")).read_text(encoding="utf-8"))
+        total = c["tiempos"]["caso_s"]
+        corridas = [c["inicial"]["duracion_s"], c["con_llm"]["duracion_s"]]
+        self.assertGreater(total, 3.0)                              # el caso pasa del seguro ...
+        self.assertTrue(all(d < 3.0 for d in corridas), corridas)  # ... y cada corrida queda por debajo
+
+    def test_seguro_de_tiempo_corta_la_corrida_y_detiene(self):
+        with mock.patch.object(lg, "TIEMPO_MAXIMO_LLM_MIN", 0.005), \
+                mock.patch.dict(os.environ, {"JAVA_VIVO_FILAS": "80", "JAVA_VIVO_PAUSA": "0.02"}):
+            cod, sal = self.lote_main()
+        self.assertEqual(cod, 2, sal[-3000:])
+        self.assertEqual(self.resultados(), {"r1-P-base": "ok", "r1-P-P1": "falla"})
+        self.assertIn("colgada", self.estado()["casos"]["r1-P-P1"]["motivo"])
+        self.assertIn("LOTE DETENIDO en r1-P-P1 (falla)", sal)
+
+    def test_gemini_sin_respuesta_detiene_y_al_retomar_se_repite(self):
+        self.error_api = cll.ErrorAPILLM("UNAVAILABLE", "503 (simulado)")
+        cod, sal = self.lote_main()
+        self.assertEqual(cod, 6, sal[-3000:])
+        self.assertEqual(self.resultados(), {"r1-P-base": "ok", "r1-P-P1": "falla"})
+        self.assertIn("API del LLM: UNAVAILABLE", self.estado()["casos"]["r1-P-P1"]["motivo"])
+        self.error_api = None
         cod, sal = self.lote_main("--retomar")
         self.assertEqual(cod, 0, sal[-3000:])
-        r = self.resultados()
-        self.assertEqual(r.pop("r1-P-P1"), "no_valido")
-        self.assertEqual(set(r.values()), {"ok"})
-        self.assertEqual(self.lanzamientos().count("p1_pequeno_ronda1_c01_llm_r01"), 1)
+        self.assertEqual(self.resultados(), {p: "ok" for p, _, _ in PASOS})
+        self.assertEqual(self.lanzamientos().count("p1_pequeno_ronda1_c01_ini_r01"), 2)
+
+    def test_tope_de_gasto_detiene(self):
+        with mock.patch.object(lg, "costo_acumulado", lambda: 5.0):
+            cod, sal = self.lote_main()
+        self.assertIn(cod, (2, 6), sal[-3000:])
+        self.assertEqual(self.resultados(), {"r1-P-base": "falla"})
+        self.assertIn("tope", self.estado()["casos"]["r1-P-base"]["motivo"])
+        self.assertEqual(self.lanzamientos(), [])
 
     def test_respaldo_no_es_falla_y_se_registra(self):
         self.fallas_llm = (cll.JSON_INVALIDO,) * 3       # los 3 intentos invalidos -> respaldo (5000)

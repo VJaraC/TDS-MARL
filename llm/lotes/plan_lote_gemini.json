@@ -1,5 +1,5 @@
 {
- "_nota": "LOTE REAL de la linea Gemini (G2). 40 casos = 4 condiciones (base, P1, P2, P3) x 2 escenarios x 5 repeticiones, intercalados por rondas: en cada ronda base -> P1 -> P2 -> P3 en el pequeno y luego en el mediano. Un caso por paso (unidad de guardado y reanudacion). Deadline inicial 5000 ms; N de P2/P3 = 40 (pequeno) y 150 (mediano), los de los pipelines; LLM fijado por lote_gemini.py (gemini-3.5-flash-lite, global, thinking minimal); seguro de 120 min por corrida. NO LANZADO: lo lanza el usuario.",
+ "_nota": "LOTE REAL de la linea Gemini (G2). 40 casos = 4 condiciones (base, P1, P2, P3) x 2 escenarios x 5 repeticiones, intercalados por rondas: en cada ronda base -> P1 -> P2 -> P3 en el pequeno y luego en el mediano. Un caso por paso (unidad de guardado y reanudacion). Deadline inicial 5000 ms; N de P2/P3 = 40 (pequeno) y 150 (mediano), los de los pipelines; LLM fijado por lote_gemini.py (gemini-3.5-flash-lite, global, thinking minimal); seguro por corrida de 120 min en la base y 360 en P1-P3 (lo fija lote_gemini.py). NO LANZADO: lo lanza el usuario.",
  "costo_maximo_usd": 1.0,
  "pasos": [
   {"paso": "r1-P-base", "ronda": 1, "pipeline": "base", "config": {"escenario": "pequeno", "repeticiones": 1, "nombre": "ronda1", "deadline_ms": 5000}},

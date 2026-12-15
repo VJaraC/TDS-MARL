@@ -11,7 +11,9 @@ Adaptado de llm/lotes/lote_p3.py (linea qwen3, E49-E50) con estas diferencias:
 
 Igual que lote_p3.py (regla de E44): mismo Java que base_p2 (src/ igual a 3fe90b9) y TODAS las corridas con
 -Dtds.archivoDeadline (P2 pasa su archivo de cambio; base, P1 y P3 un archivo que nunca se escribe). Seguro
-contra corridas colgadas: 120 min en todas (el de base_p2).
+contra corridas colgadas, POR CORRIDA (cada lanzamiento de Java; no por caso): 120 min en la base (el de
+base_p2) y 360 min en P1, P2 y P3 (como en qwen3: con deadlines de hasta 15000 ms una corrida puede pasar de
+120 min).
 
 UN CASO POR PASO (G2): cada paso del plan tiene repeticiones = 1 y es la unidad de guardado y de reanudacion.
 
@@ -28,9 +30,12 @@ Resultado de cada caso (corridas/_lote_gemini/estado_lote.json y estado_lote.csv
 al disco apenas termina el caso):
   ok          todo calza y todas las corridas son validas;
   no_valido   termino y todo calza, pero alguna corrida no es valida (negociacion incompleta o solapes):
-              el lote SE DETIENE; al retomar este caso NO se repite (es un resultado, no una falla);
-  falla       una corrida fallo, la revision no calza, la API de Gemini fallo o el LLM no dio un deadline
-              valido: el lote SE DETIENE; al retomar este caso se descarta y se repite completo.
+              se anota y el lote SIGUE con el caso siguiente; nunca se repite (es un resultado, no una falla);
+  falla       falla de infraestructura o de control: una corrida de Java se cayo o la corto el seguro de
+              tiempo, la API de Gemini no respondio tras los reintentos, se llego al tope de gasto, o la
+              revision no calza (commit/arbol cambiados, configuracion.json o log distintos de lo pedido) o el
+              LLM no dio un deadline en [2001, 15000]: el lote SE DETIENE; al retomar este caso se descarta y
+              se repite completo.
 Mientras un caso corre existe corridas/_lote_gemini/EN_CURSO.json; si el lote se corta (falla, reinicio de
 Google, VM detenida), ese caso queda a medias.
 
@@ -479,11 +484,18 @@ def validez_corrida(r):
             else "NO VALIDA: " + "; ".join(malo)}
 
 
-TIEMPO_MAXIMO_MIN = 120      # el de base_p2 (corridas/_base_p2/lotes/*/experimento.json), en TODAS (G2); es solo un seguro
+TIEMPO_MAXIMO_BASE_MIN = 120   # base: el de base_p2 (corridas/_base_p2/lotes/*/experimento.json)
+TIEMPO_MAXIMO_LLM_MIN = 360    # P1, P2 y P3: el de qwen3 (DEFECTOS de los pipelines); con 15000 ms puede pasar de 120
+# Los dos son POR CORRIDA: LanzadorJadeVivo cuenta desde que lanza cada JVM y la termina (estado "colgada") si se
+# pasa. No hay seguro por caso.
+
+
+def tiempo_maximo(pid):
+    return TIEMPO_MAXIMO_BASE_MIN if pid == "base" else TIEMPO_MAXIMO_LLM_MIN
 
 
 def lanzador_para(pid, commit):
-    kw = {"tiempo_maximo_min": TIEMPO_MAXIMO_MIN, "compilar": True,
+    kw = {"tiempo_maximo_min": tiempo_maximo(pid), "compilar": True,
           "intervalo_s": p3.DEFECTOS["intervalo_lectura_s"], "espera_puertos_s": p3.DEFECTOS["espera_puertos_s"]}
     kw.update(LANZADOR_EXTRA)
     return LanzadorRevisado(pid, commit, **kw)
@@ -514,7 +526,7 @@ def ejecutar(paso, pid, config, lanzador):
     avisar = lambda m: log("[%s] %s" % (pid, m))       # noqa: E731
     if pid == "base":
         return ejecutar_base(paso, config, lanzador)
-    conf = dict(config, salida=str(LOTE / paso), tiempo_maximo_por_corrida_min=TIEMPO_MAXIMO_MIN)
+    conf = dict(config, salida=str(LOTE / paso), tiempo_maximo_por_corrida_min=tiempo_maximo(pid))
     funcion = {"P1": p1.ejecutar_p1, "P2": p2.ejecutar_p2, "P3": p3.ejecutar_p3}[pid]
     return funcion(conf, lanzador=lanzador, fabrica_cliente=FABRICA_CLIENTE, avisar=avisar)
 
@@ -813,8 +825,7 @@ def main(argv=None):
             log("LOTE DETENIDO en %s (falla). Al retomar (--retomar) este caso se descarta y se repite." % paso)
             return 6 if error else 2
         if reg["resultado"] == "no_valido":
-            log("LOTE DETENIDO en %s: el caso termino pero tiene corridas NO VALIDAS. Al retomar no se repite." % paso)
-            return 3
+            log("CASO %s: tiene corridas NO VALIDAS; queda anotado (no se repite) y el lote sigue." % paso)
     log("LOTE COMPLETO; gasto estimado USD %.4f" % costo_acumulado())
     return 0
 

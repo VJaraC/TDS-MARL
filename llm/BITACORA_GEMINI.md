@@ -291,7 +291,7 @@ Las 5 son válidas, con **0 solapes en cada pala** y sin advertencias. Las 10 de
 **[decisión]** Encargo del usuario del 15-12: armar el plan del **lote real** sin lanzarlo.
 - 4 condiciones (base sin LLM, P1, P2 y P3) × 2 escenarios (pequeño y mediano) × 5 repeticiones = **40 casos**.
 - Intercalado por rondas: en cada ronda, base → P1 → P2 → P3 en el pequeño y luego lo mismo en el mediano. Son 5 rondas.
-- Mismas condiciones que el piloto: `src/` = `3fe90b9` con la propiedad que activa el hilo, plan fijo false, `NINGUNO`, semilla 42, `-Dtds.*` por defecto y seguro de 120 min. Plantilla v4. N = 40 (pequeño) y 150 (mediano). `gemini-3.5-flash-lite`, `global`, thinking `minimal`, con el mismo respaldo y el rango [2001, 15000] de qwen3.
+- Mismas condiciones que el piloto: `src/` = `3fe90b9` con la propiedad que activa el hilo, plan fijo false, `NINGUNO`, semilla 42, `-Dtds.*` por defecto y seguro de 120 min (corregido después a 120 min solo en la base y 360 en P1-P3; ver más abajo). Plantilla v4. N = 40 (pequeño) y 150 (mediano). `gemini-3.5-flash-lite`, `global`, thinking `minimal`, con el mismo respaldo y el rango [2001, 15000] de qwen3.
 - Guardar cada caso apenas termina y anotarlo en un estado del lote. Poder retomar desde el primer caso pendiente sin repetir los terminados; un caso a medias se descarta y se repite completo.
 - El lote corre completo y sin pausas.
 
@@ -311,7 +311,11 @@ Las 5 son válidas, con **0 solapes en cada pala** y sin advertencias. Las 10 de
 ### Cambios en `lote_gemini.py` y `lanzar_lote_vm.sh`
 
 - **[ejecutado] Un caso por paso.** El plan exige `repeticiones` = 1: el paso es la unidad de guardado y de reanudación. También rechaza dos pasos con las mismas etiquetas.
-- **[ejecutado] Seguro de 120 min en todas las corridas**, también en P1-P3. Los pipelines traen 360 min por defecto; en la línea qwen3 se usaron 360. **[deducido]** Con 15000 ms (el máximo del rango) una corrida duraría ~70–80 min si escala como de 5000 a 8000 ms, por debajo de 120.
+- **[ejecutado] Seguro de tiempo.** **[decisión, 15-12, corrige la primera versión de G2, que ponía 120 min en todas]**:
+  - **120 min en la base** (el de `base_p2`);
+  - **360 min en P1, P2 y P3**, como en qwen3, porque Gemini puede recomendar hasta 15000 ms y el mediano con ese deadline puede pasar de 120 min.
+  - **[leído]** El seguro es **por corrida**, no por caso: `LanzadorJadeVivo._correr` (`llm/pipelines.py`) toma la hora al lanzar cada JVM y la termina, con estado `colgada`, si se pasa. No hay seguro por caso: un caso de P1, con 2 corridas, o de P3 con reinicio, puede durar más que el seguro.
+  - Una corrida cortada por el seguro es una **falla**: detiene el lote.
 - **[ejecutado] Carpetas.** Cada caso guarda todo en `corridas/_lote_gemini/<paso>/` (P1-P3 con `salida` fijada por el lote). Las corridas quedan en `corridas/<etiqueta>/`, como siempre.
 - **[ejecutado] Validación de cada corrida al terminar**, además de la revisión de G0 (configuración, log, commit, `-Dtds.archivoDeadline`): negociación completa (`motivo_fin_negociacion` = `negociacion_completa` y `corrida_valida`) y 0 solapes en cada pala. La corrida inicial de P3 que se detiene al reiniciar no se evalúa (no deja plan).
 - **[ejecutado] Respuesta del LLM al terminar cada caso de P1-P3:** al menos una llamada registrada, y cada deadline aplicado entero en [2001, 15000]. Un uso del respaldo (3 intentos inválidos, se mantiene el vigente) **no es falla**: queda en `respaldos.csv` y en el estado.
@@ -321,8 +325,11 @@ Las 5 son válidas, con **0 solapes en cada pala** y sin advertencias. Las 10 de
   - `EN_CURSO.json`: existe solo mientras un caso corre.
 - **[ejecutado] Resultado de cada caso:**
   - `ok`;
-  - `no_valido`: terminó, pero alguna corrida no es válida. **El lote se detiene** y, al retomar, ese caso **no se repite**: es un resultado, y repetirlo sería elegir resultados;
-  - `falla`: una corrida falló, algo no calza, la API falló o el LLM no dio un deadline válido. **El lote se detiene** y, al retomar, el caso se descarta y se repite completo.
+  - `no_valido`: terminó, pero alguna corrida no es válida (solapes o negociación incompleta). **[decisión, 15-12, corrige la primera versión de G2, que detenía el lote]** Se anota en el estado (`valido` = False, con el motivo), **no se repite** nunca y **el lote sigue** con el caso siguiente;
+  - `falla`: el lote **se detiene** y, al retomar, el caso se descarta y se repite completo. Es falla:
+    - de infraestructura: una corrida de Java que se cae, el seguro de tiempo, Gemini sin respuesta (error de la API) o el tope de gasto;
+    - de control (se mantiene de G0): el commit o el árbol cambian, `configuracion.json` o el log no muestran lo pedido, o el LLM no da un deadline en [2001, 15000].
+  - **[leído] Sin reintentos ante errores de la API.** Desde G0, el cliente Gemini **no reintenta** un error de la API (red, 429/5xx, tiempo agotado): el SDK hace 1 intento y `recomendar` no reintenta. El primer error detiene el lote. Los 3 intentos son solo para respuestas inválidas, que terminan en el respaldo. Se recupera con `--retomar`. Agregar reintentos ante errores transitorios queda a decisión del usuario.
 - **[ejecutado] `--retomar`.**
   - Se saltan los casos `ok` y `no_valido`.
   - De un caso a medias (con `EN_CURSO.json`) o con falla, sus restos (`corridas/_lote_gemini/<paso>/` y `corridas/<etiquetas del caso>_*`) se **mueven** a `corridas/_lote_gemini/_descartados/<paso>_<fecha>/`, sin borrar nada. Queda una fila `descartado` en el estado y el caso se repite **completo**: los pipelines no reaprovechan corridas ni respuestas del LLM del intento anterior.
@@ -366,7 +373,7 @@ El lanzador imprime primero la simulación de la reanudación (qué se salta, qu
 
 ### Prueba de la reanudación (sin Java real ni Gemini)
 
-- **[ejecutado]** `pruebas/test_lote_gemini.py`, 7 pruebas, todas OK en el PC (~40 s).
+- **[ejecutado]** `pruebas/test_lote_gemini.py`, 11 pruebas (7 de la primera versión, 1 de ellas cambiada, y 4 nuevas), todas OK en el PC (~55 s).
   - Usa el Java falso en vivo de `test_pipelines` (con `configuracion.json` completo) y `LLMFalso`, sobre un plan de juguete: una ronda, pequeño y mediano, N = 5.
   - **Corte duro** (el proceso del lote muere, como con un reinicio de Google) al empezar la corrida con LLM de P1:
     - quedan `r1-P-base` ok y `EN_CURSO.json` = `r1-P-P1`;
@@ -375,10 +382,15 @@ El lanzador imprime primero la simulación de la reanudación (qué se salta, qu
     - `--retomar` mueve los restos a `_descartados/`, repite P1 **completo** (la inicial se corre 2 veces en total) y no repite la base (1 vez); los 8 casos terminan ok.
   - **Dos cortes seguidos**, en P3 del pequeño (en su corrida relanzada) y luego en P1 del mediano: se descartan esos dos casos y nada más.
   - **Falla de una corrida de Java** en P2: el lote se detiene con P2 en `falla`; al retomar se repite P2 (2 lanzamientos) y no P1.
-  - **Corrida no válida** en P1: el lote se detiene con P1 en `no_valido`; al retomar P1 **no** se repite y el lote sigue.
+  - **Corrida no válida** (el LLM falso da un deadline que el Java falso marca como no válido): los 6 casos con LLM quedan `no_valido` (`valido` = False, motivo "NO VALIDA"), las bases `ok`, y **el lote sigue hasta el final** (código 0, 12 corridas). Al retomar no queda nada pendiente y no se lanza ninguna corrida.
+  - **Seguro por corrida:** con el seguro de P1-P3 en 3 s, corridas de ~1-2 s y 2 s de LLM, el caso de P1 dura más de 3 s, pero ninguna de sus 2 corridas. El caso termina `ok`.
+  - **El seguro corta una corrida** (seguro de 0,3 s): la corrida inicial de P1 queda `colgada`, el caso en `falla` y el lote se detiene (código 2).
+  - **Gemini sin respuesta** (el LLM falso lanza el mismo error de la API que el cliente Gemini): P1 en `falla` y el lote se detiene (código 6). Al retomar, P1 se repite completo y el lote termina.
+  - **Tope de gasto** alcanzado: el lote se detiene antes de lanzar la primera corrida.
+  - En la prueba completa, la configuración guardada de P1, P2 y P3 tiene 360 min, y el lanzador da 120 / 360 / 360 / 360 para base / P1 / P2 / P3.
   - **Respaldo** (3 respuestas inválidas): el caso queda `ok`, con aplicado 5000 y respaldo True, y queda en `respaldos.csv`.
   - El plan real pasa la validación: 40 pasos en el orden pedido, rondas 1 a 5 y el LLM fijado.
-- **[ejecutado]** Las pruebas anteriores siguen pasando: `test_pipelines`, `test_llm` y `test_correr_lote`, 180 pruebas OK (7 omitidas).
+- **[ejecutado]** Las pruebas anteriores siguen pasando: `test_pipelines`, `test_llm` y `test_correr_lote`. Con las del lote, 191 pruebas OK (7 omitidas).
 
 ### Estado al cerrar G2
 
