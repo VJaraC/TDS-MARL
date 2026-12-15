@@ -19,8 +19,11 @@
 #   4. el lote valida cada corrida: una NO VALIDA se anota y el lote sigue; ante una falla de infraestructura
 #      o de control se DETIENE (codigo != 0); durante todo el lote se
 #      registra la CPU cada 30 s (steal incluido) en corridas/_lote_gemini/cpu_vmstat.log y cpu_mpstat.log;
-#   5. al terminar, bien o mal: REACTIVA (enable --now) los tres, escribe corridas/_lote_gemini/FIN (codigo
-#      y hora) y ejecuta sudo shutdown -h now (salvo --sin-apagar). Todo queda en consola.log.
+#   5. al terminar, bien o mal: detiene el registro de CPU, escribe corridas/_lote_gemini/FIN (codigo y hora) y
+#      llama a cerrar_lote_vm.sh, que EN ESTE ORDEN (G3): a. empaqueta el lote en
+#      ~/resultados_lote/lote_gemini_<vm>_<fecha>.tgz con su SHA-256 al lado; b. (sin subida a Cloud Storage:
+#      no hay bucket con permiso); c. REACTIVA (enable --now) los tres; d. sudo shutdown -h now (salvo
+#      --sin-apagar). Todo queda en consola.log.
 # Seguir el lote:  tmux attach -t lote   (salir sin cortarlo: Ctrl-b d)
 # Pausar:          touch corridas/_lote_gemini/PAUSAR   (termina el caso en curso; luego se apaga igual)
 # Estado:          corridas/_lote_gemini/estado_lote.csv (una fila por caso terminado) y EN_CURSO.json
@@ -79,13 +82,13 @@ else
 fi
 kill \$PID_VMSTAT \$PID_MPSTAT 2>/dev/null
 nota "registro de CPU detenido"
-nota "reactivando: \$UNIDADES"
-sudo systemctl enable --now \$UNIDADES 2>&1 | tee -a "\$CONSOLA"
-nota "estado: \$(systemctl is-enabled \$UNIDADES | tr '\n' ' ')(esperado: enabled x3)"
 echo "codigo \$cod \$(date -u +%Y-%m-%dT%H:%M:%SZ)" > corridas/_lote_gemini/FIN
 nota "LOTE TERMINADO con codigo \$cod"
 sync
-if [ $APAGAR = 1 ]; then echo 'apagando la VM'; sudo shutdown -h now; else exec bash; fi
+# a. paquete + SHA-256, b. (sin Cloud Storage), c. reactivar actualizaciones, d. apagar
+bash llm/lotes/cerrar_lote_vm.sh '$PLAN' $([ $APAGAR = 1 ] || echo --sin-apagar)
+# respaldo si el cierre no llego a apagar: reactivar y apagar igual
+if [ $APAGAR = 1 ]; then sleep 60; sudo systemctl enable --now \$UNIDADES; sudo shutdown -h now; else exec bash; fi
 EOF
 tmux new-session -d -s lote "bash '$REPO/$INTERIOR'"
 echo "Lote lanzado en tmux (sesion 'lote'). Seguir: tmux attach -t lote. Apagado al final: $([ $APAGAR = 1 ] && echo si || echo no)"

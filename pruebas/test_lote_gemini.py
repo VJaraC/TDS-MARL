@@ -363,6 +363,20 @@ class Lote(tp.RepoVivo):
         self.assertNotIn("error pasajero", sal)
         self.assertEqual(len((self.lote / "reintentos_api.csv").read_text(encoding="utf-8").splitlines()), 1)
 
+    def test_listar_corridas_del_plan(self):
+        cod, sal = self.lote_main()
+        self.assertEqual(cod, 0, sal[-3000:])
+        (self.d / "corridas" / "gbase_pequeno_piloto_c01_r01").mkdir()       # ajena al plan: no se lista
+        salida = io.StringIO()
+        with contextlib.redirect_stdout(salida):
+            self.assertEqual(lg.main([str(self.plan), "--listar-corridas"]), 0)
+        lineas = salida.getvalue().split()
+        esperadas = sorted(d.name for d in (self.d / "corridas").iterdir()
+                           if d.is_dir() and not d.name.startswith("_") and "piloto" not in d.name)
+        self.assertEqual(len(lineas), 10)        # 12 lanzamientos; las 2 iniciales de P3 detenidas no dejan carpeta
+        self.assertEqual(sorted(x.split("/", 1)[1] for x in lineas), esperadas)
+        self.assertTrue(all(x.startswith("corridas/") for x in lineas))
+
     def test_tope_de_gasto_detiene(self):
         with mock.patch.object(lg, "costo_acumulado", lambda: 5.0):
             cod, sal = self.lote_main()

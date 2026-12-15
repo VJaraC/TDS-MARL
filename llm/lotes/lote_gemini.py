@@ -65,6 +65,8 @@ tmux bajo Xvfb y apaga la VM al terminar):
   python llm/lotes/lote_gemini.py <plan.json> --retomar             sigue desde el primer caso pendiente
   python llm/lotes/lote_gemini.py <plan.json> --retomar --simular   muestra que casos se saltan, cuales se
                                                                     descartan y desde donde sigue
+  python llm/lotes/lote_gemini.py <plan.json> --listar-corridas     carpetas de corridas/ de los pasos del plan
+                                                                    (las empaqueta cerrar_lote_vm.sh)
 """
 import csv
 import json
@@ -645,6 +647,22 @@ def restos_de(paso, pid, conf):
     return out + sorted((Path(pl.cl.REPO) / "corridas").glob(prefijo_caso(pid, conf) + "_*"))
 
 
+def listar_corridas(ruta_plan):
+    """--listar-corridas: imprime (relativas al repo, una por linea) las carpetas de corridas/ que son de los
+    pasos del plan (corridas/<prefijo del caso>_*), para empaquetarlas al cerrar el lote (cerrar_lote_vm.sh).
+    No incluye corridas/_lote_gemini/ (va aparte) ni lo que no sea del plan (p. ej. el piloto). Codigo 0, o 1
+    si el plan no es valido."""
+    pasos, _, prob = leer_plan(ruta_plan)
+    if prob:
+        print("\n".join(prob), file=sys.stderr)
+        return 1
+    raiz = Path(pl.cl.REPO)
+    for paso, pid, conf in pasos:
+        for d in sorted((raiz / "corridas").glob(prefijo_caso(pid, conf) + "_*")):
+            print(d.relative_to(raiz).as_posix())
+    return 0
+
+
 def descartar(paso, pid, conf, motivo):
     """Mueve los restos del caso a _descartados/<paso>_<fecha>/ (no borra nada) y lo anota."""
     restos = restos_de(paso, pid, conf)
@@ -807,10 +825,13 @@ def main(argv=None):
     reiniciar_estado()
     RONDA.clear()
     args = [a for a in argv if not a.startswith("--")]
-    desconocidas = [a for a in argv if a.startswith("--") and a not in ("--simular", "--retomar")]
+    desconocidas = [a for a in argv if a.startswith("--") and a not in ("--simular", "--retomar",
+                                                                        "--listar-corridas")]
     if not args or desconocidas:
         print(__doc__)
         return 1
+    if "--listar-corridas" in argv:
+        return listar_corridas(args[0])
     simular, retomar = "--simular" in argv, "--retomar" in argv
     pasos, costo_max, prob = leer_plan(args[0])
     estado["costo_maximo_usd"] = costo_max
