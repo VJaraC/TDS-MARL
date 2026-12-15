@@ -483,3 +483,68 @@ El lanzador imprime primero la simulación de la reanudación (qué se salta, qu
   - `test_lote_gemini` (3), con el lote de juguete y esperas de 0,01/0,02/0,03 s: un 503 y un 429 en **P2** → el lote sigue, todo `ok`, `registro_casos.csv` con 2 reintentos en P2 (0 en P1) y la latencia mayor que las esperas, `reintentos_api.csv` con las 2 filas (VM, P2, códigos y esperas); cuatro 503 en P2 → P2 en `falla`, motivo "tras 3 reintentos", 3 filas con `llm_detenido`; un 403 en P2 → `falla` de inmediato, sin reintentos.
   - **208 pruebas OK (7 omitidas)** en el PC: `test_lote_gemini`, `test_pipelines`, `test_llm` y `test_correr_lote`.
 
+## 2026-12-15 · G3. Lanzamiento del lote real en las dos VMs (40 casos)
+
+- **[decisión, 15-12]** Lanzar el lote real completo, sin cortarlo:
+  - VM A `tds-marl-vm` corre `plan_lote_gemini_vmA.json` (rondas 1-3, 24 casos);
+  - VM B `tds-marl-vm-b` corre `plan_lote_gemini_vmB.json` (rondas 4-5, 16 casos).
+- **[decisión, 15-12]** Al terminar el lote, bien o mal, el lanzador hace esto **en este orden** antes de apagar:
+  - a. empaqueta el lote en un `.tgz` con su SHA-256;
+  - b. lo sube a Cloud Storage, si se puede;
+  - c. reactiva las actualizaciones automáticas;
+  - d. apaga la VM.
+- **[decisión, 15-12]** Mañana, con las dos VMs `TERMINATED`, el usuario copia los resultados al PC verificando el hash.
+
+### Cierre del lote: paquete y hash (commits `73b3332` y `8015254`)
+
+- **[ejecutado] Cloud Storage: no se puede, y no se cambió nada.** Se revisó antes de lanzar (15-12):
+  - el proyecto **no tiene buckets** (`gcloud storage buckets list` vacío);
+  - la cuenta de servicio de Compute solo tiene `roles/aiplatform.user` en el proyecto, sin ningún rol de Storage;
+  - **[decisión del usuario, dada de antemano]** sin permiso no se crea nada ni se cambian permisos. La copia queda en el disco de cada VM.
+- **[ejecutado] `llm/lotes/cerrar_lote_vm.sh`** (nuevo). `lanzar_lote_vm.sh` lo llama al terminar el lote, después de detener el registro de CPU y de escribir `FIN`. Hace los pasos en orden, y si uno falla se anota y se sigue, así que c y d se hacen siempre:
+  - **a. Paquete y hash:**
+    - archivo `~/resultados_lote/lote_gemini_<vm>_<fecha UTC>.tgz`, **fuera del repo**, para no ensuciar el árbol;
+    - contiene `corridas/_lote_gemini/` completo (estado, registros, `_descartados/`, `consola.log`, CPU, máquina, carpetas de pipelines con `llm_registro.json`) y las carpetas `corridas/<prefijo del caso>_*` de los pasos del plan;
+    - la lista la da `lote_gemini.py <plan> --listar-corridas` (nuevo), así que no entran las corridas del piloto copiadas en la VM B;
+    - al lado queda `<tgz>.sha256` (formato `sha256sum`). Se comprueba con `sha256sum -c` y `tar -tzf`, y el resultado va a `consola.log` y a `<tgz>.log`;
+  - **b.** Se anota que no hay subida y que la copia queda en `~/resultados_lote/`;
+  - **c.** `systemctl enable --now` de `apt-daily.timer`, `apt-daily-upgrade.timer` y `unattended-upgrades.service`, con el estado anotado;
+  - **d.** `sudo shutdown -h now`. De respaldo, el lanzador espera 60 s y, si la VM sigue encendida, reactiva las actualizaciones y apaga igual.
+- **[ejecutado] Prueba nueva** `test_lote_gemini.test_listar_corridas_del_plan`:
+  - tras un lote de juguete completo, `--listar-corridas` da las 10 carpetas de corridas del plan (12 lanzamientos; las 2 iniciales de P3 detenidas no dejan carpeta) y no una carpeta ajena (`gbase_pequeno_piloto_*`);
+  - `test_lote_gemini`: 16 pruebas OK en el PC.
+- **[ejecutado] Prueba en seco en las dos VMs** (`cerrar_lote_vm.sh <plan> --en-seco`: hace a y b, sin tocar `systemctl` ni apagar):
+  - **la primera prueba falló:** `--listar-corridas` no pudo leer el plan porque `GOOGLE_CLOUD_PROJECT` no estaba definida. El lanzador sí la define, pero el cierre no debe depender de eso. Se corrigió en `8015254`: el cierre la fija si falta;
+  - **la segunda prueba salió bien en las dos VMs:** el `.tgz` (2 entradas, con `_lote_gemini` vacío), el `.sha256` y "OK" de `sha256sum -c`;
+  - luego se borraron el paquete de prueba y el `consola.log` que dejó. El árbol quedó limpio y las actualizaciones seguían `enabled`;
+  - el empaquetado con carpetas de corridas reales queda cubierto por la prueba de `--listar-corridas` y por `tar -T`. **No se probó en la VM con corridas reales.**
+
+### Lanzamiento (15-12, 03:59 UTC = 00:59 hora de Chile)
+
+- **[ejecutado]** Antes de lanzar:
+  - las dos VMs estaban en `747497e` con el árbol limpio;
+  - se les llevó por bundle `73b3332` y `8015254` (el paso a no existía) y quedaron en **`8015254`**, árbol limpio;
+  - la simulación de cada plan dio "Problemas previos: ninguno" (24 y 16 casos, VM correcta).
+- **[ejecutado]** `bash llm/lotes/lanzar_lote_vm.sh <plan>` en cada VM:
+  - VM A a las 03:59:28 UTC, primer caso `r1-P-base` desde 03:59:37;
+  - VM B a las 03:59:37 UTC, primer caso `r4-P-base` desde 03:59:46.
+- **[ejecutado] Verificación** a las ~04:00 UTC, igual en las dos:
+  - sesión tmux `lote` viva y `EN_CURSO.json` con el primer caso y la VM;
+  - Java corriendo la primera corrida: `gbase_pequeno_ronda1_c01_r01` en la A y `gbase_pequeno_ronda4_c01_r01` en la B, en el escenario pequeño a 5000 ms;
+  - registro de la máquina escrito: `maquina_20261215_035937_tds-marl-vm.txt` y `maquina_20261215_035946_tds-marl-vm-b.txt`, con HEAD `8015254`, rama, java, python, sistema y lscpu;
+  - `cpu_vmstat.log` y `cpu_mpstat.log` escribiéndose cada 30 s (steal 0, CPU ~11 % en uso);
+  - actualizaciones automáticas `disabled` ×3 e `inactive` ×3;
+  - `consola.log` con "lote nuevo", tope de gasto USD 0,5 por VM, "commit 8015254 (src igual a 3fe90b9)" y modelo gemini-3.5-flash-lite, global, thinking minimal, plantilla v4.
+- **[deducido] Término estimado de cada ronda, en hora de Chile (CLST, UTC−3).** Se toma la ronda de G2 entre su mínimo (~250 min: todo a ~5000 ms y P3 sin reiniciar) y su máximo (~397 min: Gemini elige 8000 ms y P3 reinicia siempre). Con deadlines sobre 8000 ms duraría más. El paquete y el apagado agregan unos minutos.
+
+  | VM | ronda | término (mínimo – máximo) |
+  |---|---|---|
+  | A | 1 | 15-12 05:10 – 07:36 |
+  | A | 2 | 15-12 09:20 – 14:13 |
+  | A | 3 (fin de la VM A) | 15-12 13:31 – 20:50 |
+  | B | 4 | 15-12 05:11 – 07:37 |
+  | B | 5 (fin de la VM B) | 15-12 09:21 – 14:14 |
+
+- **[ejecutado]** Este G3 se escribió y se commiteó **solo en el PC**, mientras los lotes corren. No se lleva a las VMs hasta que terminen: el lote exige que el HEAD y el árbol de la VM no cambien. Las corridas del lote quedan con `git_commit` = `8015254`.
+- **Pendiente (usuario, otra consulta):** con las dos VMs `TERMINATED`, copiar al PC `~/resultados_lote/*.tgz` y su `.sha256` desde cada VM y verificar el hash. Después, borrar el snapshot `tds-marl-vm-snap-g2` (decisión de G2) y decidir qué hacer con la VM B.
+
