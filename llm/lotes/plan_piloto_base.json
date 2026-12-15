@@ -1,0 +1,11 @@
+{
+ "_nota": "PILOTO G1 (14-12): solo linea base, sin LLM, en la VM. 5 corridas intercaladas P, M, P, M, P, con las condiciones de base_p2 (E46): deadline 5000, sin tope, Java de 3fe90b9 y -Dtds.archivoDeadline. Un paso por corrida para intercalar; nombre distinto por paso (etiquetas gbase_<escenario>_pilotoN_c01_r01). Sin LLM: el tope de gasto no se usa.",
+ "costo_maximo_usd": 0.05,
+ "pasos": [
+  {"paso": "piloto1-P", "pipeline": "base", "config": {"escenario": "pequeno", "repeticiones": 1, "nombre": "piloto1", "deadline_ms": 5000}},
+  {"paso": "piloto2-M", "pipeline": "base", "config": {"escenario": "mediano", "repeticiones": 1, "nombre": "piloto2", "deadline_ms": 5000}},
+  {"paso": "piloto3-P", "pipeline": "base", "config": {"escenario": "pequeno", "repeticiones": 1, "nombre": "piloto3", "deadline_ms": 5000}},
+  {"paso": "piloto4-M", "pipeline": "base", "config": {"escenario": "mediano", "repeticiones": 1, "nombre": "piloto4", "deadline_ms": 5000}},
+  {"paso": "piloto5-P", "pipeline": "base", "config": {"escenario": "pequeno", "repeticiones": 1, "nombre": "piloto5", "deadline_ms": 5000}}
+ ]
+}

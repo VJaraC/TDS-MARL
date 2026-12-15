@@ -13,7 +13,8 @@
 #   3. antes del lote DETIENE y DESHABILITA apt-daily.timer, apt-daily-upgrade.timer y unattended-upgrades
 #      (actualizaciones automaticas: CPU y disco intermitentes, G0). Si apt-daily o apt-daily-upgrade ya
 #      estaban corriendo, espera a que terminen (no se cortan a medias); tras 20 min sin terminar, no lanza;
-#   4. el lote valida cada corrida y se DETIENE ante la primera falla (codigo != 0);
+#   4. el lote valida cada corrida y se DETIENE ante la primera falla (codigo != 0); durante todo el lote se
+#      registra la CPU cada 30 s (steal incluido) en corridas/_lote_gemini/cpu_vmstat.log y cpu_mpstat.log;
 #   5. al terminar, bien o mal: REACTIVA (enable --now) los tres, escribe corridas/_lote_gemini/FIN (codigo
 #      y hora) y ejecuta sudo shutdown -h now (salvo --sin-apagar). Todo queda en consola.log.
 # Seguir el lote:  tmux attach -t lote   (salir sin cortarlo: Ctrl-b d)
@@ -40,6 +41,14 @@ export GOOGLE_CLOUD_PROJECT='$GOOGLE_CLOUD_PROJECT'
 CONSOLA=corridas/_lote_gemini/consola.log
 UNIDADES="apt-daily.timer apt-daily-upgrade.timer unattended-upgrades.service"
 nota() { echo "\$(date '+%Y-%m-%d %H:%M:%S') [lanzador] \$*" | tee -a "\$CONSOLA"; }
+# CPU de la VM durante todo el lote, cada 30 s: vmstat (columna st = steal, % del tiempo) y, si esta, mpstat
+# (%steal). Hora de la VM en UTC.
+export TZ=UTC
+stdbuf -oL vmstat -n -t 30 > corridas/_lote_gemini/cpu_vmstat.log 2>&1 &
+PID_VMSTAT=\$!
+PID_MPSTAT=
+if command -v mpstat >/dev/null; then stdbuf -oL mpstat 30 > corridas/_lote_gemini/cpu_mpstat.log 2>&1 & PID_MPSTAT=\$!; fi
+nota "registro de CPU (steal) cada 30 s: cpu_vmstat.log (pid \$PID_VMSTAT)\${PID_MPSTAT:+ y cpu_mpstat.log (pid \$PID_MPSTAT)}"
 nota "deteniendo y deshabilitando: \$UNIDADES"
 sudo systemctl stop \$UNIDADES
 sudo systemctl disable \$UNIDADES 2>&1 | tee -a "\$CONSOLA"
@@ -55,6 +64,8 @@ else
   xvfb-run -a -s '-screen 0 1280x1024x24' '$PY' llm/lotes/lote_gemini.py '$PLAN' 2>&1 | tee -a "\$CONSOLA"
   cod=\${PIPESTATUS[0]}
 fi
+kill \$PID_VMSTAT \$PID_MPSTAT 2>/dev/null
+nota "registro de CPU detenido"
 nota "reactivando: \$UNIDADES"
 sudo systemctl enable --now \$UNIDADES 2>&1 | tee -a "\$CONSOLA"
 nota "estado: \$(systemctl is-enabled \$UNIDADES | tr '\n' ' ')(esperado: enabled x3)"

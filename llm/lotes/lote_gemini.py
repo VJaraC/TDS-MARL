@@ -382,9 +382,13 @@ class LanzadorRevisado(pl.LanzadorJadeVivo):
         return r
 
 
+TIEMPO_MAXIMO_BASE_MIN = 120      # el de base_p2 (corridas/_base_p2/lotes/*/experimento.json); es solo un seguro
+
+
 def lanzador_para(pid, commit):
     m = MODULO.get(pid, p3)
-    return LanzadorRevisado(pid, commit, tiempo_maximo_min=m.DEFECTOS["tiempo_maximo_por_corrida_min"],
+    tmax = TIEMPO_MAXIMO_BASE_MIN if pid == "base" else m.DEFECTOS["tiempo_maximo_por_corrida_min"]
+    return LanzadorRevisado(pid, commit, tiempo_maximo_min=tmax,
                             compilar=True, intervalo_s=p3.DEFECTOS["intervalo_lectura_s"],
                             espera_puertos_s=p3.DEFECTOS["espera_puertos_s"])
 
