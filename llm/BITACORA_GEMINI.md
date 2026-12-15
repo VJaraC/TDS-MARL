@@ -422,4 +422,37 @@ El lanzador imprime primero la simulación de la reanudación (qué se salta, qu
 
 ### Estado al cerrar G2
 
-- Commits locales en `llm-gemini`, **sin push**, llevados a las VMs por bundle. Lote **no lanzado**. Las VMs quedan **detenidas**. El detalle de la creación de la VM B y de la verificación de las dos VMs está más abajo, en "Segunda VM".
+- Commits locales en `llm-gemini`, **sin push**, llevados a las VMs por bundle. Lote **no lanzado**. Las VMs quedan **detenidas**. El detalle de la creación de la VM B y de la verificación de las dos VMs está en "Segunda VM", abajo.
+
+### Segunda VM (`tds-marl-vm-b`)
+
+- **[ejecutado] Cuota de CPU**, revisada antes de crear nada (15-12, con `tds-marl-vm` detenida):
+  - `CPUS` en us-central1: 0 / 200;
+  - `CPUS_ALL_REGIONS` (global): 0 / 12. Las dos n4-standard-4 encendidas usan 8 de 12.
+  - La cuota propia de la familia N4 (`CPUS-PER-VM-FAMILY`) solo se lee con la Cloud Quotas API. Esa API está desactivada en el proyecto y **no se activó**.
+  - La creación de la VM B no fue rechazada, así que la cuota alcanzaba. El usuario confirmó antes de crear.
+- **[ejecutado] Machine image: no se pudo.** Google la rechaza con "Machine images cannot be created from instances that are attached to disks of hyperdisk-balanced type" (el disco de arranque de la VM A es Hyperdisk Balanced). No se creó nada.
+- **[ejecutado] Copia por snapshot.** Se hizo así:
+  - Con la VM A **detenida** y en `21bc525` (árbol limpio), se tomó el **snapshot** `tds-marl-vm-snap-g2` de su disco de arranque (regional us-central1, 2,15 GiB guardados).
+  - Desde el snapshot se creó el disco `tds-marl-vm-b`: Hyperdisk Balanced de 50 GB, 3300 IOPS y 215 MB/s, igual que el de la VM A.
+  - Con ese disco se creó la instancia `tds-marl-vm-b` con la configuración leída de la VM A: n4-standard-4, us-central1-b, red `default`, GVNIC, IP externa efímera, la misma cuenta de servicio (la de Compute por defecto), scope `cloud-platform`, vTPM y monitoreo de integridad sin arranque seguro, mantenimiento MIGRATE y aprovisionamiento STANDARD.
+- **[ejecutado] Verificación de las dos VMs** (script `g2_verif.sh` en cada una, 15-12):
+
+  | | `tds-marl-vm` (A) | `tds-marl-vm-b` (B) |
+  |---|---|---|
+  | HEAD (`llm-gemini`, árbol limpio) | `21bc525` | `21bc525` |
+  | Java | OpenJDK 21.0.13.1 | igual |
+  | Python del venv / google-genai / psutil | 3.12.3 / 3.9.0 / 7.2.2 | igual |
+  | Maven / tmux / xvfb-run | 3.8.7 / 3.4 / sí | igual |
+  | Cuenta de servicio y scope (metadatos) | Compute por defecto, `cloud-platform` | igual |
+  | `lscpu` | 4 vCPU (2 núcleos × 2 hilos), Intel Xeon Platinum 8581C 2,10 GHz, L3 260 MiB, KVM | igual |
+  | Memoria / disco | 15 GiB / 48 GB (43 libres) | igual |
+  | 1 llamada real a Gemini (`llm.prueba_gemini`, resumen `base_pequeno_r01_25`) | responde, 1 intento, 1125 ms, USD 0,0007 | responde, 1 intento, 902 ms, USD 0,0007 |
+  | Plan propio en seco | `vmA`: 24 casos `r1-P-base` … `r3-M-P3`, "Problemas previos: ninguno" | `vmB`: 16 casos `r4-P-base` … `r5-M-P3`, "Problemas previos: ninguno" |
+  | Plan de la otra VM en seco | rechazado (código 4: "el plan es para la VM tds-marl-vm-b…") | rechazado (código 4) |
+
+  - **[deducido]** La CPU es la misma en las dos, pero el host físico puede no serlo. Por eso cada lote guarda su propio `maquina_<fecha>_<vm>.txt` y cada resultado lleva la VM.
+  - **[supuesto]** Al juntar los resultados se supone que las dos VMs son intercambiables. Si una sola VM mostrara tiempos de base claramente distintos a los de la otra, habría que separar el análisis por VM.
+- **[ejecutado]** La VM B tiene una copia de `corridas/` de la VM A (el piloto `_piloto_g1`, sus 5 carpetas `gbase_*_piloto*` y `_lote_gemini/` vacía). No molesta: las etiquetas del lote real no chocan con las del piloto. El análisis del piloto se hace solo con la copia de la VM A.
+- **[decisión pendiente] Snapshot `tds-marl-vm-snap-g2`.** Sigue cobrando mientras exista: USD 0,05 por GiB-mes (snapshot estándar en Iowa, catálogo de facturación) × 2,15 GiB ≈ **USD 0,11 al mes**. La VM B no lo necesita, porque su disco es independiente. Su único uso sería rehacer una VM con este mismo estado. Se puede borrar, pero solo si el usuario lo confirma.
+- **[deducido] Costo fijo de la VM B:** su disco cobra lo mismo que el de la VM A mientras exista, aunque esté detenida. Al terminar el lote conviene borrarla, después de copiar sus resultados.
