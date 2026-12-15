@@ -102,6 +102,7 @@ class Lote(tp.RepoVivo):
         parches = [mock.patch.object(lg, "REPO", self.d), mock.patch.object(lg, "git", git),
                    mock.patch.object(lg, "comprobar_previo", lambda: (COMMIT, [], "v4")),
                    mock.patch.object(lg, "verificar_gemini", lambda: None),
+                   mock.patch.object(lg, "nombre_vm", lambda: "vm-prueba"),
                    mock.patch.object(lg, "FABRICA_CLIENTE", fabrica),
                    mock.patch.object(lg, "LANZADOR_EXTRA", {"puertos": (self.puerto,), "compilar": False,
                                                             "intervalo_s": 0.02, "espera_puertos_s": 5}),
@@ -161,6 +162,17 @@ class Lote(tp.RepoVivo):
         self.assertFalse((self.lote / "EN_CURSO.json").exists())
         filas = (self.lote / "estado_lote.csv").read_text(encoding="utf-8").splitlines()
         self.assertEqual(len(filas), 1 + 8)
+        # cada resultado dice en que VM corrio (estado y registro_casos)
+        self.assertEqual({r["vm"] for r in casos.values()}, {"vm-prueba"})
+        self.assertTrue(filas[0].startswith("paso,ronda,vm,"))
+        reg = (self.lote / "registro_casos.csv").read_text(encoding="utf-8").splitlines()
+        self.assertTrue(reg[0].startswith("paso,vm,") and all(",vm-prueba," in f for f in reg[1:]))
+        # la maquina queda documentada al inicio: VM, HEAD, Java, lscpu
+        maq = list(self.lote.glob("maquina_*_vm-prueba.txt"))
+        self.assertEqual(len(maq), 1)
+        texto = maq[0].read_text(encoding="utf-8")
+        for k in ("== vm (hostname)\nvm-prueba", "== HEAD\n" + COMMIT, "== java -version", "== lscpu", "== python"):
+            self.assertIn(k, texto)
         # todas las corridas con -Dtds.archivoDeadline (regla de E44) y seguro de 120 min en P1-P3
         self.assertTrue(all(any(x.startswith("-Dtds.archivoDeadline=") for x in a) for a in self.llamadas()))
         # seguro por corrida: 120 min en la base, 360 en P1-P3 (en la configuracion guardada y en el lanzador)
@@ -322,20 +334,46 @@ class Lote(tp.RepoVivo):
         self.assertIn("RESPALDO en r1-P-P1", sal)
         self.assertGreaterEqual(len((self.lote / "respaldos.csv").read_text(encoding="utf-8").splitlines()), 1 + 6)
 
-    def test_plan_real_valida(self):
-        pasos, costo, errores = lg.leer_plan(REPO / "llm" / "lotes" / "plan_lote_gemini.json")
-        self.assertEqual(errores, [])
-        self.assertEqual(len(pasos), 40)
-        self.assertEqual(costo, 1.0)
-        orden = [(pid, c["escenario"]) for _, pid, c in pasos[:8]]
-        self.assertEqual(orden, [(p, e) for e in ("pequeno", "mediano") for p in ("base", "P1", "P2", "P3")])
-        self.assertEqual([lg.RONDA[p] for p, _, _ in pasos], [r for r in range(1, 6) for _ in range(8)])
-        self.assertTrue(all(c["repeticiones"] == 1 for _, _, c in pasos))
-        for _, pid, c in pasos:
+    def test_planes_reales_vm_a_y_vm_b(self):
+        lotes = REPO / "llm" / "lotes"
+        a = lg.leer_plan(lotes / "plan_lote_gemini_vmA.json")
+        vm_a = lg.PLAN_VM["vm"]
+        ronda_a = dict(lg.RONDA)
+        b = lg.leer_plan(lotes / "plan_lote_gemini_vmB.json")
+        vm_b = lg.PLAN_VM["vm"]
+        self.assertEqual((a[2], b[2]), ([], []))
+        self.assertEqual((vm_a, vm_b), ("tds-marl-vm", "tds-marl-vm-b"))
+        self.assertEqual((len(a[0]), len(b[0]), a[1], b[1]), (24, 16, 0.5, 0.5))
+        self.assertEqual(sorted(set(ronda_a.values())), [1, 2, 3])
+        self.assertEqual(sorted(set(lg.RONDA.values())), [4, 5])
+        # juntos son el lote completo: 5 rondas x (base, P1, P2, P3 en el pequeno y luego en el mediano), en orden
+        pasos = a[0] + b[0]
+        esperado = ["r%d-%s-%s" % (r, L, pid) for r in range(1, 6) for L in "PM" for pid in ("base", "P1", "P2", "P3")]
+        self.assertEqual([p for p, _, _ in pasos], esperado)
+        for paso, pid, c in pasos:
+            self.assertEqual((c["escenario"], c["repeticiones"], c["nombre"]),
+                             ({"P": "pequeno", "M": "mediano"}[paso.split("-")[1]], 1, "ronda" + paso[1]))
             if pid != "base":
-                self.assertEqual((c["proveedor"], c["modelo"], c["ubicacion"], c["thinking_level"]),
-                                 ("gemini", "gemini-3.5-flash-lite", "global", "minimal"))
+                self.assertEqual((c["proveedor"], c["modelo"], c["ubicacion"], c["thinking_level"], c["deadline_inicial"]),
+                                 ("gemini", "gemini-3.5-flash-lite", "global", "minimal", 5000))
+            else:
+                self.assertEqual(c["deadline_ms"], 5000)
 
+    def test_plan_de_otra_vm_no_arranca(self):
+        datos = json.loads(self.plan.read_text(encoding="utf-8"))
+        datos["vm"] = "tds-marl-vm-b"
+        self.plan.write_text(json.dumps(datos), encoding="utf-8")
+        cod, sal = self.lote_main("--simular")
+        self.assertEqual(cod, 4)
+        self.assertIn("el plan es para la VM tds-marl-vm-b y esta maquina es vm-prueba", sal)
+        cod, sal = self.lote_main()
+        self.assertEqual(cod, 4)
+        self.assertEqual(self.lanzamientos(), [])
+        datos["vm"] = "vm-prueba"
+        self.plan.write_text(json.dumps(datos), encoding="utf-8")
+        cod, sal = self.lote_main("--simular")
+        self.assertEqual(cod, 0, sal)
+        self.assertIn("VM vm-prueba (plan: vm-prueba)", sal)
 
 if __name__ == "__main__":
     unittest.main()

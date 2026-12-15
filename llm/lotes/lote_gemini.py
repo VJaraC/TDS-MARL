@@ -17,6 +17,13 @@ base_p2) y 360 min en P1, P2 y P3 (como en qwen3: con deadlines de hasta 15000 m
 
 UN CASO POR PASO (G2): cada paso del plan tiene repeticiones = 1 y es la unidad de guardado y de reanudacion.
 
+DOS VMs (G2): el lote real se reparte por rondas en plan_lote_gemini_vmA.json (tds-marl-vm, rondas 1-3) y
+plan_lote_gemini_vmB.json (tds-marl-vm-b, rondas 4-5). La clave "vm" del plan dice en que VM debe correr (si el
+hostname no coincide, no arranca); cada resultado (estado_lote, registro_casos) anota la VM. El tope de gasto
+("costo_maximo_usd") es POR VM: cada lote suma solo los llm_registro.json de su propia carpeta. Al inicio de cada
+lanzamiento (tambien al retomar) se guarda corridas/_lote_gemini/maquina_<fecha>_<vm>.txt (VM, HEAD, java -version,
+lscpu, Python y sistema).
+
 Despues de CADA corrida se revisa (revisar()): configuracion.json (tope null, plan fijo false, NINGUNO,
 git_sucio false, git_commit = el del lote; deadline_cambios vacio salvo en P2) y el log ('[DeadlineEnVivo]
 vigilando'; fuera de P2, sin lineas de cambio y el archivo vigilado sin crear). Ademas se anota su validez:
@@ -57,7 +64,9 @@ tmux bajo Xvfb y apaga la VM al terminar):
 import csv
 import json
 import os
+import platform
 import shutil
+import socket
 import subprocess
 import sys
 import threading
@@ -95,6 +104,12 @@ FABRICA_CLIENTE = None     # None = Gemini real (cliente_llm.cliente_gemini_de_c
 LANZADOR_EXTRA = {}        # opciones extra de LanzadorJadeVivo (las pruebas: puertos, compilar, intervalos)
 PREFIJO = {"base": "gbase", "P1": "p1", "P2": "p2", "P3": "p3"}
 RONDA = {}                 # paso -> ronda del plan (opcional; solo se anota)
+PLAN_VM = {"vm": None}     # "vm" del plan: la VM en que debe correr (G2: el lote real se reparte en dos VMs)
+
+
+def nombre_vm():
+    """Nombre de la VM en que corre el lote: el hostname (en Compute Engine es el nombre de la instancia)."""
+    return socket.gethostname().split(".")[0]
 MODELO = "gemini-3.5-flash-lite"
 COMMIT_JAVA_BASE_P2 = "3fe90b9"
 ESPERADO_CFG = {"tope_negociacion_min": None, "usar_plan_inicial_fijo": False, "metodo_rescheduling": "NINGUNO",
@@ -107,7 +122,7 @@ FALLA = {"P1": {"inicial_fallida", "llm_fallida", "configuracion_no_verificada"}
                 "sin_disparo"},
          "P3": {"inicial_fallida", "reinicio_fallida", "configuracion_no_verificada", "puertos_ocupados",
                 "interrumpido", "sin_disparo"}}
-COLUMNAS_REGISTRO = ["paso", "pipeline", "escenario", "caso", "categoria", "llm_modelo", "llm_plantilla_version",
+COLUMNAS_REGISTRO = ["paso", "vm", "pipeline", "escenario", "caso", "categoria", "llm_modelo", "llm_plantilla_version",
                      "semilla", "deadline_inicial_ms", "n_disparo", "llm_recomendacion", "llm_deadline_aplicado_ms",
                      "llm_uso_respaldo", "llm_motivo_respaldo", "llm_n_intentos", "llm_latencia_ms", "disparo_s",
                      "disparo_n_vistas", "cambio_confirmado", "hubo_reinicio", "descartado_s",
@@ -150,11 +165,15 @@ def leer_plan(ruta):
     """{"costo_maximo_usd": float, "pasos": [{"paso", "pipeline", "config"}]} -> (pasos, costo_maximo, errores).
     A los pasos con LLM se les fija LLM_FIJO (si el plan trae otro valor de esas claves, es un error)."""
     errores = []
+    RONDA.clear()
     with open(ruta, encoding="utf-8") as f:
         plan = json.load(f)
     costo = plan.get("costo_maximo_usd")
     if isinstance(costo, bool) or not isinstance(costo, (int, float)) or costo <= 0:
         errores.append("'costo_maximo_usd' debe ser un numero > 0")
+    PLAN_VM["vm"] = plan.get("vm")
+    if PLAN_VM["vm"] is not None and (not isinstance(PLAN_VM["vm"], str) or not PLAN_VM["vm"].strip()):
+        errores.append("'vm' debe ser el nombre de la VM (texto)")
     pasos, vistos, prefijos = [], set(), {}
     for i, p in enumerate(plan.get("pasos") or []):
         pid, conf, nom = p.get("pipeline"), dict(p.get("config") or {}), p.get("paso")
@@ -263,6 +282,8 @@ def escribir_registro():
                             descartado_hasta_relanzar_s=des.get("segundos_hasta_relanzar"),
                             descartado_negociaciones=des.get("negociaciones"))
             filas.append(fila)
+    for fila in filas:
+        fila["vm"] = nombre_vm()          # la carpeta del lote es de una sola VM
     tmp = LOTE / "registro_casos.csv.tmp"
     with open(tmp, "w", encoding="utf-8", newline="") as fh:
         w = csv.DictWriter(fh, fieldnames=COLUMNAS_REGISTRO)
@@ -533,7 +554,7 @@ def ejecutar(paso, pid, config, lanzador):
 
 # ───────────────────────── estado del lote y reanudacion (G2) ─────────────────────────
 
-COLUMNAS_ESTADO = ["paso", "ronda", "pipeline", "escenario", "resultado", "valido", "inicio_utc", "fin_utc",
+COLUMNAS_ESTADO = ["paso", "ronda", "vm", "pipeline", "escenario", "resultado", "valido", "inicio_utc", "fin_utc",
                    "caso_min", "deadline_recomendado_ms", "deadline_aplicado_ms", "uso_respaldo", "n_corridas_java",
                    "etiquetas", "categoria", "motivo", "carpeta"]
 TERMINADOS = ("ok", "no_valido")          # al retomar, estos casos NO se repiten
@@ -592,7 +613,7 @@ def descartar(paso, pid, conf, motivo):
     guardar_hechos()
     log("CASO %s: DESCARTADO (%s); se repite completo. Restos movidos a %s: %s"
         % (paso, motivo, os.path.relpath(destino, REPO), ", ".join(r.name for r in restos)))
-    anotar_caso({"paso": paso, "ronda": RONDA.get(paso), "pipeline": pid, "escenario": conf.get("escenario"),
+    anotar_caso({"paso": paso, "ronda": RONDA.get(paso), "vm": nombre_vm(), "pipeline": pid, "escenario": conf.get("escenario"),
                  "resultado": "descartado", "fin_utc": utc(), "motivo": motivo,
                  "carpeta": os.path.relpath(destino, REPO)})
     return destino
@@ -651,7 +672,7 @@ def cerrar_caso(paso, pid, conf, inicio, t0, carpeta, error=None):
                                                                               "no_valida")
     resultado = "falla" if problemas else ("no_valido" if no_valido else "ok")
     malas = ["%s: %s" % (c["etiqueta"], c["texto"]) for c in corridas if c["valida"] is False]
-    reg = {"paso": paso, "ronda": RONDA.get(paso), "pipeline": pid, "escenario": conf.get("escenario"),
+    reg = {"paso": paso, "ronda": RONDA.get(paso), "vm": nombre_vm(), "pipeline": pid, "escenario": conf.get("escenario"),
            "resultado": resultado, "valido": None if resultado == "falla" else not no_valido,
            "inicio_utc": inicio, "fin_utc": utc(), "caso_min": round((time.time() - t0) / 60.0, 1),
            "deadline_recomendado_ms": llm["recomendado"] if llm else None,
@@ -702,6 +723,28 @@ def comprobar_previo():
     return commit, prob, version
 
 
+def salida_de(cmd):
+    """stdout+stderr de un comando, o el motivo si no se pudo correr."""
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+        return (r.stdout + r.stderr).strip() or "(sin salida, codigo %s)" % r.returncode
+    except (OSError, subprocess.SubprocessError) as e:
+        return "no disponible: %s" % e
+
+
+def documentar_maquina(commit):
+    """Al inicio de cada lanzamiento (tambien al retomar): corridas/_lote_gemini/maquina_<fecha>_<vm>.txt con la VM,
+    el HEAD, la version de Java, lscpu, Python y el sistema. Devuelve la ruta."""
+    ruta = LOTE / ("maquina_%s_%s.txt" % (pl.marca_fecha(), nombre_vm()))
+    partes = [("fecha (UTC)", utc()), ("vm (hostname)", nombre_vm()), ("HEAD", commit),
+              ("rama", git("branch", "--show-current")), ("java -version", salida_de(["java", "-version"])),
+              ("python", sys.version.replace("\n", " ")), ("sistema", platform.platform()),
+              ("lscpu", salida_de(["lscpu"]))]
+    ruta.write_text("".join("== %s\n%s\n\n" % kv for kv in partes), encoding="utf-8")
+    sincronizar()
+    return ruta
+
+
 def describir(conf, pid):
     n = MODULO[pid].N_POR_ESCENARIO.get(conf["escenario"]) if pid in ("P2", "P3") else None
     n = conf.get("n_disparo", n)
@@ -738,6 +781,8 @@ def main(argv=None):
         prob.append("la carpeta %s ya tiene un lote empezado (%d caso(s) anotados%s): para seguirlo, --retomar; "
                     "para uno nuevo, mover esa carpeta" % (os.path.relpath(LOTE, REPO), len(est["casos"]),
                                                           ", uno a medias" if en_curso else ""))
+    if PLAN_VM["vm"] and PLAN_VM["vm"] != nombre_vm():
+        prob.append("el plan es para la VM %s y esta maquina es %s" % (PLAN_VM["vm"], nombre_vm()))
     if retomar and (LOTE / "plan.json").exists():
         try:
             guardado = [x["paso"] for x in json.loads((LOTE / "plan.json").read_text("utf-8"))["pasos"]]
@@ -749,9 +794,9 @@ def main(argv=None):
     hechos = {p: r for p, r in est["casos"].items() if r.get("resultado") in TERMINADOS}
     pendientes = [x for x in pasos if x[0] not in hechos]
     if simular:
-        print("SIMULACION (no corre nada). Rama %s, commit %s, modelo %s, plantilla %s, tope de gasto USD %s%s."
-              % (git("branch", "--show-current"), commit[:7], MODELO, version, costo_max,
-                 "; RETOMAR" if retomar else ""))
+        print("SIMULACION (no corre nada). VM %s (plan: %s). Rama %s, commit %s, modelo %s, plantilla %s, tope de "
+              "gasto USD %s (de esta VM)%s." % (nombre_vm(), PLAN_VM["vm"] or "cualquiera", git("branch", "--show-current"),
+                                                commit[:7], MODELO, version, costo_max, "; RETOMAR" if retomar else ""))
         for i, (paso, pid, conf) in enumerate(pasos, 1):
             if paso in hechos:
                 que = "HECHO (%s): se salta" % hechos[paso]["resultado"]
@@ -779,9 +824,10 @@ def main(argv=None):
     except (OSError, ValueError, KeyError):
         estado["hechos"] = []
     guardar_hechos()
-    log("LOTE GEMINI: rama %s, commit %s (src igual a %s); %s (global, thinking minimal); plantilla %s; "
-        "tope de gasto USD %s; %d caso(s) en el plan; %s" % (
-            git("branch", "--show-current"), commit[:7], COMMIT_JAVA_BASE_P2, MODELO, version, costo_max, len(pasos),
+    maquina = documentar_maquina(commit)
+    log("LOTE GEMINI en la VM %s (maquina: %s): rama %s, commit %s (src igual a %s); %s (global, thinking minimal); "
+        "plantilla %s; tope de gasto USD %s; %d caso(s) en el plan; %s" % (
+            nombre_vm(), os.path.relpath(maquina, REPO), git("branch", "--show-current"), commit[:7], COMMIT_JAVA_BASE_P2, MODELO, version, costo_max, len(pasos),
             "RETOMA: %d hecho(s) se saltan, sigue desde %s" % (len(hechos), pendientes[0][0] if pendientes else "-")
             if retomar else "lote nuevo"))
     threading.Thread(target=vigilar_pausa, daemon=True).start()
@@ -797,7 +843,8 @@ def main(argv=None):
         if EN_CURSO.exists():
             EN_CURSO.unlink()
         inicio, t0 = utc(), time.time()
-        pl.escribir_json(EN_CURSO, {"paso": paso, "pipeline": pid, "inicio_utc": inicio, "pid": os.getpid()})
+        pl.escribir_json(EN_CURSO, {"paso": paso, "pipeline": pid, "inicio_utc": inicio, "pid": os.getpid(),
+                                    "vm": nombre_vm()})
         sincronizar()
         estado.update(dir_pipeline=None, fallo=None, corridas_caso=[])
         log("CASO %s (ronda %s): %s %s" % (paso, RONDA.get(paso), pid, describir(conf, pid)))

@@ -297,7 +297,7 @@ Las 5 son válidas, con **0 solapes en cada pala** y sin advertencias. Las 10 de
 
 ### Plan
 
-- **[ejecutado]** `llm/lotes/plan_lote_gemini.json`: 40 pasos, uno por caso (`repeticiones` = 1), con `ronda`, deadline inicial 5000 ms y tope de gasto USD 1. Nombre de cada paso: `r<ronda>-<P|M>-<condición>`. Las etiquetas son `gbase_`, `p1_`, `p2_` o `p3_` + `<escenario>_ronda<k>_c01…`. No chocan con las del piloto (`gbase_*_piloto*`).
+- **[ejecutado]** `llm/lotes/plan_lote_gemini.json` (primera versión; después se dividió en dos planes, uno por VM: ver "Reparto en dos VMs"): 40 pasos, uno por caso (`repeticiones` = 1), con `ronda`, deadline inicial 5000 ms y tope de gasto USD 1. Nombre de cada paso: `r<ronda>-<P|M>-<condición>`. Las etiquetas son `gbase_`, `p1_`, `p2_` o `p3_` + `<escenario>_ronda<k>_c01…`. No chocan con las del piloto (`gbase_*_piloto*`).
 
   | Orden | Ronda k (k = 1…5; casos 8k−7 a 8k) |
   |---|---|
@@ -339,21 +339,49 @@ Las 5 son válidas, con **0 solapes en cada pala** y sin advertencias. Las 10 de
 - **[ejecutado]** El gasto estimado suma todos los `llm_registro.json` de la carpeta del lote, incluidos los de casos descartados.
 - **[ejecutado]** `lanzar_lote_vm.sh` acepta `--retomar` (y `--sin-apagar`) y se lo pasa a la comprobación previa y al lote. Los registros de CPU se **agregan** al retomar en vez de sobrescribirse. Lo demás sigue igual: tmux, Xvfb, actualizaciones automáticas deshabilitadas durante el lote y reactivadas al final, y **apagado de la VM al terminar**, bien o mal.
 
+### Reparto en dos VMs, VM de cada resultado y registro de la máquina
+
+**[decisión, 15-12]** El lote real se reparte por rondas en **dos VMs** iguales.
+
+- **[ejecutado]** `plan_lote_gemini.json` se dividió en dos planes y se borró:
+  - `llm/lotes/plan_lote_gemini_vmA.json`: **VM A = `tds-marl-vm`, rondas 1, 2 y 3** (24 casos, de `r1-P-base` a `r3-M-P3`);
+  - `llm/lotes/plan_lote_gemini_vmB.json`: **VM B = `tds-marl-vm-b`, rondas 4 y 5** (16 casos, de `r4-P-base` a `r5-M-P3`).
+  - Dentro de cada ronda, el orden es el mismo: base → P1 → P2 → P3 en el pequeño y luego en el mediano.
+  - Juntos son exactamente los 40 casos del diseño, en orden (lo comprueba una prueba).
+  - Las etiquetas llevan la ronda (`…_ronda<k>_…`), así que los resultados de las dos VMs no chocan al juntarlos.
+- **[ejecutado] Plan atado a su VM.** Cada plan trae la clave `"vm"`. El lote compara con el hostname, que en Compute Engine es el nombre de la instancia, y **no arranca** si no coincide. Así no se puede correr el plan B en la VM A.
+- **[ejecutado] VM de cada resultado.** Cada fila de `estado_lote.csv` y `estado_lote.json` (columna `vm`), de `registro_casos.csv` y `EN_CURSO.json` anota la VM en que corrió.
+- **[ejecutado] Registro de la máquina** (pedido del usuario, A.3). Al inicio de cada lanzamiento, también al retomar, se guarda `corridas/_lote_gemini/maquina_<fecha>_<vm>.txt` con: fecha UTC, VM, HEAD, rama, `java -version`, versión de Python, sistema y `lscpu`. La ruta queda en la primera línea de `lote.log`.
+- **[decisión] Tope de gasto de Gemini: es por VM.** Cada lote suma solo los `llm_registro.json` de su propia carpeta `corridas/_lote_gemini/`; las VMs no ven el gasto de la otra. Cada plan trae **USD 0,5**, así que el total queda acotado a **USD 1**. Lo esperado es ~USD 0,02 en la VM A y ~USD 0,01 en la B.
+- **[deducido] Horas por VM**, con las cifras de "Corridas de Java, horas y costo":
+  - **VM A** (3 rondas): **~12,5 h** como mínimo y **~19,8 h** como máximo;
+  - **VM B** (2 rondas): **~8,4 h** como mínimo y **~13,2 h** como máximo.
+  - En paralelo, el lote termina cuando termina la VM A, es decir en ~12,5–19,8 h en vez de ~20,9–33,1 h.
+  - El costo de cómputo total no cambia (mismas horas-VM). Se suma el disco de la VM B mientras exista.
+
 ### Cómo se lanza y cómo se retoma (desde PowerShell en el PC)
 
-```
-gcloud compute instances start tds-marl-vm --zone us-central1-b
-gcloud compute ssh tds-marl-vm --zone us-central1-b --command "cd ~/TDS-MARL && bash llm/lotes/lanzar_lote_vm.sh llm/lotes/plan_lote_gemini.json"
-```
-
-Para **retomar** un lote cortado (por una falla, un reinicio de Google o la VM detenida), se enciende la VM y se lanza lo mismo con `--retomar`:
+Lanzar cada VM:
 
 ```
 gcloud compute instances start tds-marl-vm --zone us-central1-b
-gcloud compute ssh tds-marl-vm --zone us-central1-b --command "cd ~/TDS-MARL && bash llm/lotes/lanzar_lote_vm.sh llm/lotes/plan_lote_gemini.json --retomar"
+gcloud compute ssh tds-marl-vm --zone us-central1-b --command "cd ~/TDS-MARL && bash llm/lotes/lanzar_lote_vm.sh llm/lotes/plan_lote_gemini_vmA.json"
+
+gcloud compute instances start tds-marl-vm-b --zone us-central1-b
+gcloud compute ssh tds-marl-vm-b --zone us-central1-b --command "cd ~/TDS-MARL && bash llm/lotes/lanzar_lote_vm.sh llm/lotes/plan_lote_gemini_vmB.json"
 ```
 
-El lanzador imprime primero la simulación de la reanudación (qué se salta, qué se descarta y desde dónde sigue). Si algo no calza, no lanza. Si la falla se repite siempre (por ejemplo, un error de configuración), retomar volverá a fallar en el mismo caso: hay que revisar `lote.log` antes.
+Para **retomar** una VM cortada (por una falla, un reinicio de Google o la VM detenida), se enciende y se lanza lo mismo con `--retomar`:
+
+```
+gcloud compute instances start tds-marl-vm --zone us-central1-b
+gcloud compute ssh tds-marl-vm --zone us-central1-b --command "cd ~/TDS-MARL && bash llm/lotes/lanzar_lote_vm.sh llm/lotes/plan_lote_gemini_vmA.json --retomar"
+
+gcloud compute instances start tds-marl-vm-b --zone us-central1-b
+gcloud compute ssh tds-marl-vm-b --zone us-central1-b --command "cd ~/TDS-MARL && bash llm/lotes/lanzar_lote_vm.sh llm/lotes/plan_lote_gemini_vmB.json --retomar"
+```
+
+El lanzador imprime primero la simulación de la reanudación (qué se salta, qué se descarta y desde dónde sigue). Si algo no calza, no lanza. Si la falla se repite siempre (por ejemplo, un error de configuración), retomar volverá a fallar en el mismo caso: hay que revisar `lote.log` antes. Cada VM se retoma por separado: los lotes son independientes.
 
 ### Corridas de Java, horas y costo
 
@@ -394,4 +422,4 @@ El lanzador imprime primero la simulación de la reanudación (qué se salta, qu
 
 ### Estado al cerrar G2
 
-- Commit local en `llm-gemini`, **sin push**, llevado a la VM por bundle. Lote **no lanzado**. La VM queda **detenida**.
+- Commits locales en `llm-gemini`, **sin push**, llevados a las VMs por bundle. Lote **no lanzado**. Las VMs quedan **detenidas**. El detalle de la creación de la VM B y de la verificación de las dos VMs está más abajo, en "Segunda VM".

@@ -1,0 +1,23 @@
+{
+ "_nota": "LOTE REAL de la linea Gemini (G2), parte B de 2: VM tds-marl-vm-b, rondas 4, 5 (16 casos). El lote completo son 40 casos = 4 condiciones (base, P1, P2, P3) x 2 escenarios x 5 rondas; la VM A corre las rondas 1-3 y la VM B las 4-5. En cada ronda: base -> P1 -> P2 -> P3 en el pequeno y luego en el mediano. Un caso por paso. Deadline inicial 5000 ms; N de P2/P3 = 40 (pequeno) y 150 (mediano); LLM fijado por lote_gemini.py (gemini-3.5-flash-lite, global, thinking minimal); seguro por corrida de 120 min en la base y 360 en P1-P3. Tope de gasto de Gemini POR VM (USD 0,5 cada una; USD 1 en total). NO LANZADO: lo lanza el usuario.",
+ "vm": "tds-marl-vm-b",
+ "costo_maximo_usd": 0.5,
+ "pasos": [
+  {"paso": "r4-P-base", "ronda": 4, "pipeline": "base", "config": {"escenario": "pequeno", "repeticiones": 1, "nombre": "ronda4", "deadline_ms": 5000}},
+  {"paso": "r4-P-P1", "ronda": 4, "pipeline": "P1", "config": {"escenario": "pequeno", "deadline_inicial": 5000, "repeticiones": 1, "nombre": "ronda4"}},
+  {"paso": "r4-P-P2", "ronda": 4, "pipeline": "P2", "config": {"escenario": "pequeno", "deadline_inicial": 5000, "repeticiones": 1, "nombre": "ronda4"}},
+  {"paso": "r4-P-P3", "ronda": 4, "pipeline": "P3", "config": {"escenario": "pequeno", "deadline_inicial": 5000, "repeticiones": 1, "nombre": "ronda4"}},
+  {"paso": "r4-M-base", "ronda": 4, "pipeline": "base", "config": {"escenario": "mediano", "repeticiones": 1, "nombre": "ronda4", "deadline_ms": 5000}},
+  {"paso": "r4-M-P1", "ronda": 4, "pipeline": "P1", "config": {"escenario": "mediano", "deadline_inicial": 5000, "repeticiones": 1, "nombre": "ronda4"}},
+  {"paso": "r4-M-P2", "ronda": 4, "pipeline": "P2", "config": {"escenario": "mediano", "deadline_inicial": 5000, "repeticiones": 1, "nombre": "ronda4"}},
+  {"paso": "r4-M-P3", "ronda": 4, "pipeline": "P3", "config": {"escenario": "mediano", "deadline_inicial": 5000, "repeticiones": 1, "nombre": "ronda4"}},
+  {"paso": "r5-P-base", "ronda": 5, "pipeline": "base", "config": {"escenario": "pequeno", "repeticiones": 1, "nombre": "ronda5", "deadline_ms": 5000}},
+  {"paso": "r5-P-P1", "ronda": 5, "pipeline": "P1", "config": {"escenario": "pequeno", "deadline_inicial": 5000, "repeticiones": 1, "nombre": "ronda5"}},
+  {"paso": "r5-P-P2", "ronda": 5, "pipeline": "P2", "config": {"escenario": "pequeno", "deadline_inicial": 5000, "repeticiones": 1, "nombre": "ronda5"}},
+  {"paso": "r5-P-P3", "ronda": 5, "pipeline": "P3", "config": {"escenario": "pequeno", "deadline_inicial": 5000, "repeticiones": 1, "nombre": "ronda5"}},
+  {"paso": "r5-M-base", "ronda": 5, "pipeline": "base", "config": {"escenario": "mediano", "repeticiones": 1, "nombre": "ronda5", "deadline_ms": 5000}},
+  {"paso": "r5-M-P1", "ronda": 5, "pipeline": "P1", "config": {"escenario": "mediano", "deadline_inicial": 5000, "repeticiones": 1, "nombre": "ronda5"}},
+  {"paso": "r5-M-P2", "ronda": 5, "pipeline": "P2", "config": {"escenario": "mediano", "deadline_inicial": 5000, "repeticiones": 1, "nombre": "ronda5"}},
+  {"paso": "r5-M-P3", "ronda": 5, "pipeline": "P3", "config": {"escenario": "mediano", "deadline_inicial": 5000, "repeticiones": 1, "nombre": "ronda5"}}
+ ]
+}
