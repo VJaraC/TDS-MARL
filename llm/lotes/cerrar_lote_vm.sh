@@ -26,6 +26,7 @@ for a in "$@"; do
 done
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 PY="$HOME/venv-gemini/bin/python"
+export GOOGLE_CLOUD_PROJECT="${GOOGLE_CLOUD_PROJECT:-project-b8a98070-a144-4d83-80f}"   # lo pide leer el plan
 cd "$REPO"
 UNIDADES="apt-daily.timer apt-daily-upgrade.timer unattended-upgrades.service"
 CONSOLA=corridas/_lote_gemini/consola.log
