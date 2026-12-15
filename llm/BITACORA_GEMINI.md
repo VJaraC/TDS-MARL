@@ -283,3 +283,103 @@ Las 5 son válidas, con **0 solapes en cada pala** y sin advertencias. Las 10 de
 
 1. El plan del lote real: condiciones, escenarios, número de casos y orden, el tope de gasto y si las 5 corridas del piloto cuentan como parte de la base (recomendación mía: no, porque son un piloto con otra etiqueta, y la base debe tener sus propias corridas de mediano).
 2. Si se reparte el lote en varias VMs.
+
+---
+
+## 2026-12-15 · G2. Plan del lote real, estado por caso y reanudación (preparado, NO lanzado)
+
+**[decisión]** Encargo del usuario del 15-12: armar el plan del **lote real** sin lanzarlo.
+- 4 condiciones (base sin LLM, P1, P2 y P3) × 2 escenarios (pequeño y mediano) × 5 repeticiones = **40 casos**.
+- Intercalado por rondas: en cada ronda, base → P1 → P2 → P3 en el pequeño y luego lo mismo en el mediano. Son 5 rondas.
+- Mismas condiciones que el piloto: `src/` = `3fe90b9` con la propiedad que activa el hilo, plan fijo false, `NINGUNO`, semilla 42, `-Dtds.*` por defecto y seguro de 120 min. Plantilla v4. N = 40 (pequeño) y 150 (mediano). `gemini-3.5-flash-lite`, `global`, thinking `minimal`, con el mismo respaldo y el rango [2001, 15000] de qwen3.
+- Guardar cada caso apenas termina y anotarlo en un estado del lote. Poder retomar desde el primer caso pendiente sin repetir los terminados; un caso a medias se descarta y se repite completo.
+- El lote corre completo y sin pausas.
+
+### Plan
+
+- **[ejecutado]** `llm/lotes/plan_lote_gemini.json`: 40 pasos, uno por caso (`repeticiones` = 1), con `ronda`, deadline inicial 5000 ms y tope de gasto USD 1. Nombre de cada paso: `r<ronda>-<P|M>-<condición>`. Las etiquetas son `gbase_`, `p1_`, `p2_` o `p3_` + `<escenario>_ronda<k>_c01…`. No chocan con las del piloto (`gbase_*_piloto*`).
+
+  | Orden | Ronda k (k = 1…5; casos 8k−7 a 8k) |
+  |---|---|
+  | 1–4 | `rk-P-base`, `rk-P-P1`, `rk-P-P2`, `rk-P-P3` (pequeño) |
+  | 5–8 | `rk-M-base`, `rk-M-P1`, `rk-M-P2`, `rk-M-P3` (mediano) |
+
+  Es decir: 1 `r1-P-base`, 2 `r1-P-P1`, 3 `r1-P-P2`, 4 `r1-P-P3`, 5 `r1-M-base`, 6 `r1-M-P1`, 7 `r1-M-P2`, 8 `r1-M-P3`, 9 `r2-P-base` … 40 `r5-M-P3`.
+- **[ejecutado]** Se borró `llm/lotes/plan_gemini_ejemplo.json` (el ejemplo no decidido de G0, con 5 repeticiones por paso). Lo reemplaza este plan y ya no pasaría la validación (ahora cada paso debe tener 1 repetición).
+- **[ejecutado]** La carpeta del piloto `corridas/_lote_gemini/` pasó a llamarse **`corridas/_piloto_g1/`** en el PC y en la VM. Así el lote real empieza en una carpeta vacía; si no, el lote la vería como un lote empezado. `analisis_piloto_g1.py` lee la carpeta nueva. Las rutas `corridas/_lote_gemini/…` que cita G1 están ahora en `corridas/_piloto_g1/…`.
+
+### Cambios en `lote_gemini.py` y `lanzar_lote_vm.sh`
+
+- **[ejecutado] Un caso por paso.** El plan exige `repeticiones` = 1: el paso es la unidad de guardado y de reanudación. También rechaza dos pasos con las mismas etiquetas.
+- **[ejecutado] Seguro de 120 min en todas las corridas**, también en P1-P3. Los pipelines traen 360 min por defecto; en la línea qwen3 se usaron 360. **[deducido]** Con 15000 ms (el máximo del rango) una corrida duraría ~70–80 min si escala como de 5000 a 8000 ms, por debajo de 120.
+- **[ejecutado] Carpetas.** Cada caso guarda todo en `corridas/_lote_gemini/<paso>/` (P1-P3 con `salida` fijada por el lote). Las corridas quedan en `corridas/<etiqueta>/`, como siempre.
+- **[ejecutado] Validación de cada corrida al terminar**, además de la revisión de G0 (configuración, log, commit, `-Dtds.archivoDeadline`): negociación completa (`motivo_fin_negociacion` = `negociacion_completa` y `corrida_valida`) y 0 solapes en cada pala. La corrida inicial de P3 que se detiene al reiniciar no se evalúa (no deja plan).
+- **[ejecutado] Respuesta del LLM al terminar cada caso de P1-P3:** al menos una llamada registrada, y cada deadline aplicado entero en [2001, 15000]. Un uso del respaldo (3 intentos inválidos, se mantiene el vigente) **no es falla**: queda en `respaldos.csv` y en el estado.
+- **[ejecutado] Estado del lote**, escrito y bajado al disco (`fsync` y `sync`) apenas termina cada caso:
+  - `corridas/_lote_gemini/estado_lote.csv`: una fila por caso, con paso, ronda, pipeline, escenario, resultado, válido, inicio y fin (UTC), minutos, deadline recomendado, deadline aplicado, uso del respaldo, número de corridas de Java, etiquetas, categoría del pipeline, motivo y carpeta.
+  - `estado_lote.json`: lo mismo, con el último resultado de cada paso y el historial completo.
+  - `EN_CURSO.json`: existe solo mientras un caso corre.
+- **[ejecutado] Resultado de cada caso:**
+  - `ok`;
+  - `no_valido`: terminó, pero alguna corrida no es válida. **El lote se detiene** y, al retomar, ese caso **no se repite**: es un resultado, y repetirlo sería elegir resultados;
+  - `falla`: una corrida falló, algo no calza, la API falló o el LLM no dio un deadline válido. **El lote se detiene** y, al retomar, el caso se descarta y se repite completo.
+- **[ejecutado] `--retomar`.**
+  - Se saltan los casos `ok` y `no_valido`.
+  - De un caso a medias (con `EN_CURSO.json`) o con falla, sus restos (`corridas/_lote_gemini/<paso>/` y `corridas/<etiquetas del caso>_*`) se **mueven** a `corridas/_lote_gemini/_descartados/<paso>_<fecha>/`, sin borrar nada. Queda una fila `descartado` en el estado y el caso se repite **completo**: los pipelines no reaprovechan corridas ni respuestas del LLM del intento anterior.
+  - Sin `--retomar`, el lote **no arranca** si su carpeta ya tiene un lote empezado.
+  - Con `--retomar`, el plan debe tener los mismos pasos que el guardado (`corridas/_lote_gemini/plan.json`).
+- **[ejecutado]** `--retomar --simular` muestra, sin correr nada, qué casos se saltan, de cuáles se descartan restos y desde dónde sigue.
+- **[ejecutado]** El gasto estimado suma todos los `llm_registro.json` de la carpeta del lote, incluidos los de casos descartados.
+- **[ejecutado]** `lanzar_lote_vm.sh` acepta `--retomar` (y `--sin-apagar`) y se lo pasa a la comprobación previa y al lote. Los registros de CPU se **agregan** al retomar en vez de sobrescribirse. Lo demás sigue igual: tmux, Xvfb, actualizaciones automáticas deshabilitadas durante el lote y reactivadas al final, y **apagado de la VM al terminar**, bien o mal.
+
+### Cómo se lanza y cómo se retoma (desde PowerShell en el PC)
+
+```
+gcloud compute instances start tds-marl-vm --zone us-central1-b
+gcloud compute ssh tds-marl-vm --zone us-central1-b --command "cd ~/TDS-MARL && bash llm/lotes/lanzar_lote_vm.sh llm/lotes/plan_lote_gemini.json"
+```
+
+Para **retomar** un lote cortado (por una falla, un reinicio de Google o la VM detenida), se enciende la VM y se lanza lo mismo con `--retomar`:
+
+```
+gcloud compute instances start tds-marl-vm --zone us-central1-b
+gcloud compute ssh tds-marl-vm --zone us-central1-b --command "cd ~/TDS-MARL && bash llm/lotes/lanzar_lote_vm.sh llm/lotes/plan_lote_gemini.json --retomar"
+```
+
+El lanzador imprime primero la simulación de la reanudación (qué se salta, qué se descarta y desde dónde sigue). Si algo no calza, no lanza. Si la falla se repite siempre (por ejemplo, un error de configuración), retomar volverá a fallar en el mismo caso: hay que revisar `lote.log` antes.
+
+### Corridas de Java, horas y costo
+
+- **[deducido] Corridas de Java por caso:** base 1; P1 2 (la inicial a 5000 ms y la del deadline recomendado; `omitir_si_igual` = false, así que se corre aunque sea 5000); P2 1 (cambia el deadline en vivo); P3 1 si no reinicia o 2 si reinicia (la inicial, detenida tras N negociaciones y descartada, y la relanzada). Por ronda y escenario son 5 o 6.
+  - **Total: 50 corridas completas + 0 a 10 iniciales de P3 detenidas = 50 a 60 corridas de Java.**
+- **[deducido] Horas**, con el piloto (24,2 min pequeño y 25,9 min mediano a 5000 ms) y, para 8000 ms, la línea qwen3 en el pequeño (corrida a 8000 ms 46,3–48,6 min, un caso de P3 con reinicio 47,7–50,3 min; `llm/BITACORA.md`):
+  - **Mínimo (todo a ~5000 ms y P3 sin reiniciar):** por ronda, 5 × 24,2 + 5 × 25,9 = 250,5 min → **~20,9 h**.
+  - **Máximo (Gemini elige 8000 ms y P3 reinicia siempre):**
+    - pequeño: 24,2 + (24,2 + 47,2) + 47,2 + 49,1 ≈ 192 min por ronda;
+    - mediano: 25,9 + (25,9 + 50,5) + 50,5 + 52 ≈ 205 min por ronda. El mediano a 8000 ms se supone 1,95 veces el de 5000, como en el pequeño: no hay ninguna corrida del mediano a 8000 ms;
+    - total **~397 min por ronda → ~33,1 h**.
+  - Con deadlines sobre 8000 (el rango llega a 15000) duraría más. Las pausas entre casos son de segundos.
+- **[deducido] Costo:**
+  - VM a USD 0,181 por hora (G1): **USD 3,8 (mínimo) a 6,0 (máximo)**.
+  - Disco: ~USD 0,28 al día, también con la VM detenida (estimación de G1, no verificada).
+  - Gemini: 30 casos con LLM, ~1 llamada por caso, a ~USD 0,00075 (G0, pequeño) y algo más en el mediano. **~USD 0,03**, y ~USD 0,1 en el peor caso (3 intentos por llamada). El tope del plan (USD 1) sobra.
+
+### Prueba de la reanudación (sin Java real ni Gemini)
+
+- **[ejecutado]** `pruebas/test_lote_gemini.py`, 7 pruebas, todas OK en el PC (~40 s).
+  - Usa el Java falso en vivo de `test_pipelines` (con `configuracion.json` completo) y `LLMFalso`, sobre un plan de juguete: una ronda, pequeño y mediano, N = 5.
+  - **Corte duro** (el proceso del lote muere, como con un reinicio de Google) al empezar la corrida con LLM de P1:
+    - quedan `r1-P-base` ok y `EN_CURSO.json` = `r1-P-P1`;
+    - sin `--retomar`, no arranca;
+    - `--retomar --simular` dice "r1-P-base HECHO (ok): se salta", "r1-P-P1 pendiente: se DESCARTAN sus restos (r1-P-P1, p1_pequeno_ronda1_c01_ini_r01)" y "sigue desde r1-P-P1";
+    - `--retomar` mueve los restos a `_descartados/`, repite P1 **completo** (la inicial se corre 2 veces en total) y no repite la base (1 vez); los 8 casos terminan ok.
+  - **Dos cortes seguidos**, en P3 del pequeño (en su corrida relanzada) y luego en P1 del mediano: se descartan esos dos casos y nada más.
+  - **Falla de una corrida de Java** en P2: el lote se detiene con P2 en `falla`; al retomar se repite P2 (2 lanzamientos) y no P1.
+  - **Corrida no válida** en P1: el lote se detiene con P1 en `no_valido`; al retomar P1 **no** se repite y el lote sigue.
+  - **Respaldo** (3 respuestas inválidas): el caso queda `ok`, con aplicado 5000 y respaldo True, y queda en `respaldos.csv`.
+  - El plan real pasa la validación: 40 pasos en el orden pedido, rondas 1 a 5 y el LLM fijado.
+- **[ejecutado]** Las pruebas anteriores siguen pasando: `test_pipelines`, `test_llm` y `test_correr_lote`, 180 pruebas OK (7 omitidas).
+
+### Estado al cerrar G2
+
+- Commit local en `llm-gemini`, **sin push**, llevado a la VM por bundle. Lote **no lanzado**. La VM queda **detenida**.

@@ -1,30 +1,53 @@
-"""Lote de la linea Gemini en la VM (bitacora llm/BITACORA_GEMINI.md, G0). PREPARADO, NO LANZADO.
+"""Lote de la linea Gemini en la VM (bitacora llm/BITACORA_GEMINI.md, G0-G2).
 
 Adaptado de llm/lotes/lote_p3.py (linea qwen3, E49-E50) con estas diferencias:
   - el LLM es Gemini en Vertex AI (proveedor "gemini", ADC, sin claves); antes de lanzar y antes de cada
     corrida se comprueba que el modelo responde (models.get, no consume tokens);
-  - el plan (pasos) se lee de un JSON (ver plan_gemini_ejemplo.json); pasos "base", "P1", "P2" y "P3";
+  - el plan (pasos) se lee de un JSON (ver plan_lote_gemini.json); pasos "base", "P1", "P2" y "P3";
   - todas las condiciones, incluida la base sin LLM, se corren en la VM (regla de G0: no se mezclan con las
     del PC);
-  - tope de gasto: si el costo estimado acumulado (llm_registro.json de los pasos de este lote) llega a
-    "costo_maximo_usd", no empieza ninguna corrida mas.
+  - tope de gasto: si el costo estimado acumulado (todos los llm_registro.json del lote, incluidos los de casos
+    descartados) llega a "costo_maximo_usd", no empieza ninguna corrida mas.
 
 Igual que lote_p3.py (regla de E44): mismo Java que base_p2 (src/ igual a 3fe90b9) y TODAS las corridas con
--Dtds.archivoDeadline (P2 pasa su archivo de cambio; base, P1 y P3 un archivo que nunca se escribe).
+-Dtds.archivoDeadline (P2 pasa su archivo de cambio; base, P1 y P3 un archivo que nunca se escribe). Seguro
+contra corridas colgadas: 120 min en todas (el de base_p2).
+
+UN CASO POR PASO (G2): cada paso del plan tiene repeticiones = 1 y es la unidad de guardado y de reanudacion.
 
 Despues de CADA corrida se revisa (revisar()): configuracion.json (tope null, plan fijo false, NINGUNO,
 git_sucio false, git_commit = el del lote; deadline_cambios vacio salvo en P2) y el log ('[DeadlineEnVivo]
-vigilando'; fuera de P2, sin lineas de cambio y el archivo vigilado sin crear). Una corrida DETENIDA de P3 se
-revisa por su log y los puertos. Si algo no calza, una categoria de falla, el commit o el arbol cambian, o la
-API de Gemini falla: DETENER y el lote no sigue (codigo != 0).
+vigilando'; fuera de P2, sin lineas de cambio y el archivo vigilado sin crear). Ademas se anota su validez:
+negociacion completa (motivo_fin_negociacion = negociacion_completa, corrida_valida) y 0 solapes en cada pala.
+Una corrida DETENIDA de P3 (la inicial, al reiniciar) se revisa por su log y los puertos.
+Al terminar cada caso se revisa ademas la respuesta del LLM (P1-P3): al menos una llamada y cada deadline
+aplicado entero en [2001, 15000]. El uso del respaldo (3 intentos invalidos -> se mantiene el deadline
+vigente, igual que en qwen3) NO es falla: se registra (respaldos.csv y estado del lote).
+
+Resultado de cada caso (corridas/_lote_gemini/estado_lote.json y estado_lote.csv, escritos y sincronizados
+al disco apenas termina el caso):
+  ok          todo calza y todas las corridas son validas;
+  no_valido   termino y todo calza, pero alguna corrida no es valida (negociacion incompleta o solapes):
+              el lote SE DETIENE; al retomar este caso NO se repite (es un resultado, no una falla);
+  falla       una corrida fallo, la revision no calza, la API de Gemini fallo o el LLM no dio un deadline
+              valido: el lote SE DETIENE; al retomar este caso se descarta y se repite completo.
+Mientras un caso corre existe corridas/_lote_gemini/EN_CURSO.json; si el lote se corta (falla, reinicio de
+Google, VM detenida), ese caso queda a medias.
+
+Retomar (--retomar): se saltan los casos ok y no_valido; los restos de un caso a medias o con falla
+(corridas/_lote_gemini/<paso>/ y corridas/<etiquetas del caso>/) se MUEVEN a
+corridas/_lote_gemini/_descartados/<paso>_<fecha>/ (no se borran) y el caso se repite completo. Sin
+--retomar, el lote no arranca si la carpeta ya tiene un lote empezado.
 
 Pausa: crear corridas/_lote_gemini/PAUSAR (el caso en curso termina y no empieza otro).
 
 Uso (en la VM, desde la raiz del repo; normalmente a traves de llm/lotes/lanzar_lote_vm.sh, que lo corre en
 tmux bajo Xvfb y apaga la VM al terminar):
-  python llm/lotes/lote_gemini.py <plan.json> --simular      comprueba todo y muestra los pasos, sin correr nada
-  python llm/lotes/lote_gemini.py <plan.json>                lanza
-  python llm/lotes/lote_gemini.py <plan.json> --desde <paso> retoma desde ese paso
+  python llm/lotes/lote_gemini.py <plan.json> --simular             comprueba todo y muestra los casos
+  python llm/lotes/lote_gemini.py <plan.json>                       lanza (carpeta del lote sin empezar)
+  python llm/lotes/lote_gemini.py <plan.json> --retomar             sigue desde el primer caso pendiente
+  python llm/lotes/lote_gemini.py <plan.json> --retomar --simular   muestra que casos se saltan, cuales se
+                                                                    descartan y desde donde sigue
 """
 import csv
 import json
@@ -35,7 +58,7 @@ import sys
 import threading
 import time
 import traceback
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent.parent
@@ -47,9 +70,26 @@ from llm import pipeline_p3 as p3  # noqa: E402
 from llm import pipelines as pl  # noqa: E402
 
 AQUI = Path(__file__).resolve().parent
-LOTE = REPO / "corridas" / "_lote_gemini"
-PAUSAR = LOTE / "PAUSAR"
-ARCHIVO_VIGILADO = LOTE / "deadline_en_vivo_NUNCA_SE_ESCRIBE.txt"     # base, P1 y P3
+LOTE = PAUSAR = ARCHIVO_VIGILADO = EN_CURSO = ESTADO_JSON = ESTADO_CSV = DESCARTADOS = None
+
+
+def fijar_lote(carpeta):
+    """Carpeta del lote y sus archivos (las pruebas la cambian a una temporal)."""
+    global LOTE, PAUSAR, ARCHIVO_VIGILADO, EN_CURSO, ESTADO_JSON, ESTADO_CSV, DESCARTADOS
+    LOTE = Path(carpeta)
+    PAUSAR = LOTE / "PAUSAR"
+    ARCHIVO_VIGILADO = LOTE / "deadline_en_vivo_NUNCA_SE_ESCRIBE.txt"     # base, P1 y P3
+    EN_CURSO = LOTE / "EN_CURSO.json"
+    ESTADO_JSON = LOTE / "estado_lote.json"
+    ESTADO_CSV = LOTE / "estado_lote.csv"
+    DESCARTADOS = LOTE / "_descartados"
+
+
+fijar_lote(REPO / "corridas" / "_lote_gemini")
+FABRICA_CLIENTE = None     # None = Gemini real (cliente_llm.cliente_gemini_de_config); las pruebas ponen uno falso
+LANZADOR_EXTRA = {}        # opciones extra de LanzadorJadeVivo (las pruebas: puertos, compilar, intervalos)
+PREFIJO = {"base": "gbase", "P1": "p1", "P2": "p2", "P3": "p3"}
+RONDA = {}                 # paso -> ronda del plan (opcional; solo se anota)
 MODELO = "gemini-3.5-flash-lite"
 COMMIT_JAVA_BASE_P2 = "3fe90b9"
 ESPERADO_CFG = {"tope_negociacion_min": None, "usar_plan_inicial_fijo": False, "metodo_rescheduling": "NINGUNO",
@@ -69,7 +109,16 @@ COLUMNAS_REGISTRO = ["paso", "pipeline", "escenario", "caso", "categoria", "llm_
                      "descartado_hasta_relanzar_s", "descartado_negociaciones", "deadline_final_ms", "etiqueta",
                      "toneladas", "solapes", "valida", "caso_min", "carpeta_pipeline"]
 
-estado = {"dir_pipeline": None, "fallo": None, "pausado": False, "hechos": [], "costo_maximo_usd": None}
+estado = {}
+
+
+def reiniciar_estado():
+    estado.clear()
+    estado.update({"dir_pipeline": None, "fallo": None, "pausado": False, "hechos": [], "costo_maximo_usd": None,
+                   "corridas_caso": []})
+
+
+reiniciar_estado()
 
 
 def git(*args):
@@ -85,6 +134,13 @@ def log(msg):
 
 # ───────────────────────── plan ─────────────────────────
 
+def prefijo_caso(pid, conf):
+    """Comienzo comun de las etiquetas de las corridas del caso (correr_lote agrega _r01; P1 _ini/_llm, P3
+    _ini/_rei): gbase_|p1_|p2_|p3_<escenario>_<nombre>_c01."""
+    corto = p3.nombre_escenario(pl.cl.resolver_escenario(conf["escenario"]))
+    return "%s_%s_%s_c01" % (PREFIJO[pid], corto, conf["nombre"])
+
+
 def leer_plan(ruta):
     """{"costo_maximo_usd": float, "pasos": [{"paso", "pipeline", "config"}]} -> (pasos, costo_maximo, errores).
     A los pasos con LLM se les fija LLM_FIJO (si el plan trae otro valor de esas claves, es un error)."""
@@ -94,12 +150,29 @@ def leer_plan(ruta):
     costo = plan.get("costo_maximo_usd")
     if isinstance(costo, bool) or not isinstance(costo, (int, float)) or costo <= 0:
         errores.append("'costo_maximo_usd' debe ser un numero > 0")
-    pasos, vistos = [], set()
+    pasos, vistos, prefijos = [], set(), {}
     for i, p in enumerate(plan.get("pasos") or []):
         pid, conf, nom = p.get("pipeline"), dict(p.get("config") or {}), p.get("paso")
-        if not isinstance(nom, str) or not nom or nom in vistos:
-            errores.append("paso %d: 'paso' debe ser un nombre unico" % (i + 1))
+        if not isinstance(nom, str) or not nom or nom in vistos or "/" in nom or nom.startswith("_"):
+            errores.append("paso %d: 'paso' debe ser un nombre unico (sin '/' ni '_' inicial)" % (i + 1))
         vistos.add(nom)
+        if conf.get("repeticiones") != 1:
+            errores.append("paso %s: 'repeticiones' debe ser 1 (un caso por paso: es la unidad de guardado y "
+                           "reanudacion)" % nom)
+        if "salida" in conf:
+            errores.append("paso %s: 'salida' la fija el lote (corridas/_lote_gemini/<paso>/)" % nom)
+        if "ronda" in p and (isinstance(p["ronda"], bool) or not isinstance(p["ronda"], int)):
+            errores.append("paso %s: 'ronda' debe ser un entero" % nom)
+        RONDA[nom] = p.get("ronda")
+        if pid in PREFIJO and isinstance(conf.get("escenario"), str) and isinstance(conf.get("nombre"), str):
+            try:
+                pre = prefijo_caso(pid, conf)
+                if pre in prefijos:
+                    errores.append("pasos %s y %s: mismas etiquetas (%s_*): cambia 'nombre'"
+                                   % (prefijos[pre], nom, pre))
+                prefijos[pre] = nom
+            except Exception as e:                          # noqa: BLE001
+                errores.append("paso %s: escenario %r: %s" % (nom, conf.get("escenario"), e))
         if pid == "base":
             for k in ("escenario", "repeticiones", "nombre"):
                 if k not in conf:
@@ -141,12 +214,10 @@ def casos_de(d):
 
 
 def costo_acumulado():
-    """Suma de llm_costo_usd_estimado de los llm_registro.json de los pasos con LLM de este lote (USD)."""
+    """Suma de llm_costo_usd_estimado de TODOS los llm_registro.json bajo la carpeta del lote, incluidos el caso
+    en curso y los casos descartados (ese gasto tambien se pago) (USD)."""
     total = 0.0
-    for paso, pid, d in estado["hechos"] + ([("?", "?", estado["dir_pipeline"])] if estado["dir_pipeline"] else []):
-        reg = Path(d) / "llm_registro.json"
-        if pid == "base" or not reg.exists():
-            continue
+    for reg in sorted(LOTE.rglob("llm_registro.json")):
         for ll in (pl.leer_json(reg) or {}).get("llamadas", []):
             v = ll.get("llm_costo_usd_estimado")
             total += v if isinstance(v, (int, float)) else 0.0
@@ -374,23 +445,48 @@ class LanzadorRevisado(pl.LanzadorJadeVivo):
         r = super().correr(nombre, escenario, parametros, dir_lote, tope_negociacion_min, n_disparo,
                            al_disparar, al_lanzar, extra)
         problemas = revisar(r, self.commit, con_cambio_permitido=not inyectar, deadline=deadline)
-        log("  corrida %s: %s en %.1f min; revision: %s" % (nombre, r.get("estado"), (time.time() - t0) / 60,
-                                                          "OK" if not problemas else "; ".join(problemas)))
+        validez = validez_corrida(r)
+        estado["corridas_caso"].append(dict(validez, etiqueta=r.get("etiqueta"), estado=r.get("estado"),
+                                            deadline_ms=deadline, problemas=problemas))
+        log("  corrida %s: %s en %.1f min; revision: %s; validez: %s" % (
+            nombre, r.get("estado"), (time.time() - t0) / 60, "OK" if not problemas else "; ".join(problemas),
+            validez["texto"]))
         if problemas:
             estado["fallo"] = "%s: %s" % (nombre, "; ".join(problemas))
             detener_pipeline("algo no calza en " + estado["fallo"])
         return r
 
 
-TIEMPO_MAXIMO_BASE_MIN = 120      # el de base_p2 (corridas/_base_p2/lotes/*/experimento.json); es solo un seguro
+def validez_corrida(r):
+    """{"valida": True/False/None, "texto"}: negociacion completa (corrida_valida y motivo
+    negociacion_completa) y 0 solapes en cada pala. None: la corrida no dejo plan (fallida) o fue detenida
+    (la inicial de P3 al reiniciar: no se evalua)."""
+    if r.get("estado") == "detenida":
+        return {"valida": None, "texto": "detenida (no se evalua)"}
+    dp = pl.datos_plan(r["carpeta"]) if r.get("estado") in pl.ESTADOS_CON_PLAN and r.get("carpeta") else None
+    if dp is None:
+        return {"valida": None, "texto": "sin plan"}
+    malo = []
+    if dp.get("motivo_fin_negociacion") != "negociacion_completa":
+        malo.append("negociacion %s" % dp.get("motivo_fin_negociacion"))
+    if dp.get("corrida_valida") is not True:
+        malo.append("corrida_valida %s" % dp.get("corrida_valida"))
+    if not dp.get("valida_p1") and dp.get("palas_con_solapes"):
+        malo.append("solapes en %s" % ", ".join(dp["palas_con_solapes"]))
+    elif dp.get("solapes_total") != 0:
+        malo.append("solapes_total %s" % dp.get("solapes_total"))
+    return {"valida": not malo, "texto": "valida (negociacion completa, 0 solapes por pala)" if not malo
+            else "NO VALIDA: " + "; ".join(malo)}
+
+
+TIEMPO_MAXIMO_MIN = 120      # el de base_p2 (corridas/_base_p2/lotes/*/experimento.json), en TODAS (G2); es solo un seguro
 
 
 def lanzador_para(pid, commit):
-    m = MODULO.get(pid, p3)
-    tmax = TIEMPO_MAXIMO_BASE_MIN if pid == "base" else m.DEFECTOS["tiempo_maximo_por_corrida_min"]
-    return LanzadorRevisado(pid, commit, tiempo_maximo_min=tmax,
-                            compilar=True, intervalo_s=p3.DEFECTOS["intervalo_lectura_s"],
-                            espera_puertos_s=p3.DEFECTOS["espera_puertos_s"])
+    kw = {"tiempo_maximo_min": TIEMPO_MAXIMO_MIN, "compilar": True,
+          "intervalo_s": p3.DEFECTOS["intervalo_lectura_s"], "espera_puertos_s": p3.DEFECTOS["espera_puertos_s"]}
+    kw.update(LANZADOR_EXTRA)
+    return LanzadorRevisado(pid, commit, **kw)
 
 
 def ejecutar_base(paso, conf, lanzador):
@@ -418,11 +514,145 @@ def ejecutar(paso, pid, config, lanzador):
     avisar = lambda m: log("[%s] %s" % (pid, m))       # noqa: E731
     if pid == "base":
         return ejecutar_base(paso, config, lanzador)
-    if pid == "P1":
-        return p1.ejecutar_p1(dict(config), lanzador=lanzador, avisar=avisar)
-    if pid == "P2":
-        return p2.ejecutar_p2(dict(config), lanzador=lanzador, avisar=avisar)
-    return p3.ejecutar_p3(dict(config), lanzador=lanzador, avisar=avisar)
+    conf = dict(config, salida=str(LOTE / paso), tiempo_maximo_por_corrida_min=TIEMPO_MAXIMO_MIN)
+    funcion = {"P1": p1.ejecutar_p1, "P2": p2.ejecutar_p2, "P3": p3.ejecutar_p3}[pid]
+    return funcion(conf, lanzador=lanzador, fabrica_cliente=FABRICA_CLIENTE, avisar=avisar)
+
+
+# ───────────────────────── estado del lote y reanudacion (G2) ─────────────────────────
+
+COLUMNAS_ESTADO = ["paso", "ronda", "pipeline", "escenario", "resultado", "valido", "inicio_utc", "fin_utc",
+                   "caso_min", "deadline_recomendado_ms", "deadline_aplicado_ms", "uso_respaldo", "n_corridas_java",
+                   "etiquetas", "categoria", "motivo", "carpeta"]
+TERMINADOS = ("ok", "no_valido")          # al retomar, estos casos NO se repiten
+
+
+def utc():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def sincronizar():
+    """Baja al disco de la VM lo escrito (si Google reinicia o se detiene la VM, no se pierde)."""
+    if hasattr(os, "sync"):
+        os.sync()
+
+
+def leer_estado():
+    e = pl.leer_json(ESTADO_JSON) or {}
+    e.setdefault("casos", {})
+    e.setdefault("historial", [])
+    return e
+
+
+def anotar_caso(reg):
+    """estado_lote.json (ultimo resultado de cada paso + historial) y una fila en estado_lote.csv."""
+    e = leer_estado()
+    e["casos"][reg["paso"]] = reg
+    e["historial"].append(reg)
+    pl.escribir_json(ESTADO_JSON, e)
+    nuevo = not ESTADO_CSV.exists()
+    with open(ESTADO_CSV, "a", encoding="utf-8", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=COLUMNAS_ESTADO, extrasaction="ignore")
+        if nuevo:
+            w.writeheader()
+        w.writerow({k: ("" if reg.get(k) is None else reg.get(k)) for k in COLUMNAS_ESTADO})
+        fh.flush()
+        os.fsync(fh.fileno())
+    sincronizar()
+
+
+def restos_de(paso, pid, conf):
+    """Lo que dejo un intento anterior del caso: su carpeta en el lote y sus corridas en corridas/."""
+    out = [LOTE / paso] if (LOTE / paso).exists() else []
+    return out + sorted((Path(pl.cl.REPO) / "corridas").glob(prefijo_caso(pid, conf) + "_*"))
+
+
+def descartar(paso, pid, conf, motivo):
+    """Mueve los restos del caso a _descartados/<paso>_<fecha>/ (no borra nada) y lo anota."""
+    restos = restos_de(paso, pid, conf)
+    if not restos:
+        return None
+    destino = DESCARTADOS / ("%s_%s" % (paso, pl.marca_fecha()))
+    (destino / "corridas").mkdir(parents=True, exist_ok=True)
+    for r in restos:
+        shutil.move(str(r), str(destino / "lote" if r == LOTE / paso else destino / "corridas" / r.name))
+    estado["hechos"] = [h for h in estado["hechos"] if h[0] != paso]
+    guardar_hechos()
+    log("CASO %s: DESCARTADO (%s); se repite completo. Restos movidos a %s: %s"
+        % (paso, motivo, os.path.relpath(destino, REPO), ", ".join(r.name for r in restos)))
+    anotar_caso({"paso": paso, "ronda": RONDA.get(paso), "pipeline": pid, "escenario": conf.get("escenario"),
+                 "resultado": "descartado", "fin_utc": utc(), "motivo": motivo,
+                 "carpeta": os.path.relpath(destino, REPO)})
+    return destino
+
+
+def resumen_llm(carpeta):
+    """Llamadas al LLM del caso (llm_registro.json de su carpeta): recomendado, aplicado, respaldo y problemas."""
+    llamadas = []
+    for reg in sorted(Path(carpeta).rglob("llm_registro.json")) if carpeta else []:
+        llamadas += (pl.leer_json(reg) or {}).get("llamadas", [])
+    problemas = [] if llamadas else ["el LLM no respondio en este caso (sin llamadas registradas)"]
+    for ll in llamadas:
+        v = ll.get("llm_deadline_aplicado_ms")
+        if isinstance(v, bool) or not isinstance(v, int) or not cll.MINIMO_MS <= v <= cll.TECHO_MS:
+            problemas.append("deadline aplicado %r fuera de [%d, %d]" % (v, cll.MINIMO_MS, cll.TECHO_MS))
+    junta = lambda k: "|".join("" if ll.get(k) is None else str(ll.get(k)) for ll in llamadas)   # noqa: E731
+    return {"n": len(llamadas), "recomendado": junta("llm_recomendacion"), "aplicado": junta("llm_deadline_aplicado_ms"),
+            "respaldo": junta("llm_uso_respaldo"), "problemas": problemas}
+
+
+def carpeta_del_caso(paso, pid):
+    """Carpeta del caso si el error llego antes de la primera corrida: la base usa <lote>/<paso>/; P1-P3, la
+    carpeta que el pipeline creo dentro de <lote>/<paso>/."""
+    d = LOTE / paso
+    if not d.is_dir():
+        return None
+    if pid == "base":
+        return d
+    hijas = sorted(x for x in d.iterdir() if x.is_dir() and not x.name.startswith("c"))
+    return hijas[0] if hijas else d
+
+
+def cerrar_caso(paso, pid, conf, inicio, t0, carpeta, error=None):
+    """Clasifica el caso (ok / no_valido / falla), lo anota en el estado y borra EN_CURSO."""
+    corridas = estado["corridas_caso"]
+    problemas = ["error: %s" % error] if error else []
+    if estado["fallo"]:
+        problemas.append(estado["fallo"])
+    categoria = None
+    if carpeta:
+        if pid == "base":
+            cs = [pl.leer_json(c) or {} for c in sorted(Path(carpeta).glob("c*/corrida.json"))]
+            categoria = ",".join(str(c.get("estado")) for c in cs) or None
+        else:
+            casos = casos_de(carpeta)
+            categoria = casos[0].get("categoria") if casos else None
+            if not casos or not casos[0].get("terminado"):
+                problemas.append("el caso no termino (caso.json sin terminar)")
+        problemas += fallas_en(pid, carpeta)
+    if not corridas:
+        problemas.append("no corrio ninguna corrida de Java")
+    llm = resumen_llm(carpeta) if pid != "base" else None
+    if llm:
+        problemas += llm["problemas"]
+    no_valido = any(c["valida"] is False for c in corridas) or categoria in ("inicial_no_valida", "llm_no_valida",
+                                                                              "no_valida")
+    resultado = "falla" if problemas else ("no_valido" if no_valido else "ok")
+    malas = ["%s: %s" % (c["etiqueta"], c["texto"]) for c in corridas if c["valida"] is False]
+    reg = {"paso": paso, "ronda": RONDA.get(paso), "pipeline": pid, "escenario": conf.get("escenario"),
+           "resultado": resultado, "valido": None if resultado == "falla" else not no_valido,
+           "inicio_utc": inicio, "fin_utc": utc(), "caso_min": round((time.time() - t0) / 60.0, 1),
+           "deadline_recomendado_ms": llm["recomendado"] if llm else None,
+           "deadline_aplicado_ms": llm["aplicado"] if llm else conf.get("deadline_ms"),
+           "uso_respaldo": llm["respaldo"] if llm else None, "n_corridas_java": len(corridas),
+           "etiquetas": "|".join(str(c["etiqueta"]) for c in corridas), "categoria": categoria,
+           "motivo": "; ".join(problemas + malas) or None,
+           "carpeta": os.path.relpath(carpeta, REPO) if carpeta else None}
+    anotar_caso(reg)
+    if EN_CURSO.exists():
+        EN_CURSO.unlink()
+    sincronizar()
+    return reg
 
 
 def comprobar_previo():
@@ -460,87 +690,131 @@ def comprobar_previo():
     return commit, prob, version
 
 
-def main():
+def describir(conf, pid):
+    n = MODULO[pid].N_POR_ESCENARIO.get(conf["escenario"]) if pid in ("P2", "P3") else None
+    n = conf.get("n_disparo", n)
+    return "%-7s deadline %s%s, etiquetas %s_*" % (conf["escenario"], conf.get("deadline_ms", conf.get(
+        "deadline_inicial", 5000)), ", N = %d" % n if n else "", prefijo_caso(pid, conf))
+
+
+def main(argv=None):
     for flujo in (sys.stdout, sys.stderr):
         try:
             flujo.reconfigure(encoding="utf-8", errors="replace")
         except (AttributeError, ValueError):
             pass
-    args = [a for a in sys.argv[1:] if not a.startswith("--")]
-    if not args:
+    argv = sys.argv[1:] if argv is None else list(argv)
+    reiniciar_estado()
+    RONDA.clear()
+    args = [a for a in argv if not a.startswith("--")]
+    desconocidas = [a for a in argv if a.startswith("--") and a not in ("--simular", "--retomar")]
+    if not args or desconocidas:
         print(__doc__)
         return 1
-    simular = "--simular" in sys.argv
+    simular, retomar = "--simular" in argv, "--retomar" in argv
     pasos, costo_max, prob = leer_plan(args[0])
     estado["costo_maximo_usd"] = costo_max
-    ids = [p[0] for p in pasos]
-    desde = sys.argv[sys.argv.index("--desde") + 1] if "--desde" in sys.argv else (ids[0] if ids else None)
-    if desde not in ids:
-        print("paso desconocido %s; pasos: %s" % (desde, ", ".join(map(str, ids))))
-        return 1
-    pasos = pasos[ids.index(desde):]
     LOTE.mkdir(parents=True, exist_ok=True)
     commit, prob2, version = comprobar_previo()
     prob += prob2
     if PAUSAR.exists():
-        prob.append("existe %s" % PAUSAR)
+        prob.append("existe %s (borrarlo para lanzar o retomar)" % PAUSAR)
+    est = leer_estado()
+    en_curso = pl.leer_json(EN_CURSO) if EN_CURSO.exists() else None
+    empezado = bool(est["casos"]) or EN_CURSO.exists() or (LOTE / "pasos_hechos.json").exists()
+    if empezado and not retomar:
+        prob.append("la carpeta %s ya tiene un lote empezado (%d caso(s) anotados%s): para seguirlo, --retomar; "
+                    "para uno nuevo, mover esa carpeta" % (os.path.relpath(LOTE, REPO), len(est["casos"]),
+                                                          ", uno a medias" if en_curso else ""))
+    if retomar and (LOTE / "plan.json").exists():
+        try:
+            guardado = [x["paso"] for x in json.loads((LOTE / "plan.json").read_text("utf-8"))["pasos"]]
+        except (OSError, ValueError, KeyError, TypeError):
+            guardado = None
+        if guardado != [p[0] for p in pasos]:
+            prob.append("el plan no tiene los mismos pasos que el del lote empezado (%s)"
+                        % os.path.relpath(LOTE / "plan.json", REPO))
+    hechos = {p: r for p, r in est["casos"].items() if r.get("resultado") in TERMINADOS}
+    pendientes = [x for x in pasos if x[0] not in hechos]
     if simular:
-        print("SIMULACION (no corre nada). Rama %s, commit %s, modelo %s, plantilla %s, tope de gasto USD %s."
-              % (git("branch", "--show-current"), commit[:7], MODELO, version, costo_max))
-        for paso, pid, conf in pasos:
-            n = MODULO[pid].N_POR_ESCENARIO.get(conf["escenario"]) if pid in ("P2", "P3") else None
-            print("  %-12s %-4s %-7s %d caso(s), nombre %-10s deadline %s%s" % (
-                paso, pid, conf["escenario"], conf["repeticiones"], conf["nombre"],
-                conf.get("deadline_ms", conf.get("deadline_inicial", 5000)), ", N = %d" % n if n else ""))
+        print("SIMULACION (no corre nada). Rama %s, commit %s, modelo %s, plantilla %s, tope de gasto USD %s%s."
+              % (git("branch", "--show-current"), commit[:7], MODELO, version, costo_max,
+                 "; RETOMAR" if retomar else ""))
+        for i, (paso, pid, conf) in enumerate(pasos, 1):
+            if paso in hechos:
+                que = "HECHO (%s): se salta" % hechos[paso]["resultado"]
+            else:
+                restos = restos_de(paso, pid, conf) if "escenario" in conf else []
+                que = "pendiente" + (": se DESCARTAN sus restos (%s) y se repite completo"
+                                     % ", ".join(r.name for r in restos) if restos else "")
+            print("  %2d %-14s %-4s %s  -> %s" % (i, paso, pid, describir(conf, pid), que))
+        print("Casos hechos: %d de %d; %s" % (len(hechos), len(pasos), "sigue desde %s" % pendientes[0][0]
+                                               if pendientes else "no queda ninguno"))
+        if en_curso:
+            print("Caso a medias (EN_CURSO.json): %s, empezado %s" % (en_curso.get("paso"), en_curso.get("inicio_utc")))
         print("Problemas previos: %s" % ("; ".join(prob) if prob else "ninguno"))
         return 0 if not prob else 4
-    shutil.copy2(AQUI / "lote_gemini.py", LOTE / "lote_gemini.py")
-    shutil.copy2(args[0], LOTE / "plan.json")
     if prob:
         log("NO SE LANZA: %s" % "; ".join(prob))
         return 4
+    shutil.copy2(AQUI / "lote_gemini.py", LOTE / "lote_gemini.py")
+    if not (LOTE / "plan.json").exists():
+        shutil.copy2(args[0], LOTE / "plan.json")
     try:
         estado["hechos"] = [(x["paso"], x["pipeline"], x["carpeta"])
-                            for x in json.loads((LOTE / "pasos_hechos.json").read_text("utf-8"))]
+                            for x in json.loads((LOTE / "pasos_hechos.json").read_text("utf-8"))
+                            if x["paso"] in hechos]
     except (OSError, ValueError, KeyError):
         estado["hechos"] = []
+    guardar_hechos()
     log("LOTE GEMINI: rama %s, commit %s (src igual a %s); %s (global, thinking minimal); plantilla %s; "
-        "tope de gasto USD %s; desde %s" % (git("branch", "--show-current"), commit[:7], COMMIT_JAVA_BASE_P2,
-                                            MODELO, version, costo_max, desde))
+        "tope de gasto USD %s; %d caso(s) en el plan; %s" % (
+            git("branch", "--show-current"), commit[:7], COMMIT_JAVA_BASE_P2, MODELO, version, costo_max, len(pasos),
+            "RETOMA: %d hecho(s) se saltan, sigue desde %s" % (len(hechos), pendientes[0][0] if pendientes else "-")
+            if retomar else "lote nuevo"))
     threading.Thread(target=vigilar_pausa, daemon=True).start()
-    for paso, pid, conf in pasos:
+    for paso, pid, conf in pendientes:
         if PAUSAR.exists() or estado["pausado"]:
-            log("LOTE EN PAUSA antes de %s. Para seguir: borrar PAUSAR y --desde %s" % (paso, paso))
+            log("LOTE EN PAUSA antes de %s. Para seguir: borrar PAUSAR y lanzar con --retomar" % paso)
             return 0
-        log("PASO %s: %s %s" % (paso, pid, conf))
-        estado["dir_pipeline"] = None
+        if restos_de(paso, pid, conf):
+            motivo = ("quedo a medias (EN_CURSO.json, empezado %s)" % en_curso.get("inicio_utc")
+                      if en_curso and en_curso.get("paso") == paso else
+                      "intento anterior: %s" % (est["casos"].get(paso) or {}).get("resultado", "sin anotar"))
+            descartar(paso, pid, conf, motivo)
+        if EN_CURSO.exists():
+            EN_CURSO.unlink()
+        inicio, t0 = utc(), time.time()
+        pl.escribir_json(EN_CURSO, {"paso": paso, "pipeline": pid, "inicio_utc": inicio, "pid": os.getpid()})
+        sincronizar()
+        estado.update(dir_pipeline=None, fallo=None, corridas_caso=[])
+        log("CASO %s (ronda %s): %s %s" % (paso, RONDA.get(paso), pid, describir(conf, pid)))
+        error, res = None, {}
         try:
             res = ejecutar(paso, pid, conf, lanzador_para(pid, commit))
+            carpeta = res.get("carpeta")
         except Exception as e:                              # noqa: BLE001  (incluye ErrorAPILLM de Gemini)
-            if estado["dir_pipeline"] is not None:
-                estado["hechos"].append((paso, pid, str(estado["dir_pipeline"])))
-                estado["dir_pipeline"] = None
-                guardar_hechos()
-            escribir_registro()
-            informar_respaldos(paso)
-            log("PASO %s termino con error: %s\n%s" % (paso, e, traceback.format_exc()))
-            log("LOTE DETENIDO en %s; gasto estimado USD %.4f" % (paso, costo_acumulado()))
-            return 6
-        estado["hechos"].append((paso, pid, res["carpeta"]))
+            error = e
+            log("CASO %s termino con error: %s\n%s" % (paso, e, traceback.format_exc()))
+            carpeta = estado["dir_pipeline"] or carpeta_del_caso(paso, pid)
         estado["dir_pipeline"] = None
-        guardar_hechos()
+        if carpeta:
+            estado["hechos"].append((paso, pid, str(carpeta)))
+            guardar_hechos()
         escribir_registro()
         informar_respaldos(paso)
-        log("PASO %s terminado; gasto estimado acumulado USD %.4f" % (paso, costo_acumulado()))
-        fallas = fallas_en(pid, res["carpeta"])
-        if fallas and not estado["fallo"]:
-            estado["fallo"] = "falla: " + "; ".join(fallas)
-        if estado["fallo"]:
-            log("LOTE DETENIDO despues de %s: %s" % (paso, estado["fallo"]))
-            return 2
-        if res.get("detenido"):
-            log("LOTE EN PAUSA durante %s (detenido). Revisar que casos faltan antes de seguir." % paso)
-            return 0
+        reg = cerrar_caso(paso, pid, conf, inicio, t0, carpeta, error)
+        log("CASO %s: %s en %.1f min; %d corrida(s) de Java; deadline recomendado %s, aplicado %s, respaldo %s%s; "
+            "gasto estimado acumulado USD %.4f" % (
+                paso, reg["resultado"].upper(), reg["caso_min"], reg["n_corridas_java"], reg["deadline_recomendado_ms"],
+                reg["deadline_aplicado_ms"], reg["uso_respaldo"], "; " + reg["motivo"] if reg["motivo"] else "",
+                costo_acumulado()))
+        if reg["resultado"] == "falla":
+            log("LOTE DETENIDO en %s (falla). Al retomar (--retomar) este caso se descarta y se repite." % paso)
+            return 6 if error else 2
+        if reg["resultado"] == "no_valido":
+            log("LOTE DETENIDO en %s: el caso termino pero tiene corridas NO VALIDAS. Al retomar no se repite." % paso)
+            return 3
     log("LOTE COMPLETO; gasto estimado USD %.4f" % costo_acumulado())
     return 0
 

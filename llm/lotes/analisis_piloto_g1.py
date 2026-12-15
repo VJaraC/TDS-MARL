@@ -6,7 +6,7 @@ DE muestral de base_p2, y estimador de Hodges-Lehmann con su intervalo exacto (e
 estos n). Steal: vmstat (columna st, %) y mpstat (%steal) cada 30 s. Solo biblioteca estandar.
 
 Uso: python llm/lotes/analisis_piloto_g1.py [--json salida.json]
-  (lee los resultados del piloto de corridas/ de este arbol y base_p2 del repo normal)
+  (lee los resultados del piloto de corridas/ y corridas/_piloto_g1/ de este arbol y base_p2 del repo normal)
 """
 import itertools
 import json
@@ -16,7 +16,7 @@ from pathlib import Path
 
 AQUI = Path(__file__).resolve().parents[2]
 PC = Path(r"C:\Users\Vito\Documents\TDS-MARL")
-LOTE = AQUI / "corridas" / "_lote_gemini"
+LOTE = AQUI / "corridas" / "_piloto_g1"       # antes corridas/_lote_gemini (renombrada en G2)
 PILOTO = {"pequeno": ["gbase_pequeno_piloto1_c01_r01", "gbase_pequeno_piloto3_c01_r01", "gbase_pequeno_piloto5_c01_r01"],
           "mediano": ["gbase_mediano_piloto2_c01_r01", "gbase_mediano_piloto4_c01_r01"]}
 PASO = {"gbase_pequeno_piloto1_c01_r01": "piloto1-P", "gbase_mediano_piloto2_c01_r01": "piloto2-M",
