@@ -14,6 +14,7 @@ Cortes simulados:
 Uso (desde la raiz del repo):  python -m unittest pruebas.test_lote_gemini -v
 """
 import contextlib
+import csv
 import importlib.util
 import io
 import json
@@ -66,6 +67,10 @@ def plan_juguete(ruta, solo=None):
     Path(ruta).write_text(json.dumps({"costo_maximo_usd": 1.0, "pasos": pasos}), encoding="utf-8")
 
 
+
+def open_texto(ruta):
+    return io.StringIO(Path(ruta).read_text(encoding="utf-8"))
+
 class Lote(tp.RepoVivo):
 
     def setUp(self):
@@ -79,16 +84,21 @@ class Lote(tp.RepoVivo):
         self.fallas_llm = ()
         self.latencia_llm = 0.0
         self.error_api = None          # si se da: el LLM falso lanza ErrorAPILLM (como Gemini sin respuesta)
+        self.errores_api = {}          # {paso: [codigo, ...]}: ErrorAPILLM por envio en ese paso (luego responde)
         viejo = lg.LOTE
 
         def fabrica(cfg):
             extra = {"plantilla": cfg["plantilla_ruta"]} if cfg.get("plantilla_ruta") else {}
             error = self.error_api
+            ruta = str(cfg["_ruta_registro"]).replace("\\", "/")
+            cola = next((v for paso, v in self.errores_api.items() if "/%s/" % paso in ruta), [])
 
             class Falso(cll.LLMFalso):
                 def _llamar(yo, *a, **k):
                     if error is not None:
                         raise error
+                    if cola:
+                        raise cll.ErrorAPILLM(cola.pop(0), "simulado")
                     return super()._llamar(*a, **k)
             return Falso(valor=self.valor, fallas=self.fallas_llm, latencia_s=self.latencia_llm,
                                 medir_costo=False, linea_base_s=0,
@@ -103,6 +113,7 @@ class Lote(tp.RepoVivo):
                    mock.patch.object(lg, "comprobar_previo", lambda: (COMMIT, [], "v4")),
                    mock.patch.object(lg, "verificar_gemini", lambda: None),
                    mock.patch.object(lg, "nombre_vm", lambda: "vm-prueba"),
+                   mock.patch.object(cll, "ESPERAS_REINTENTO_API_S", (0.01, 0.02, 0.03)),
                    mock.patch.object(lg, "FABRICA_CLIENTE", fabrica),
                    mock.patch.object(lg, "LANZADOR_EXTRA", {"puertos": (self.puerto,), "compilar": False,
                                                             "intervalo_s": 0.02, "espera_puertos_s": 5}),
@@ -314,6 +325,43 @@ class Lote(tp.RepoVivo):
         self.assertEqual(cod, 0, sal[-3000:])
         self.assertEqual(self.resultados(), {p: "ok" for p, _, _ in PASOS})
         self.assertEqual(self.lanzamientos().count("p1_pequeno_ronda1_c01_ini_r01"), 2)
+
+    def test_reintentos_api_en_p2_se_registran_y_el_lote_sigue(self):
+        self.errores_api = {"r1-P-P2": ["http_503", "http_429"]}
+        cod, sal = self.lote_main()
+        self.assertEqual(cod, 0, sal[-3000:])
+        self.assertEqual(self.resultados(), {p: "ok" for p, _, _ in PASOS})
+        filas = {f["paso"]: f for f in csv.DictReader(open_texto(self.lote / "registro_casos.csv"))}
+        self.assertEqual((filas["r1-P-P2"]["llm_reintentos_api"], filas["r1-P-P2"]["llm_reintentos_api_espera_s"]),
+                         ("2", "0.03"))
+        self.assertEqual(filas["r1-P-P1"]["llm_reintentos_api"], "0")
+        self.assertGreaterEqual(float(filas["r1-P-P2"]["llm_latencia_ms"]), 30)   # incluye las esperas
+        reint = list(csv.DictReader(open_texto(self.lote / "reintentos_api.csv")))
+        self.assertEqual([(r["paso"], r["vm"], r["pipeline"], r["reintento"], r["codigo"], r["espera_s"])
+                          for r in reint],
+                         [("r1-P-P2", "vm-prueba", "P2", "1", "http_503", "0.01"),
+                          ("r1-P-P2", "vm-prueba", "P2", "2", "http_429", "0.02")])
+        self.assertIn("REINTENTO API en r1-P-P2 P2", sal)
+        self.assertIn("error pasajero http_503; reintento 1 de 3", sal)
+
+    def test_gemini_sin_respuesta_tras_3_reintentos_detiene(self):
+        self.errores_api = {"r1-P-P2": ["http_503"] * 4}
+        cod, sal = self.lote_main()
+        self.assertEqual(cod, 6, sal[-3000:])
+        self.assertEqual(self.resultados(), {"r1-P-base": "ok", "r1-P-P1": "ok", "r1-P-P2": "falla"})
+        self.assertIn("tras 3 reintentos", self.estado()["casos"]["r1-P-P2"]["motivo"])
+        reint = list(csv.DictReader(open_texto(self.lote / "reintentos_api.csv")))
+        self.assertEqual([(r["paso"], r["reintento"], r["llm_detenido"]) for r in reint],
+                         [("r1-P-P2", str(k), "True") for k in (1, 2, 3)])
+
+    def test_error_no_pasajero_detiene_sin_reintentar(self):
+        self.errores_api = {"r1-P-P2": ["http_403", None]}
+        cod, sal = self.lote_main()
+        self.assertEqual(cod, 6, sal[-3000:])
+        self.assertEqual(self.resultados(), {"r1-P-base": "ok", "r1-P-P1": "ok", "r1-P-P2": "falla"})
+        self.assertIn("http_403", self.estado()["casos"]["r1-P-P2"]["motivo"])
+        self.assertNotIn("error pasajero", sal)
+        self.assertEqual(len((self.lote / "reintentos_api.csv").read_text(encoding="utf-8").splitlines()), 1)
 
     def test_tope_de_gasto_detiene(self):
         with mock.patch.object(lg, "costo_acumulado", lambda: 5.0):

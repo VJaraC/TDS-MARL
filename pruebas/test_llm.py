@@ -1645,6 +1645,166 @@ class AnalisisNDisparador(Temporal):
             an.analizar(self.ruta("vacia"), avisar=lambda m: None)
 
 
+class ReintentosAPI(unittest.TestCase):
+    """Reintentos ante errores pasajeros de la API remota (Gemini): 429/408/5xx, tiempo agotado y conexion se
+    reintentan hasta 3 veces con esperas de 5, 30 y 120 s; el resto detiene de inmediato."""
+
+    def cliente(self, errores, **extra):
+        errores = list(errores)
+
+        class Falso(cl.LLMFalso):
+            def _llamar(yo, *a, **k):
+                if errores:
+                    e = errores.pop(0)
+                    if e is not None:
+                        raise cl.ErrorAPILLM(e, "simulado")
+                return super()._llamar(*a, **k)
+        c = Falso(valor=6000, **dict(SIN_COSTO, **extra))
+        c.esperas = []
+        c._dormir = c.esperas.append
+        return c
+
+    def test_que_es_pasajero(self):
+        for codigo in ("http_429", "http_408", "http_500", "http_503", "http_504", cl.TIEMPO_AGOTADO,
+                       cl.ERROR_CONEXION):
+            self.assertTrue(cl.es_pasajero(codigo), codigo)
+        for codigo in ("http_400", "http_401", "http_403", "http_404", "http_?", "sdk_no_instalado", cl.ERROR_SDK,
+                       "UNAVAILABLE"):
+            self.assertFalse(cl.es_pasajero(codigo), codigo)
+        self.assertEqual(cl.ESPERAS_REINTENTO_API_S, (5, 30, 120))
+
+    def test_reintenta_y_registra(self):
+        c = self.cliente(["http_503", "http_429"], latencia_s=0.0)
+        r = c.recomendar(RESUMEN, 5000)
+        self.assertEqual(c.esperas, [5, 30])
+        self.assertEqual(r["llm_deadline_aplicado_ms"], 6000)
+        self.assertEqual((r["llm_n_intentos"], r["llm_reintentos_api"], r["llm_reintentos_api_espera_s"]), (1, 2, 35))
+        d = r["llm_reintentos_api_detalle"]
+        self.assertEqual([(x["intento"], x["reintento"], x["codigo"], x["espera_s"]) for x in d],
+                         [(1, 1, "http_503", 5), (1, 2, "http_429", 30)])
+        self.assertTrue(all("envio_ms" in x and "inicio_epoch_ms" in x for x in d))
+        self.assertEqual(len(r["llm_intentos"][0]["reintentos_api"]), 2)
+
+    def test_latencia_incluye_reintentos(self):
+        c = self.cliente(["http_500"])
+        c._dormir = time.sleep
+        c.esperas_api_s = (0.2,)
+        r = c.recomendar(RESUMEN, 5000)
+        self.assertGreaterEqual(r["llm_latencia_ms"], 200)
+        self.assertGreaterEqual(r["llm_intentos"][0]["latencia_ms"], 200)
+
+    def test_sin_errores_no_hay_reintentos(self):
+        r = self.cliente([]).recomendar(RESUMEN, 5000)
+        self.assertEqual((r["llm_reintentos_api"], r["llm_reintentos_api_espera_s"], r["llm_reintentos_api_detalle"]),
+                         (0, 0, []))
+
+    def test_se_rinde_tras_3_reintentos(self):
+        c = self.cliente([cl.TIEMPO_AGOTADO] * 4 + [None])
+        with self.assertRaises(cl.ErrorAPILLM) as ctx:
+            c.recomendar(RESUMEN, 5000)
+        self.assertEqual(c.esperas, [5, 30, 120])
+        e = ctx.exception
+        self.assertEqual(len(e.reintentos), 3)
+        self.assertIn("tras 3 reintentos", str(e))
+        self.assertEqual(len(e.intentos), 1)
+        self.assertEqual(len(e.intentos[0]["reintentos_api"]), 3)
+
+    def test_no_pasajero_detiene_de_inmediato(self):
+        for codigo in ("http_401", "http_403", "http_404"):
+            c = self.cliente([codigo, None])
+            with self.assertRaises(cl.ErrorAPILLM) as ctx:
+                c.recomendar(RESUMEN, 5000)
+            self.assertEqual(c.esperas, [], codigo)
+            self.assertEqual(ctx.exception.reintentos, [])
+
+    def test_pasajero_y_luego_no_pasajero(self):
+        c = self.cliente(["http_503", "http_403"])
+        with self.assertRaises(cl.ErrorAPILLM) as ctx:
+            c.recomendar(RESUMEN, 5000)
+        self.assertEqual(c.esperas, [5])
+        self.assertEqual(ctx.exception.codigo, "http_403")
+        self.assertEqual(len(ctx.exception.reintentos), 1)
+
+    def test_reintentos_por_intento_con_respuesta_invalida(self):
+        # intento 1: respuesta invalida; intento 2: un 503 y luego responde bien
+        c = self.cliente([None, "http_503"])
+        c.fallas = [cl.JSON_INVALIDO]
+        r = c.recomendar(RESUMEN, 5000)
+        self.assertEqual((r["llm_n_intentos"], r["llm_reintentos_api"]), (2, 1))
+        self.assertEqual(r["llm_reintentos_api_detalle"][0]["intento"], 2)
+
+    def test_ollama_no_cambia(self):
+        # ErrorLLM (Ollama, LLM falso) sigue el camino de los intentos, sin reintentos de la API
+        c = self.cliente([])
+        c.fallas = [cl.ERROR_CONEXION] * 3
+        r = c.recomendar(RESUMEN, 5000)
+        self.assertEqual((r["llm_uso_respaldo"], r["llm_reintentos_api"], c.esperas), (True, 0, []))
+
+    def test_registro_de_la_llamada(self):
+        with tempfile.TemporaryDirectory() as d:
+            ruta = os.path.join(d, "llm_registro.json")
+            c = self.cliente(["http_502"], ruta_registro=ruta)
+            c.recomendar(RESUMEN, 5000, contexto={"caso": 1})
+            with open(ruta, encoding="utf-8") as fh:
+                ll = json.load(fh)["llamadas"][0]
+            self.assertEqual(ll["llm_reintentos_api"], 1)
+            self.assertEqual(ll["llm_reintentos_api_detalle"][0]["codigo"], "http_502")
+
+
+class ErroresGemini(unittest.TestCase):
+    """Clasificacion de las excepciones del SDK de Gemini y reintentos de info_modelo, con un SDK falso."""
+
+    class APIError(Exception):
+        def __init__(self, code):
+            super().__init__("error %s" % code)
+            self.code = code
+
+    def gemini(self):
+        g = cl.ClienteGemini("gemini-3.5-flash-lite",
+                             proyecto="proyecto-falso", **SIN_COSTO)
+        g._errores = type("errores", (), {"APIError": self.APIError})
+        g.esperas = []
+        g._dormir = g.esperas.append
+        return g
+
+    def test_clasificacion(self):
+        g = self.gemini()
+        casos = [(self.APIError(429), "http_429", True), (self.APIError(503), "http_503", True),
+                 (self.APIError(500), "http_500", True), (self.APIError(401), "http_401", False),
+                 (self.APIError(403), "http_403", False), (self.APIError(404), "http_404", False),
+                 (TimeoutError("t"), cl.TIEMPO_AGOTADO, True), (ConnectionResetError("r"), cl.ERROR_CONEXION, True),
+                 (ValueError("bug"), cl.ERROR_SDK, False)]
+        for exc, codigo, pasajero in casos:
+            e = g._error_api(exc)
+            self.assertEqual((e.codigo, e.pasajero), (codigo, pasajero), exc)
+
+    def test_info_modelo_reintenta(self):
+        g = self.gemini()
+        errores = [self.APIError(503)]
+        modelo = type("m", (), {"name": "publishers/google/models/x", "version": "1"})
+
+        class Modelos:
+            def get(yo, model):
+                if errores:
+                    raise errores.pop(0)
+                return modelo
+        g._cliente = type("c", (), {"models": Modelos()})()
+        info = g.info_modelo()
+        self.assertEqual(g.esperas, [5])
+        self.assertEqual(len(info["llm_modelo_detalles"]["reintentos_api_info_modelo"]), 1)
+
+    def test_info_modelo_404_no_reintenta(self):
+        g = self.gemini()
+
+        class Modelos:
+            def get(yo, model):
+                raise ErroresGemini.APIError(404)
+        g._cliente = type("c", (), {"models": Modelos()})()
+        with self.assertRaises(cl.ErrorAPILLM) as ctx:
+            g.info_modelo()
+        self.assertEqual((ctx.exception.codigo, g.esperas), ("http_404", []))
+
+
 class AvisoArranque(Temporal):
     """llm/prueba_aviso_arranque.py: plantilla v4 contra v5 (aviso de arranque), con el LLM falso."""
     CORTES = {"pequeno": 4, "mediano": 5}

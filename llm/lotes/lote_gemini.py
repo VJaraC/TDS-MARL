@@ -32,6 +32,11 @@ Una corrida DETENIDA de P3 (la inicial, al reiniciar) se revisa por su log y los
 Al terminar cada caso se revisa ademas la respuesta del LLM (P1-P3): al menos una llamada y cada deadline
 aplicado entero en [2001, 15000]. El uso del respaldo (3 intentos invalidos -> se mantiene el deadline
 vigente, igual que en qwen3) NO es falla: se registra (respaldos.csv y estado del lote).
+Errores pasajeros de Gemini (429, 408, 5xx, tiempo agotado, conexion): el cliente (llm/cliente_llm.py) repite la
+llamada hasta 3 veces con esperas de 5, 30 y 120 s; cada reintento queda en el llm_registro.json del caso, en
+registro_casos.csv (llm_reintentos_api, llm_reintentos_api_espera_s; llm_latencia_ms los incluye) y en
+reintentos_api.csv. Si el cuarto envio falla, o el error no es pasajero (401/403, 404 modelo inexistente, 400),
+el lote se detiene (falla).
 
 Resultado de cada caso (corridas/_lote_gemini/estado_lote.json y estado_lote.csv, escritos y sincronizados
 al disco apenas termina el caso):
@@ -124,7 +129,8 @@ FALLA = {"P1": {"inicial_fallida", "llm_fallida", "configuracion_no_verificada"}
                 "interrumpido", "sin_disparo"}}
 COLUMNAS_REGISTRO = ["paso", "vm", "pipeline", "escenario", "caso", "categoria", "llm_modelo", "llm_plantilla_version",
                      "semilla", "deadline_inicial_ms", "n_disparo", "llm_recomendacion", "llm_deadline_aplicado_ms",
-                     "llm_uso_respaldo", "llm_motivo_respaldo", "llm_n_intentos", "llm_latencia_ms", "disparo_s",
+                     "llm_uso_respaldo", "llm_motivo_respaldo", "llm_n_intentos", "llm_latencia_ms",
+                     "llm_reintentos_api", "llm_reintentos_api_espera_s", "disparo_s",
                      "disparo_n_vistas", "cambio_confirmado", "hubo_reinicio", "descartado_s",
                      "descartado_hasta_relanzar_s", "descartado_negociaciones", "deadline_final_ms", "etiqueta",
                      "toneladas", "solapes", "valida", "caso_min", "carpeta_pipeline"]
@@ -328,6 +334,38 @@ def escribir_respaldos():
     return filas
 
 
+COLUMNAS_REINTENTOS_API = ["paso", "vm", "pipeline", "caso", "disparo", "fecha_utc", "intento", "reintento", "codigo",
+                           "detalle", "envio_ms", "espera_s", "llm_latencia_ms", "llm_detenido", "registro"]
+
+
+def escribir_reintentos_api():
+    """corridas/_lote_gemini/reintentos_api.csv: una fila por CADA reintento ante un error pasajero de la API de
+    Gemini (429, 408, 5xx, tiempo agotado, conexion), leida de los llm_registro.json de los pasos hechos.
+    llm_latencia_ms es la de la llamada completa (incluye los envios fallidos y las esperas). Devuelve las filas."""
+    filas = []
+    for paso, pid, d in estado["hechos"]:
+        reg = Path(d) / "llm_registro.json"
+        if pid == "base" or not reg.exists():
+            continue
+        for ll in (pl.leer_json(reg) or {}).get("llamadas", []):
+            ctx = ll.get("contexto") or {}
+            for r in ll.get("llm_reintentos_api_detalle") or []:
+                filas.append({"paso": paso, "vm": nombre_vm(), "pipeline": pid, "caso": ctx.get("caso"),
+                              "disparo": ctx.get("disparo"), "fecha_utc": ll.get("llm_fecha_utc"),
+                              "intento": r.get("intento"), "reintento": r.get("reintento"), "codigo": r.get("codigo"),
+                              "detalle": r.get("detalle"), "envio_ms": r.get("envio_ms"),
+                              "espera_s": r.get("espera_s"), "llm_latencia_ms": ll.get("llm_latencia_ms"),
+                              "llm_detenido": bool(ll.get("llm_detenido")), "registro": os.path.relpath(reg, REPO)})
+    tmp = LOTE / "reintentos_api.csv.tmp"
+    with open(tmp, "w", encoding="utf-8", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=COLUMNAS_REINTENTOS_API)
+        w.writeheader()
+        for fila in filas:
+            w.writerow({k: ("" if fila.get(k) is None else fila.get(k)) for k in COLUMNAS_REINTENTOS_API})
+    os.replace(tmp, LOTE / "reintentos_api.csv")
+    return filas
+
+
 def informar_respaldos(paso):
     filas = escribir_respaldos()
     propias = [f for f in filas if f["paso"] == paso]
@@ -335,6 +373,13 @@ def informar_respaldos(paso):
         log("  RESPALDO en %s %s caso %s: deadline vigente %s ms se mantiene; %s"
             % (paso, f["pipeline"], f["caso"], f["deadline_vigente_ms"], f["motivo"]))
     log("PASO %s: %d uso(s) del respaldo; %d en todo el lote (respaldos.csv)" % (paso, len(propias), len(filas)))
+    reint = escribir_reintentos_api()
+    propios = [f for f in reint if f["paso"] == paso]
+    for f in propios:
+        log("  REINTENTO API en %s %s caso %s: %s, espera %s s (latencia total de la llamada %s ms)"
+            % (paso, f["pipeline"], f["caso"], f["codigo"], f["espera_s"], f["llm_latencia_ms"]))
+    log("PASO %s: %d reintento(s) ante errores pasajeros de Gemini; %d en todo el lote (reintentos_api.csv)"
+        % (paso, len(propios), len(reint)))
 
 
 def guardar_hechos():

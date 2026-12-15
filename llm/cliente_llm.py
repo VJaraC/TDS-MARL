@@ -43,6 +43,15 @@ LATENCIA: desde que se arma el prompt hasta que la respuesta queda validada
   la consulta de /api/ps quedan FUERA de esa medida. Las marcas de tiempo (epoch ms)
   quedan en "marcas_tiempo" para combinarlas despues con el tiempo de cada pipeline.
 
+REINTENTOS ANTE ERRORES PASAJEROS DE LA API (solo ErrorAPILLM, es decir Gemini; Ollama no cambia)
+  Distintos de los 3 intentos por respuesta invalida: ante un error pasajero (HTTP 429, 408 o 5xx,
+  tiempo agotado o error de conexion) se repite LA MISMA llamada hasta 3 veces, esperando 5, 30 y
+  120 s (ESPERAS_REINTENTO_API_S). Si el cuarto envio tambien falla, se lanza ErrorAPILLM y la
+  ejecucion se detiene. Un error no pasajero (401/403, modelo inexistente 404, 400, SDK ausente u
+  otro) se lanza de inmediato. Cada reintento queda en intento["reintentos_api"] y en el resultado
+  (llm_reintentos_api, llm_reintentos_api_espera_s, llm_reintentos_api_detalle); llm_latencia_ms
+  INCLUYE los envios fallidos y las esperas.
+
 Uso desde la linea de comandos (en Windows: python en vez de python3):
   python3 -m llm.cliente_llm probar --corrida corridas/<etiqueta> --modelo <modelo> [--fraccion 0.25]
   python3 -m llm.cliente_llm probar --corrida corridas/<etiqueta> --falso 6000
@@ -94,6 +103,21 @@ SOBRE_TECHO = "sobre_techo"
 TIEMPO_AGOTADO = "tiempo_agotado"
 ERROR_CONEXION = "error_conexion"
 RESPUESTA_SERVIDOR_INVALIDA = "respuesta_servidor_invalida"
+ERROR_SDK = "error_sdk"
+
+# Reintentos ante errores pasajeros de la API remota (Gemini): espera antes de cada reintento (s).
+ESPERAS_REINTENTO_API_S = (5, 30, 120)
+HTTP_PASAJEROS = {408, 429}            # ademas, todo 5xx
+
+
+def es_pasajero(codigo):
+    """True si el codigo de un ErrorAPILLM es un error pasajero que vale la pena reintentar:
+    http_429, http_408, http_5xx, tiempo agotado o error de conexion. El resto (http_400/401/403/404,
+    sdk_no_instalado, error_sdk, ...) detiene de inmediato."""
+    if codigo in (TIEMPO_AGOTADO, ERROR_CONEXION):
+        return True
+    m = re.fullmatch(r"http_(\d{3})", str(codigo))
+    return bool(m) and (int(m.group(1)) in HTTP_PASAJEROS or 500 <= int(m.group(1)) <= 599)
 
 
 class ErrorLLM(Exception):
@@ -113,6 +137,8 @@ class ErrorAPILLM(RuntimeError):
         super().__init__("API del LLM: %s: %s" % (codigo, detalle) if detalle else "API del LLM: %s" % codigo)
         self.codigo, self.detalle = codigo, detalle
         self.intentos = []
+        self.reintentos = []           # reintentos ante errores pasajeros hechos antes de rendirse
+        self.pasajero = es_pasajero(codigo)
 
 
 def leer_version_plantilla(ruta):
@@ -258,6 +284,35 @@ class ClienteLLM:
         self.texto_reintento = leer_plantilla(plantilla_reintento)
         self._info = None
         self._pendientes = []          # llamadas con diferir_cierre=True aun sin cerrar_medicion()
+        self.esperas_api_s = tuple(ESPERAS_REINTENTO_API_S)
+        self._dormir = time.sleep      # reemplazable en las pruebas
+
+    def _con_reintentos_api(self, fn, etapa="llamada"):
+        """Ejecuta fn(); ante un ErrorAPILLM pasajero espera esperas_api_s[k] y reintenta (hasta
+        len(esperas_api_s) veces). Devuelve (valor, reintentos). Si se agotan los reintentos o el error no
+        es pasajero, vuelve a lanzar el ErrorAPILLM con e.reintentos = los reintentos hechos."""
+        reintentos = []
+        while True:
+            t = time.perf_counter()
+            inicio = _ahora_ms()
+            try:
+                return fn(), reintentos
+            except ErrorAPILLM as e:
+                ms = round((time.perf_counter() - t) * 1000, 3)
+                k = len(reintentos)
+                if not e.pasajero or k >= len(self.esperas_api_s):
+                    if e.pasajero and reintentos:
+                        e.detalle = "%s (sin respuesta tras %d reintentos)" % (e.detalle, k)
+                        e.args = ("API del LLM: %s: %s" % (e.codigo, e.detalle),)
+                    e.reintentos = reintentos
+                    raise
+                espera = self.esperas_api_s[k]
+                reintentos.append({"reintento": k + 1, "etapa": etapa, "codigo": e.codigo,
+                                   "detalle": (e.detalle or "")[:300], "inicio_epoch_ms": inicio,
+                                   "envio_ms": ms, "espera_s": espera})
+                print("AVISO: API del LLM (%s): error pasajero %s; reintento %d de %d en %g s"
+                      % (etapa, e.codigo, k + 1, len(self.esperas_api_s), espera), file=sys.stderr, flush=True)
+                self._dormir(espera)
 
     # -- a definir en cada cliente --
     def _llamar(self, prompt, timeout_s, resumen, deadline_actual):
@@ -330,19 +385,33 @@ class ClienteLLM:
             intento = {"n": n, "inicio_epoch_ms": inicio, "prompt": prompt, "respuesta_cruda": None,
                        "valor": None, "error": None, "motivo": None, "ollama": None}
             try:
-                texto, completa = self._llamar(prompt, self.timeout_s, resumen, deadline_actual)
+                (texto, completa), intento["reintentos_api"] = self._con_reintentos_api(
+                    lambda: self._llamar(prompt, self.timeout_s, resumen, deadline_actual))
                 intento["respuesta_cruda"] = texto
                 intento["ollama"] = self._metricas(completa)
                 valor, just, error, motivo = validar(texto, self.techo_ms)
                 intento.update(valor=valor, error=error, motivo=motivo)
             except ErrorLLM as e:
                 intento.update(error=e.codigo, motivo=e.detalle or e.codigo)
-            except ErrorAPILLM as e:                       # API remota caida: se detiene, sin respaldo
-                intento.update(error=e.codigo, motivo=e.detalle or e.codigo,
+            except ErrorAPILLM as e:                       # API remota caida (tras los reintentos): se detiene
+                intento.update(error=e.codigo, motivo=e.detalle or e.codigo, reintentos_api=e.reintentos,
                                latencia_ms=round((time.perf_counter() - ti) * 1000, 3))
                 intentos.append(intento)
                 medicion.detener()
                 e.intentos = intentos
+                if self.registro is not None:            # la llamada fallida tambien queda registrada
+                    self.registro.agregar({
+                        "llm_tipo": self.tipo, "llm_modelo": info.get("llm_modelo"),
+                        "llm_fecha_utc": getattr(self, "_fecha_llamada", None) or _fecha_utc(),
+                        "llm_error_api": {"codigo": e.codigo, "detalle": e.detalle, "pasajero": e.pasajero},
+                        "llm_detenido": True,
+                        "llm_latencia_ms": round((time.perf_counter() - t0) * 1000, 3),
+                        "llm_reintentos_api": sum(len(i.get("reintentos_api") or []) for i in intentos),
+                        "llm_reintentos_api_detalle": [dict(r, intento=i["n"]) for i in intentos
+                                                       for r in i.get("reintentos_api") or []],
+                        "llm_intentos": intentos, "llm_costo_usd_estimado": _suma(
+                            (i.get("ollama") or {}).get("costo_usd_estimado") for i in intentos),
+                        "contexto": contexto or {}})
                 raise
             intento["latencia_ms"] = round((time.perf_counter() - ti) * 1000, 3)
             intentos.append(intento)
@@ -393,6 +462,10 @@ class ClienteLLM:
             "llm_rechazos_sobre_techo": rechazos.get(SOBRE_TECHO, 0),
             "llm_rechazos_bajo_minimo": rechazos.get(BAJO_MINIMO, 0),
             "llm_rechazos_por_motivo": rechazos,
+            "llm_reintentos_api": sum(len(i.get("reintentos_api") or []) for i in intentos),
+            "llm_reintentos_api_espera_s": sum(r["espera_s"] for i in intentos for r in i.get("reintentos_api") or []),
+            "llm_reintentos_api_detalle": [dict(r, intento=i["n"]) for i in intentos
+                                           for r in i.get("reintentos_api") or []],
             "llm_ollama": aceptado["ollama"] if aceptado else None,
             "llm_tokens_prompt_total": _suma(i["ollama"] and i["ollama"]["tokens_prompt"] for i in intentos),
             "llm_tokens_generados_total": _suma(i["ollama"] and i["ollama"]["tokens_generados"] for i in intentos),
@@ -604,8 +677,10 @@ class ClienteGemini(ClienteLLM):
     - Salida JSON con el mismo esquema que Ollama (response_json_schema), thinking_level configurable
       (defecto "minimal"). La temperatura NO se envia: el modelo la fija en 1.0 (aviso en llm_avisos).
     - semilla: se envia como seed (la documentacion dice que el modelo la admite); None = no se envia.
-    - Reintentos del SDK desactivados (attempts=1) y timeout por intento = timeout_s: cualquier falla de la
-      API lanza ErrorAPILLM y la ejecucion se detiene, sin respaldo. Las respuestas invalidas (JSON o rango)
+    - Reintentos del SDK desactivados (attempts=1) y timeout por envio = timeout_s. Un error pasajero (429,
+      408, 5xx, tiempo agotado, conexion) se reintenta hasta 3 veces con esperas de 5, 30 y 120 s
+      (_con_reintentos_api); si persiste, o si no es pasajero (401/403/404/400...), ErrorAPILLM detiene la
+      ejecucion, sin respaldo. Las respuestas invalidas (JSON o rango)
       siguen el mismo camino que Ollama: hasta `intentos` intentos y, si todos fallan, el respaldo.
     - Cada intento registra tokens de entrada, salida, thinking y cache, model_version, response_id, la
       latencia y el costo estimado (USD); el resultado suma los tokens y el costo de todos los intentos.
@@ -663,7 +738,11 @@ class ClienteGemini(ClienteLLM):
         nombre = type(e).__name__.lower()
         if "timeout" in nombre or isinstance(e, (socket.timeout, TimeoutError)):
             return ErrorAPILLM(TIEMPO_AGOTADO, "sin respuesta en %g s (%s)" % (self.timeout_s, type(e).__name__))
-        return ErrorAPILLM(ERROR_CONEXION, "%s: %s" % (type(e).__name__, str(e)[:1000]))
+        modulo = type(e).__module__ or ""
+        if (isinstance(e, (ConnectionError, OSError)) or modulo.split(".")[0] in ("httpx", "httpcore")
+                or nombre == "transporterror"):          # red: httpx/httpcore, google.auth TransportError
+            return ErrorAPILLM(ERROR_CONEXION, "%s: %s" % (type(e).__name__, str(e)[:1000]))
+        return ErrorAPILLM(ERROR_SDK, "%s: %s" % (type(e).__name__, str(e)[:1000]))
 
     def _llamar(self, prompt, timeout_s, resumen, deadline_actual):
         cliente = self._sdk()
@@ -721,17 +800,7 @@ class ClienteGemini(ClienteLLM):
 
     def recomendar(self, resumen, deadline_actual, contexto=None, diferir_cierre=False):
         self._fecha_llamada = _fecha_utc()
-        try:
-            r = super().recomendar(resumen, deadline_actual, contexto, diferir_cierre)
-        except ErrorAPILLM as e:
-            if self.registro is not None:                # la llamada fallida tambien queda registrada
-                self.registro.agregar({
-                    "llm_tipo": self.tipo, "llm_modelo": self.modelo, "llm_fecha_utc": self._fecha_llamada,
-                    "llm_error_api": {"codigo": e.codigo, "detalle": e.detalle}, "llm_detenido": True,
-                    "llm_intentos": e.intentos, "llm_costo_usd_estimado": _suma(
-                        (i.get("ollama") or {}).get("costo_usd_estimado") for i in e.intentos),
-                    "contexto": contexto or {}})
-            raise
+        r = super().recomendar(resumen, deadline_actual, contexto, diferir_cierre)   # ErrorAPILLM: se registra
         versiones = r.get("llm_modelo_version_respuesta")
         if versiones and versiones != self.modelo:
             r["llm_avisos"].append("model_version de la respuesta (%s) distinto del modelo pedido (%s)"
@@ -740,14 +809,18 @@ class ClienteGemini(ClienteLLM):
 
     def _info_modelo(self):
         cliente = self._sdk()
-        try:
-            m = cliente.models.get(model=self.modelo)
-        except Exception as e:
-            raise self._error_api(e)
+
+        def obtener():
+            try:
+                return cliente.models.get(model=self.modelo)
+            except Exception as e:
+                raise self._error_api(e)
+        m, reintentos = self._con_reintentos_api(obtener, etapa="info_modelo")
         detalles = {"proveedor": "vertex_ai", "proyecto": self.proyecto, "ubicacion": self.ubicacion,
                     "thinking_level": self.thinking_level, "sdk": "google-genai %s" % self._sdk_version,
                     "nombre_api": m.name, "version_api": m.version, "reintentos_sdk": 0,
-                    "timeout_s": self.timeout_s}
+                    "timeout_s": self.timeout_s, "esperas_reintento_api_s": list(self.esperas_api_s),
+                    "reintentos_api_info_modelo": reintentos}
         return {"llm_modelo": self.modelo, "llm_modelo_digest": None, "llm_modelo_detalles": detalles,
                 "llm_ollama_version": None, "llm_temperatura": None, "llm_semilla": self.semilla,
                 "llm_keep_alive": None, "llm_num_ctx": None, "avisos": [AVISO_TEMPERATURA_GEMINI]}
