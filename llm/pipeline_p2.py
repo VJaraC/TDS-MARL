@@ -549,6 +549,22 @@ def ejecutar_caso(cfg, n, dir_caso, lanzador, cliente, avisar=print):
     return cerrar("sin_cambio")
 
 
+def cambios_llm_tras_respaldo(caso):
+    """Cambios que hizo el LLM (confirmados por Java) despues de que el respaldo cambiara el deadline. La categoria
+    sigue siendo cambio_respaldo; esto guarda desde que valor, a cual y en que negociacion cambio el LLM."""
+    hechos, hubo_respaldo = [], False
+    for d in caso.get("disparos") or []:
+        c = d.get("cambio") or {}
+        if not c.get("confirmado"):
+            continue
+        if d["llm"]["llm_uso_respaldo"]:
+            hubo_respaldo = True
+        elif hubo_respaldo:
+            hechos.append({"de_ms": c["de_ms"], "a_ms": c["a_ms"], "n_vistas": d["n_vistas"], "consulta": d["consulta"],
+                           "segundos_desde_lanzamiento": d["segundos_desde_lanzamiento"]})
+    return hechos
+
+
 def _resumir_caso(caso):
     """Campos planos del caso: plan, deadline final y los cambios."""
     corridas = caso.get("corridas") or []
@@ -568,6 +584,7 @@ def _resumir_caso(caso):
         "escritos": len(escritos), "confirmados": len(hechos),
         "confirmado": len(hechos) == len(escritos) if escritos else None,      # todos los escritos
         "deadlines": [caso.get("deadline_inicial_ms")] + [c["a_ms"] for c in hechos],
+        "llm_tras_respaldo": cambios_llm_tras_respaldo(caso),
         "segundos_espera_max": max((c["segundos_espera"] for c in escritos), default=None),
         "abiertas_al_cambio": sum(len(x["abiertas_al_cambio"]) for x in an) if an else None,
         "abiertas_con_valor_viejo": sum(x["abiertas_con_valor_viejo"] for x in an) if an else None,
@@ -579,7 +596,8 @@ def _resumir_caso(caso):
 # ───────────────────────── salidas ─────────────────────────
 
 COLUMNAS_CSV = [
-    "caso", "categoria", "motivo", "hubo_cambio", "n_cambios", "deadlines", "deadline_inicial_ms", "disparo_n_vistas",
+    "caso", "categoria", "motivo", "hubo_cambio", "n_cambios", "deadlines", "cambios_llm_tras_respaldo",
+    "deadline_inicial_ms", "disparo_n_vistas",
     "disparo_negociaciones_leidas", "disparo_s"] + mi.COLUMNAS_LLM + [
     "precalentamiento_ms", "precalentado", "cambio_confirmado", "cambio_espera_max_s",
     "abiertas_al_cambio", "abiertas_con_valor_viejo", "cerca_del_cambio", "mezcladas", "deadline_final_ms",
@@ -589,7 +607,8 @@ COLUMNAS_CSV = [
 
 
 def fila_caso(caso):
-    """disparo_*: la primera mirada; columnas del LLM: miradas.campos_llm; abiertas / cerca / mezcladas: suma de
+    """cambios_llm_tras_respaldo: "5000>8000@35" = el LLM cambio de 5000 a 8000 con 35 negociaciones cerradas (varios,
+    separados por "; "). disparo_*: la primera mirada; columnas del LLM: miradas.campos_llm; abiertas / cerca / mezcladas: suma de
     todos los cambios (el detalle de cada uno, en caso.json)."""
     d = (caso.get("disparos") or [{}])[0]
     pre = caso.get("precalentamiento") or {}
@@ -600,6 +619,8 @@ def fila_caso(caso):
         "caso": caso.get("caso"), "categoria": caso.get("categoria"), "motivo": caso.get("motivo"),
         "hubo_cambio": caso.get("hubo_cambio"), "deadline_inicial_ms": caso.get("deadline_inicial_ms"),
         "n_cambios": cr.get("confirmados"), "deadlines": ">".join(str(x) for x in cr.get("deadlines") or []),
+        "cambios_llm_tras_respaldo": "; ".join("%d>%d@%d" % (c["de_ms"], c["a_ms"], c["n_vistas"])
+                                               for c in cr.get("llm_tras_respaldo") or []) or None,
         "disparo_n_vistas": d.get("n_vistas"),
         "disparo_negociaciones_leidas": d.get("negociaciones_leidas"), "disparo_s": d.get("segundos_desde_lanzamiento"),
         **mi.campos_llm(caso),
@@ -650,6 +671,10 @@ def tabla_md(cfg, casos):
             _f(f["mezcladas"]), _f(f["deadline_final_ms"]), _f(f["negociaciones_total"]), _f(f["toneladas"]),
             _f(f["solapes"]), _f(f["valida"]), _f(f["llm_latencia_ms"] and f["llm_latencia_ms"] / 1000.0, "%.1f"),
             _f(f["caso_s"] and f["caso_s"] / 60.0, "%.1f")))
+    tras = [f for f in filas if f["cambios_llm_tras_respaldo"]]
+    if tras:
+        l += ["", "Cambios del LLM despues del respaldo (de>a@negociaciones cerradas; no cambian la categoria):"]
+        l += ["- caso %s (%s): %s" % (f["caso"], f["categoria"], f["cambios_llm_tras_respaldo"]) for f in tras]
     motivos = [f for f in filas if f["motivo"]]
     if motivos:
         l += ["", "Motivos:"] + ["- caso %s (%s): %s" % (f["caso"], f["categoria"], f["motivo"]) for f in motivos]

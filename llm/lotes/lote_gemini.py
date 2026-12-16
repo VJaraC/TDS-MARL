@@ -762,6 +762,9 @@ def cerrar_caso(paso, pid, conf, inicio, t0, carpeta, error=None):
     return reg
 
 
+PLANTILLAS_ESPERADAS = ["final_sin_pista", "final_sin_pista_miradas", "final_sin_pista_primera"]
+
+
 def comprobar_previo():
     prob = []
     commit = git("rev-parse", "HEAD")
@@ -778,10 +781,10 @@ def comprobar_previo():
     for esc, n in N_ESPERADO.items():
         if p3.N_POR_ESCENARIO.get(esc) != n or p2.N_POR_ESCENARIO.get(esc) != n:
             prob.append("N de %s distinto de %s" % (esc, n))
-    version = cll.leer_version_plantilla(cll.PLANTILLA)
-    if version != "v4":
-        prob.append("plantilla vigente %s, no v4" % version)
-    version = "%s (P2 y P3) y %s (P1)" % (version, cll.leer_version_plantilla(cll.PLANTILLA_P1))
+    vigentes = [cll.leer_version_plantilla(x) for x in (cll.PLANTILLA_P1, cll.PLANTILLA_FASE2, cll.PLANTILLA_PRIMERA)]
+    if vigentes != PLANTILLAS_ESPERADAS:
+        prob.append("plantillas vigentes %s, no %s" % (vigentes, PLANTILLAS_ESPERADAS))
+    version = "%s (P1), %s (P2 y P3) y %s (primera consulta)" % tuple(vigentes)
     if not os.environ.get("GOOGLE_CLOUD_PROJECT"):
         prob.append("falta la variable GOOGLE_CLOUD_PROJECT")
     if not os.environ.get("DISPLAY"):

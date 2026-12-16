@@ -122,21 +122,30 @@ class Cliente(unittest.TestCase):
 class Plantillas(unittest.TestCase):
 
     def test_solo_agrega_la_instruccion(self):
-        """La plantilla de la Fase 2 es la vigente (v4) mas lo de cuando volver a mirar; nada se quita ni se cambia
-        salvo el formato de la respuesta."""
-        v4 = cll.leer_plantilla(cll.PLANTILLA).splitlines()
-        f2 = cll.leer_plantilla(cll.PLANTILLA_FASE2).splitlines()
-        quitadas = [x for x in v4 if x not in f2]
-        agregadas = "\n".join(x for x in f2 if x not in v4)
-        self.assertLessEqual(len(quitadas), 2, quitadas)
-        for x in quitadas:
-            self.assertTrue("deadline_ms" in x or "clave" in x, x)
-        self.assertIn("volver_a_mirar_en", agregadas)
-        self.assertIn("$consultas_json", agregadas)
-        for p in (cll.PLANTILLA_FASE2, cll.PLANTILLA_FASE2_CSV, cll.PLANTILLA_PRIMERA):
-            self.assertIn("volver_a_mirar_en", cll.leer_plantilla(p))
-            self.assertEqual(cll.leer_version_plantilla(p), "v7")
-        self.assertNotIn("volver_a_mirar_en", cll.leer_plantilla(cll.PLANTILLA))
+        """La plantilla de P2 y P3, sin lo de cuando volver a mirar, es IDENTICA a la de P1, caracter por caracter."""
+        texto = cll.leer_plantilla(cll.PLANTILLA_FASE2)
+        i, j = texto.index("Cuando volver a mirar: "), texto.index("Responde solo con un objeto JSON")
+        agregado = texto[i:j]
+        self.assertIn("volver_a_mirar_en", agregado)
+        self.assertEqual(agregado.rstrip().splitlines()[-1], "$consultas_json")
+        clave = ' "volver_a_mirar_en": <entero o null>,'
+        self.assertEqual(texto.count(clave), 1)
+        self.assertEqual((texto[:i] + texto[j:]).replace(clave, ""), cll.leer_plantilla(cll.PLANTILLA_P1))
+
+    def test_sin_pista_en_ninguna(self):
+        """Ninguna consulta de P2 o P3 (ni la primera) dice como responden los camiones; las tres describen igual el deadline."""
+        bloque = lambda t: t[t.index("Objetivo: "):t.index("- El valor vigente es")]   # noqa: E731
+        p1 = bloque(cll.leer_plantilla(cll.PLANTILLA_P1))
+        for p, version in ((cll.PLANTILLA_FASE2, "final_sin_pista_miradas"),
+                           (cll.PLANTILLA_FASE2_CSV, "final_sin_pista_miradas_csv"),
+                           (cll.PLANTILLA_PRIMERA, "final_sin_pista_primera")):
+            texto = cll.leer_plantilla(p)
+            self.assertEqual(cll.leer_version_plantilla(p), version)
+            self.assertIn("volver_a_mirar_en", texto)
+            self.assertEqual(bloque(texto), p1)
+            for pista in ("2000 ms", "una vez por segundo", "2001"):
+                self.assertNotIn(pista, texto)
+        self.assertNotIn("volver_a_mirar_en", cll.leer_plantilla(cll.PLANTILLA_P1))
 
 
 class Resumen(unittest.TestCase):
@@ -294,6 +303,25 @@ class P2Miradas(Vivo):
         self.assertEqual((caso["disparos"][2]["llm"]["llm_n_intentos"], caso["categoria"]), (2, "cambio"))
         fila = self.csv("p2_casos.csv")[0]
         self.assertEqual((fila["n_respaldos"], fila["llm_uso_respaldo"], fila["llm_n_intentos"]), ("2", "True", "9"))
+
+    def test_cambio_del_llm_tras_el_respaldo(self):
+        """5 -> 5000 (respaldo) -> 8000 (LLM): sigue siendo cambio_respaldo, pero el cambio del LLM queda anotado."""
+        fallas = {1: (cll.SOBRE_TECHO,) * 3}
+        caso = self.correr(deadlines=(20000, 8000), volver=(15, None), fallas=fallas, deadline_inicial=5)
+        self.assertEqual((caso["categoria"], caso["deadline_final_ms"]), ("cambio_respaldo", 8000), caso.get("motivo"))
+        c = caso["cambio_resumen"]["llm_tras_respaldo"]
+        self.assertEqual([(x["de_ms"], x["a_ms"], x["n_vistas"], x["consulta"]) for x in c],
+                         [(5000, 8000, caso["disparos"][1]["n_vistas"], 3)])
+        fila = self.csv("p2_casos.csv")[0]
+        self.assertEqual((fila["deadlines"], fila["cambios_llm_tras_respaldo"], fila["n_respaldos"]),
+                         ("5>5000>8000", "5000>8000@%d" % c[0]["n_vistas"], "1"))
+        self.assertIn("Cambios del LLM despues del respaldo", (self.carpeta / "p2_tabla.md").read_text(encoding="utf-8"))
+        self.assertEqual([f["llm_origen_deadline"] for f in self.csv("p2_miradas.csv")], ["", "respaldo, no LLM", "LLM"])
+
+    def test_respaldo_solo_no_anota_cambio_del_llm(self):
+        caso = self.correr(deadlines=(20000,), volver=(None,), fallas={1: (cll.SOBRE_TECHO,) * 3}, deadline_inicial=5)
+        self.assertEqual((caso["categoria"], caso["cambio_resumen"]["llm_tras_respaldo"]), ("cambio_respaldo", []))
+        self.assertEqual(self.csv("p2_casos.csv")[0]["cambios_llm_tras_respaldo"], "")
 
     def test_tope_de_consultas(self):
         caso = self.correr(volver=(10,) * 50, filas=200)

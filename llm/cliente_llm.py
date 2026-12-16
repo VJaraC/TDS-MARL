@@ -103,10 +103,10 @@ MINIMO_MIRADA = 10               # volver_a_mirar_en minimo (negociaciones cerra
 PRIMERA, SIGUIENTE = "primera", "siguiente"          # recomendar(mirada=...)
 
 DIR_PLANTILLAS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "plantillas")
-PLANTILLA = os.path.join(DIR_PLANTILLAS, "prompt_deadline.txt")                     # v4: P2 y P3
+PLANTILLA = os.path.join(DIR_PLANTILLAS, "prompt_deadline.txt")                     # v4: la de la fase 1 (historica)
 PLANTILLA_FINAL = os.path.join(DIR_PLANTILLAS, "prompt_final_sin_pista.txt")
 PLANTILLA_P1 = PLANTILLA_FINAL     # la de P1 y exploratorias/evaluar_offline.py (vigente desde 2026-12-16)
-PLANTILLA_FASE2 = os.path.join(DIR_PLANTILLAS, "prompt_deadline_fase2.txt")         # v4 + cuando volver a mirar
+PLANTILLA_FASE2 = os.path.join(DIR_PLANTILLAS, "prompt_deadline_fase2.txt")         # P2 y P3: la de P1 + cuando volver a mirar
 PLANTILLA_FASE2_CSV = os.path.join(DIR_PLANTILLAS, "prompt_deadline_fase2_csv.txt")  # igual, con el CSV parcial
 PLANTILLA_PRIMERA = os.path.join(DIR_PLANTILLAS, "prompt_primera_mirada.txt")       # antes de lanzar, sin resumen
 PLANTILLA_REINTENTO = os.path.join(DIR_PLANTILLAS, "reintento_deadline.txt")

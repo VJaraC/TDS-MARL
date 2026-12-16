@@ -1,5 +1,6 @@
-# BORRADOR v7-csv (2026-12-15, Fase 2): PROVISORIA, solo para entrada_miradas = "csv" de P2 y P3. Se reemplazara por el
-# prompt de Dani (otra ruta en la clave "plantilla"). El texto es el de prompt_deadline_fase2.txt, salvo la entrada.
+# VERSION: final_sin_pista_miradas_csv
+# PROVISORIA (2026-12-16; antes v7-csv), solo para entrada_miradas = "csv" de P2 y P3. El texto es el de
+# prompt_deadline_fase2.txt, salvo la entrada. Se reemplazara por el prompt de Dani (otra ruta en la clave "plantilla").
 # Las lineas que empiezan con '#' son comentarios y NO se envian al modelo.
 # Variables (string.Template): $registros_csv y $consultas_json (obligatorias), $regla_cambio (obligatoria en P3),
 # $datos_json (escenario, parametros, conteos e historial de cambios), $deadline_actual, $minimo, $techo, $tolerancia_ms,
@@ -12,7 +13,6 @@ Objetivo: un mejor plan es el que transporta mas toneladas a destino dentro del 
 Que es DEADLINE_MS, segun el codigo del sistema:
 - Cada negociacion la inicia una pala: envia una convocatoria (CFP) a los camiones con una hora limite igual a la hora de inicio mas DEADLINE_MS (en milisegundos).
 - La pala decide apenas recibe respuesta de todos los camiones o, si no, cuando se cumple la hora limite.
-- Cada camion revisa sus convocatorias una vez por segundo y responde una convocatoria cuando faltan 2000 ms o menos para su hora limite.
 - El valor vigente es $deadline_actual ms.
 
 Datos de la corrida (JSON). "negociaciones_cerradas" es cuantas negociaciones han cerrado hasta ahora y "filas_csv" es cuantas trae el CSV de abajo, que siempre son las ultimas cerradas:

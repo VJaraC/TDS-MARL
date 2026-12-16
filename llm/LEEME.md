@@ -248,12 +248,12 @@ la latencia medida.
 
 ### Validación
 
-- `deadline_ms` debe ser un **entero** en **[2001, techo]**. El mínimo es fijo:
-  con 2000 ms o menos cambia cómo elige el camión (H24). El techo es
-  configurable y vale 15000 por defecto.
+- `deadline_ms` debe ser un **entero** en **[1, techo]** (antes del
+  2026-12-16, desde 2001). El mínimo es fijo. El techo es configurable y vale 15000 por defecto.
 - Si la respuesta es JSON inválido o queda fuera del intervalo, se reintenta
   agregando al prompt el motivo del rechazo. Son **3 intentos en total**.
-- Si los 3 fallan se usa el **respaldo**: se mantiene el deadline actual
+- Si los 3 fallan se usa el **respaldo**: se mantiene el deadline actual, o
+  5000 si es menor que 2001
   (`llm_uso_respaldo`, `llm_motivo_respaldo`).
 - Avisos que no rechazan el valor (`llm_avisos`):
   - valor sobre 8000 ms, porque la reserva de descarga dura 8 s;
@@ -385,15 +385,18 @@ se hizo con la v1 de la plantilla, que no tenía objetivo.
 
 ## Plantillas del prompt (`llm/plantillas/`)
 
-- **`prompt_deadline.txt`** (BORRADOR v4, 2026-12-07). La usa P1 (en la
-  fase 1, también P2 y P3). Las líneas que empiezan con `#` no se envían.
+- **`prompt_final_sin_pista.txt`** (`final_sin_pista`, 2026-12-16): la vigente
+  de P1. Es la v4 sin la línea que decía cómo responden los camiones.
+- **`prompt_deadline.txt`** (BORRADOR v4, 2026-12-07): la de la fase 1, ya no
+  vigente. Las líneas que empiezan con `#` no se envían.
   Variables: `$deadline_actual`, `$minimo`, `$techo`, `$tolerancia_ms` y
   `$resumen_json`. `$tolerancia_ms` debe coincidir con la del resumen
   (`ClienteLLM(tolerancia_ms=...)`, por defecto 10).
-- **`prompt_deadline_fase2.txt`** (v7): la v4 más la instrucción de cuándo
-  volver a mirar y las consultas que quedan. Con `entrada_miradas` = `csv` se
+- **`prompt_deadline_fase2.txt`** (`final_sin_pista_miradas`): el texto de P1,
+  idéntico, más la instrucción de cuándo volver a mirar y las consultas que
+  quedan. Con `entrada_miradas` = `csv` se
   usa `prompt_deadline_fase2_csv.txt` (provisoria). La usan P2 y P3.
-- **`prompt_primera_mirada.txt`** (v7): la primera consulta de P2 y P3, antes
+- **`prompt_primera_mirada.txt`** (`final_sin_pista_primera`): la primera consulta de P2 y P3, antes
   de lanzar la corrida. Solo pide cuándo mirar.
 - **`reintento_deadline.txt`**: el texto que se agrega en cada reintento.
 - **Objetivo** (definido por el usuario el 2026-12-07). Va en un párrafo
@@ -441,7 +444,7 @@ mirando el resumen y corre otra simulación con ese valor. Siempre usa corridas
    `USAR_PLAN_INICIAL_FIJO` = false (fijo en Java);
 2. resumen de la corrida (`resumen_logs.resumir_corrida`, plantilla vigente);
 3. precalentamiento del modelo (medido aparte) y recomendación del LLM: entero
-   en [2001, `techo_ms`]; si los 3 intentos fallan, **respaldo** = se mantiene
+   en [1, `techo_ms`]; si los 3 intentos fallan, **respaldo** = se mantiene
    el deadline inicial, y queda registrado;
 4. segunda corrida con el deadline aplicado (aunque sea el mismo, salvo
    `omitir_si_igual` = true);
@@ -681,6 +684,7 @@ false de `ParametrosSimulador.java`.
 | Categoría | Cuándo |
 |---|---|
 | `reinicio` | el LLM cambió el deadline, se reinició y la última corrida es válida |
+| `reinicio_respaldo` | el reinicio lo pidió el respaldo (vigente menor que 2001 → 5000): no cuenta como acierto del LLM |
 | `sin_reinicio` | el LLM mantuvo el deadline vigente; la corrida siguió y es válida |
 | `sin_reinicio_respaldo` | todas las miradas usaron el respaldo (deadline vigente); la corrida siguió |
 | `sin_disparo` | la corrida terminó antes de la primera mirada |
@@ -789,6 +793,7 @@ La corrida queda en `corridas/p2_<escenario>_<nombre>_cNN_r01/`.
 | Categoría | Cuándo |
 |---|---|
 | `cambio` | el LLM cambió el deadline una o más veces, Java aplicó todos los cambios y la corrida es válida |
+| `cambio_respaldo` | algún cambio lo puso el respaldo (vigente menor que 2001 → 5000): no cuenta como acierto del LLM. Si después el LLM hizo otro cambio, queda en `cambios_llm_tras_respaldo` (`5000>8000@35` = de 5000 a 8000 con 35 negociaciones cerradas) |
 | `sin_cambio` | el LLM mantuvo el deadline vigente; la corrida siguió y es válida |
 | `sin_cambio_respaldo` | todas las miradas usaron el respaldo (deadline vigente) |
 | `sin_disparo` | la corrida terminó antes de la primera mirada |

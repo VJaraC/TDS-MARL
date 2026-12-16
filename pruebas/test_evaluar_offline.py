@@ -29,7 +29,7 @@ class Plantillas(unittest.TestCase):
     def test_mismo_archivo_que_p1(self):
         self.assertEqual(eo.PLANTILLA, cl.PLANTILLA_P1)
         self.assertEqual(cl.PLANTILLA_P1, cl.PLANTILLA_FINAL)
-        self.assertEqual(cl.leer_version_plantilla(cl.PLANTILLA), "v4")           # P2 y P3
+        self.assertEqual(cl.leer_version_plantilla(cl.PLANTILLA), "v4")           # la de la fase 1
 
     def test_x8b_usa_el_prompt_final_solo_en_resumen(self):
         self.assertEqual((lote_x8b.PLANTILLA, lote_x8b.MODO), (cl.PLANTILLA_FINAL, "resumen"))

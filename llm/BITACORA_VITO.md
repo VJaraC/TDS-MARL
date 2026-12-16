@@ -10,7 +10,7 @@ Regla: `base_` = sin LLM; `diag_` = LLM offline; `p1_`, `p2_`, `p3_` = pipelines
 | E30 | `diag_aviso_arranque_qwen3` | Si avisar que el resumen es parcial cambia la recomendación (v4 contra v5) | qwen3 |
 | X0 | `base_2001` | Plan y duración a 2001 ms, pequeño | sin LLM |
 | X0b | `base_2001_mediano` | Plan y duración a 2001 ms, mediano | sin LLM |
-| X0c | `base_15000` | Por el nombre, la base a 15000 ms. Sin registro en este PC: falta confirmarlo | sin LLM |
+| X0c | `base_15000` | Plan y duración a 15000 ms, el máximo del LLM, pequeño | sin LLM |
 | X1 | `diag_csv_vs_resumen_flashlite` | Diagnóstico con CSV contra resumen, en cuatro cortes | gemini-3.5-flash-lite |
 | X5 | `diag_con_reglas_flashlite` | Si agregar reglas nuestras al prompt mejora la recomendación | gemini-3.5-flash-lite |
 | X5b | `diag_sin_mantener_flashlite` | Lo mismo sin la regla "mantén 2001", con corridas a 3000 y 4000 ms | gemini-3.5-flash-lite |
@@ -126,3 +126,61 @@ Rama `llm-gemini` (8015254) del clon: la rama de la fase 2 no está en este PC. 
 - **[pendiente]** `base_15000` (X0c) no tiene registro en este PC.
 - **[pendiente]** Si un lote mezcla P1 con P2 y P3, usarán prompts distintos hasta la integración: no son comparables entre sí.
 - **[ejecutado]** Pruebas sin red: 287, todas pasan (7 saltadas). `verificar_codigo_original.py`: OK. Los archivos de `resultados_gemini/` y `resultados_llm/` no cambiaron (SHA-256 antes y después).
+
+## 2026-12-15 · base_15000 (X0c). 15000 ms sin LLM, pequeño, 2 corridas (TERMINADA: 2 de 2 válidas)
+
+**Qué.** 2 corridas base sin LLM con DEADLINE_MS = 15000 en `tds-marl-vm`. Lo demás igual que en `pipelines_lote_flashlite`: seed 42, plan fijo false, NINGUNO, sin tope de negociación.
+
+**Por qué.** 15000 ms es el máximo que puede recomendar el LLM y no había corridas completas sobre 8000 ms.
+
+**Respuesta corta.** **[ejecutado]** La negociación dura unas 3,5 veces lo que dura a 5000 ms y no hay más toneladas: 25752 t en las dos, igual a la más baja de las tres bases a 5000.
+
+| | 15000 r1 | 15000 r2 | 5000 (rondas 1-3 de `pipelines_lote_flashlite`) | `base_2001` (X0) |
+|---|---|---|---|---|
+| Válida (completa, 0 solapes, t > 0) | sí | sí | sí, las 3 | sí, las 2 |
+| Toneladas | 25752 | 25752 | 25752, 26052, 26352 | 26952, 26725 |
+| Duración de la negociación (min) | 83,7 | 83,7 | 24,0, 23,5, 24,3 | 12,1, 11,7 |
+| Mensajes | 45415 | 45365 | 48933, 48666, 46306 | 46869, 45911 |
+| Negociaciones | 1480 | 1479 | 1599, 1588, 1509 | 1522, 1495 |
+| Llegan al deadline (%) | 1,1 | 0,8 | 1,0, 1,1, 1,2 | 0,9, 0,7 |
+| Todos responden, sin propuesta válida (%) | 92,9 | 93,1 | 93,4, 93,4, 92,8 | 92,2, 92,5 |
+| Reintentos de pala | 1388 | 1387 | 1507, 1498, 1415 | 1426, 1400 |
+| Espera mediana por negociación (ms) | 13628 | 13650 | 3559, 3611, 3544 | 516,5, 532 |
+
+- *Reintento de pala:* negociación que sigue a otra de la misma pala que terminó sin ganador aceptado.
+- **[deducido]** Lo que cambia es la espera: cada camión responde unos 2000 ms antes del deadline (`TruckAgent.java:231`).
+- **[ejecutado]** La reserva provisoria de descarga dura 8 s fijos, menos que este deadline. No hubo solapes por pala.
+- **Límites:** n = 2, no corresponde afirmar una diferencia de toneladas. X0 se corrió en otro equipo. Las rondas 4 y 5 a 5000 están en la VM B y no se usaron aquí.
+- `git_sucio: true` por la bitácora sin commit de esa VM. Commit `8015254`.
+- Cómo: copias de los scripts del lote en `corridas/_x0_15000/` de la VM (seguro de 360 min por corrida, sin consultar Gemini), respaldo de los CSV de la raíz y prueba en seco. Los 741 archivos previos revisados no cambiaron. Actualizaciones reactivadas y VM apagada.
+- Paquete: `x0c_15000_tds-marl-vm_20261216T023618Z.tgz`, SHA-256 `7aae3475a650677ac62f28e604ef9a9af4b9ffa2d20c68b433ffdffa5a06ce5e`, verificado en el PC de Vito (`Documents/resultados_x0c/`).
+- Con esto se cierra el pendiente "`base_15000` no tiene registro".
+
+## 2026-12-16 · base_2001_vs_5000 (X6), mediano: lanzamiento
+
+- **[ejecutado]** Las 10 corridas intercaladas (2001, 5000, …; 5 de cada una, seguro de 120 min) se lanzaron el 15-12 a las 23:44, hora de Chile, en `tds-marl-vm`, con copias de los scripts de `base_15000` en `corridas/_x6_mediano/`. A los 2 minutos corría bien.
+- Los resultados están en `llm/BITACORA_GEMINI.md`, entrada "X6 del mediano".
+
+## 2026-12-16 · Merge de llm-x8 en llm-fase2
+
+Une `963d8f1` (llm-fase2) y `8a5ef70` (llm-x8). Sin corridas, sin tocar Java ni las VMs.
+
+- **[ejecutado]** Chocaron 4 archivos: `BITACORA_GEMINI.md`, `cliente_llm.py`, `pipeline_p2.py` y `pipeline_p3.py`. La resolución se ensayó antes en un clon desechable y quedó en `llm/herramientas/resolver.py`. El merge es idéntico al ensayo, más ese archivo.
+- **[decisión] El respaldo a 5000 vale solo en las miradas.** La primera consulta no decide el deadline: si falla, se conserva el vigente y se usa la primera mirada de respaldo. Su `llm_origen_deadline` queda vacío.
+- **[decisión, Vito]** En P2, si el respaldo cambió el deadline y después lo cambió el LLM, el caso es `cambio_respaldo`: no cuenta como acierto del LLM.
+- **[ejecutado]** Ese cambio posterior se registra aparte: columna `cambios_llm_tras_respaldo` en `p2_casos.csv` (`5000>8000@35` = de 5000 a 8000 con 35 negociaciones cerradas), detalle en `caso.json` (`cambio_resumen.llm_tras_respaldo`) y lista en `p2_tabla.md`. En P3 no hace falta: tras el reinicio no hay más consultas.
+- **[ejecutado]** `llm_origen_deadline` agregado a los CSV de casos y de miradas de P2 y P3.
+- **[ejecutado]** Arreglos que git no marcó: las dos ramas corregían la misma línea del Java falso y juntas lo rompían; una prueba esperaba que 2000 ms se rechazara; dos pruebas del lote suponían una sola consulta al LLM.
+
+## 2026-12-16 · P2 y P3 pasan al prompt final sin pista
+
+- **[ejecutado]** `prompt_deadline_fase2.txt` (`final_sin_pista_miradas`, antes v7) es el texto de P1 (`prompt_final_sin_pista.txt`), idéntico, más lo de cuándo volver a mirar: el párrafo que lo explica, las consultas restantes, la regla del reinicio (solo P3) y el campo `volver_a_mirar_en`. Una prueba falla si el resto deja de ser idéntico.
+- **[ejecutado]** La pista de los 2000 ms también se quitó de la primera consulta (`final_sin_pista_primera`) y de la plantilla CSV provisoria (`final_sin_pista_miradas_csv`).
+- **[ejecutado]** `lote_gemini.py` comprueba las tres versiones nuevas en vez de "v4".
+- **[ejecutado]** Prompt de P2 armado para un caso a 5 ms, con 40 negociaciones sintéticas parecidas a `base_5ms` (X7): dice "El valor vigente es 5 ms" y "entre 1 y 15000", y no trae "2000 ms", "una vez por segundo" ni "2001".
+- **[ejecutado]** Pruebas sin red: 319, todas pasan (8 saltadas). `verificar_codigo_original.py`: OK.
+- **[ejecutado] Ojo con `pct_llega_deadline` bajo 10 ms.** Se calcula como duración ≥ deadline − 10 ms. Con 5 ms el umbral es −5, así que da 100 % siempre, aunque nadie llegue al deadline. El 100 % de `base_5ms` no prueba nada; `pct_cierre_deadline` (99,8 y 99,9) sí, porque sale del motivo de cierre. No se cambió: afecta también a P1 y a `diag_5ms_sin_pista_flashlite` (X8b).
+- **[decisión, Vito]** Se dejan en el prompt las consultas restantes (P2 y P3) y la regla del reinicio (P3).
+- **[pendiente] Corregir `pct_llega_deadline` con deadlines de 10 ms o menos** (detalle arriba: da siempre 100 %). Falta decidir con Dani cómo, porque cambia el resumen de P1, P2 y P3. Mientras tanto, a esos deadlines usar `pct_cierre_deadline`.
+- **[pendiente]** Las plantillas nuevas no se han probado con Gemini real.
+- **[pendiente]** `lote_gemini.py` todavía exige la rama `llm-gemini`: no parte desde `llm-fase2`.

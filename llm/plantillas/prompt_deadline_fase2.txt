@@ -1,10 +1,12 @@
-# BORRADOR v7 (2026-12-15, Fase 2): la v4 (prompt_deadline.txt) mas la instruccion de cuando volver a mirar. Para P2 y P3.
+# VERSION: final_sin_pista_miradas
+# Miradas de P2 y P3 (2026-12-16): el texto de P1 (prompt_final_sin_pista.txt) mas cuando volver a mirar. Antes: v7.
 # Las lineas que empiezan con '#' son comentarios y NO se envian al modelo.
-# Variables (string.Template): las de la v4 mas $minimo_mirada, $consultas_json (obligatoria) y $regla_cambio (obligatoria en
-# P3: la regla del reinicio; en P2 queda vacia). Con entrada_miradas = "csv" se usa prompt_deadline_fase2_csv.txt.
-# Unicas diferencias con la v4: los parrafos "Cuando volver a mirar" y "Consultas de esta corrida" y la clave "volver_a_mirar_en" del formato de
-# respuesta (lo comprueba pruebas/test_fase2.py). Si en la corrida ya hubo cambios de deadline (P2), el JSON del
-# resumen trae ademas "historial_deadline". Se reemplazara por el prompt afinado (llm/BITACORA_GEMINI.md, F2).
+# Variables (string.Template): las de prompt_final_sin_pista.txt mas $minimo_mirada, $consultas_json (obligatoria) y
+# $regla_cambio (obligatoria en P3: la regla del reinicio; en P2 queda vacia). Con entrada_miradas = "csv" se usa
+# prompt_deadline_fase2_csv.txt.
+# Unicas diferencias con el de P1: los parrafos "Cuando volver a mirar" y "Consultas de esta corrida" y la clave
+# "volver_a_mirar_en" del formato de respuesta. Si se edita uno hay que editar el otro: pruebas/test_fase2.py falla si
+# el resto del texto deja de ser identico. Si en la corrida ya hubo cambios (P2), el JSON trae "historial_deadline".
 Debes recomendar un valor para el parametro DEADLINE_MS de un sistema multiagente que genera el plan inicial de una mina a cielo abierto. Palas y camiones negocian las cargas con el protocolo Contract Net.
 
 Objetivo: un mejor plan es el que transporta mas toneladas a destino dentro del turno de 6 horas. Un plan en que una pala tiene dos cargas superpuestas no es valido.
@@ -12,7 +14,6 @@ Objetivo: un mejor plan es el que transporta mas toneladas a destino dentro del 
 Que es DEADLINE_MS, segun el codigo del sistema:
 - Cada negociacion la inicia una pala: envia una convocatoria (CFP) a los camiones con una hora limite igual a la hora de inicio mas DEADLINE_MS (en milisegundos).
 - La pala decide apenas recibe respuesta de todos los camiones o, si no, cuando se cumple la hora limite.
-- Cada camion revisa sus convocatorias una vez por segundo y responde una convocatoria cuando faltan 2000 ms o menos para su hora limite.
 - El valor vigente es $deadline_actual ms.
 
 Resumen de los registros de la negociacion (JSON). Los porcentajes se calculan sobre las negociaciones vistas. pct_llega_deadline: porcentaje de negociaciones en que la pala espero hasta su hora limite porque no recibio respuesta de todos los camiones antes (duracion >= deadline_ms - $tolerancia_ms ms). pct_todos_responden_sin_propuesta_valida: porcentaje de negociaciones en que todos los camiones respondieron antes de la hora limite y ninguno envio una propuesta valida (con hora igual o posterior a la ofrecida por la pala). No indica falta de tiempo: en esas negociaciones todos los camiones alcanzaron a responder. "tramos" divide las negociaciones vistas, en el orden en que terminaron, en partes de igual tamano. El bloque "plan" trae cifras del plan terminado, copiadas del sistema, y vale null mientras la negociacion sigue en curso:
