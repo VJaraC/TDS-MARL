@@ -60,7 +60,7 @@ def plan_juguete(ruta, solo=None):
         else:
             c = {"escenario": esc, "deadline_inicial": 5000, "repeticiones": 1, "nombre": "ronda1", "compilar": False}
             if pid in ("P2", "P3"):
-                c.update(n_disparo=5, intervalo_lectura_s=0.02, espera_puertos_s=5)
+                c.update(primera_mirada_respaldo=10, intervalo_lectura_s=0.02, espera_puertos_s=5)
             if pid == "P2":
                 c.update(espera_confirmacion_s=5, margen_mezcla_ms=30)
         pasos.append({"paso": paso, "ronda": 1, "pipeline": pid, "config": c})
@@ -169,7 +169,9 @@ class Lote(tp.RepoVivo):
         for p, pid, _ in PASOS:
             if pid != "base":
                 self.assertEqual((casos[p]["deadline_recomendado_ms"], casos[p]["deadline_aplicado_ms"],
-                                  casos[p]["uso_respaldo"]), ("8000", "8000", "False"), p)
+                                  casos[p]["uso_respaldo"]),
+                                 ("8000", "8000", "False") if pid == "P1" else      # P2 y P3: primera consulta | mirada
+                                 ("|8000", "5000|8000", "False|False"), p)
         self.assertFalse((self.lote / "EN_CURSO.json").exists())
         filas = (self.lote / "estado_lote.csv").read_text(encoding="utf-8").splitlines()
         self.assertEqual(len(filas), 1 + 8)

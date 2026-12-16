@@ -456,10 +456,22 @@ def _num(x):
     return int(x) if isinstance(x, float) and x.is_integer() else x
 
 
-def _indicadores(negs, deadline_ms, tolerancia_ms):
+def deadline_al_iniciar(neg, deadline_ms, cambios=None):
+    """DEADLINE_MS con que empezo la negociacion: deadline_ms si no hubo cambios en vivo; si los hubo, el que regia
+    en neg.inicio_ms (la pala lo lee al iniciar; una abierta durante un cambio termina con el viejo)."""
+    if not cambios:
+        return deadline_ms
+    d = cambios[0]["de"]
+    for c in cambios:
+        if neg.inicio_ms >= c["epoch_ms"]:
+            d = c["a"]
+    return d
+
+
+def _indicadores(negs, deadline_ms, tolerancia_ms, cambios=None):
     n = len(negs)
     motivos = collections.Counter(x.motivo for x in negs)
-    llega = sum(1 for x in negs if x.duracion_ms >= deadline_ms - tolerancia_ms)
+    llega = sum(1 for x in negs if x.duracion_ms >= deadline_al_iniciar(x, deadline_ms, cambios) - tolerancia_ms)
     dur = [x.duracion_ms for x in negs]
     return {
         "n": n, "motivos": motivos, "llega": llega,
@@ -485,7 +497,7 @@ CLAVES_TRAMOS = ("pct_con_ganador", "pct_todos_responden_sin_propuesta_valida", 
 
 def resumir(negs, deadline_ms, escenario=None, parametros=None, motivo_fin="en_curso",
             fuente=FORMATO_CRUDO, tramos=TRAMOS, tolerancia_ms=TOLERANCIA_MS, ultimas_k=0, mensajes=None,
-            plan=None):
+            plan=None, cambios=None):
     """Resumen de las negociaciones vistas (en el orden del archivo) -> dict serializable a JSON.
 
     negs        lista de Negociacion (ya filtradas a la fase inicial)
@@ -498,18 +510,23 @@ def resumir(negs, deadline_ms, escenario=None, parametros=None, motivo_fin="en_c
     tramos      T tramos por orden del archivo: tramo i = filas [floor(i*n/T), floor((i+1)*n/T))
     ultimas_k   las ultimas K negociaciones (normalizadas); 0 = ninguna. Usar el mismo K en P1, P2 y P3
     mensajes    resultado de LectorMensajes.contar(), o None (apagado)
+    cambios     cambios de DEADLINE_MS ya aplicados en vivo (P2, Fase 2), en orden:
+                [{"de", "a", "epoch_ms", "negociaciones_cerradas"}]. None o [] = un solo deadline: el resumen es
+                el mismo de siempre (pruebas/test_regresion_resumen.py). Con cambios: pct_llega_deadline compara
+                cada negociacion con el deadline con que empezo, parametros_negociacion.deadline_ms es el vigente
+                y se agrega al final "historial_deadline" [{"de_ms", "a_ms", "negociaciones_cerradas"}]
     """
     if tramos < 1:
         raise ValueError("tramos debe ser >= 1")
     n = len(negs)
-    tot = _indicadores(negs, deadline_ms, tolerancia_ms)
+    tot = _indicadores(negs, deadline_ms, tolerancia_ms, cambios)
     totales = {k: tot[k] for k in CLAVES_TOTALES}
     totales["por_motivo"] = dict(sorted(tot["motivos"].items()))
 
     lista_tramos = []
     for i in range(tramos):
         parte = negs[(i * n) // tramos:((i + 1) * n) // tramos]
-        ind = _indicadores(parte, deadline_ms, tolerancia_ms)
+        ind = _indicadores(parte, deadline_ms, tolerancia_ms, cambios)
         t = {"tramo": i + 1, "negociaciones": len(parte)}
         t.update((k, ind[k]) for k in CLAVES_TRAMOS)
         lista_tramos.append(t)
@@ -519,7 +536,7 @@ def resumir(negs, deadline_ms, escenario=None, parametros=None, motivo_fin="en_c
     for x in negs:
         grupos.setdefault(x.pala, []).append(x)
     for pala in sorted(grupos):
-        ind = _indicadores(grupos[pala], deadline_ms, tolerancia_ms)
+        ind = _indicadores(grupos[pala], deadline_ms, tolerancia_ms, cambios)
         por_pala[pala] = {"negociaciones": ind["n"], "pct_con_ganador": ind["pct_con_ganador"],
                           "pct_llega_deadline": ind["pct_llega_deadline"]}
 
@@ -534,7 +551,10 @@ def resumir(negs, deadline_ms, escenario=None, parametros=None, motivo_fin="en_c
                             "duracion_ms": x.duracion_ms, "motivo": x.motivo, "ganador": x.ganador,
                             "propuestas": x.propuestas, "rechazos": x.rechazos})
 
-    return {
+    if cambios and parametros:              # la linea del log trae el deadline con que arranco la corrida
+        parametros = dict(parametros, deadline_ms=deadline_ms)
+
+    resumen = {
         "version_resumen": VERSION_RESUMEN,
         "fuente": fuente,
         "deadline_ms": deadline_ms,
@@ -549,6 +569,10 @@ def resumir(negs, deadline_ms, escenario=None, parametros=None, motivo_fin="en_c
         "mensajes": mensajes,
         "ultimas_filas": ultimas,
     }
+    if cambios:
+        resumen["historial_deadline"] = [{"de_ms": c["de"], "a_ms": c["a"],
+                                          "negociaciones_cerradas": c["negociaciones_cerradas"]} for c in cambios]
+    return resumen
 
 
 def fin_ultima_ms(negs):

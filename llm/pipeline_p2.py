@@ -1,21 +1,22 @@
-"""Pipeline P2 (ajuste en vivo): corrida con el deadline vigente -> al cerrar N negociaciones el LLM recomienda
-DEADLINE_MS -> si cambia, se aplica EN LA MISMA CORRIDA (sin detenerla) a las negociaciones que empiezan despues.
+"""Pipeline P2 (ajuste en vivo), Fase 2: el LLM decide cuando mirar la corrida y puede cambiar DEADLINE_MS varias
+veces. Cada cambio se aplica EN LA MISMA CORRIDA (sin detenerla) a las negociaciones que empiezan despues.
 
 Por caso (repeticion), siempre con una corrida NUEVA:
-  1. corrida con el deadline vigente (deadline_inicial, defecto 5000), SIN tope de la negociacion inicial y
+  1. primera consulta, ANTES de lanzar JADE, igual que P3: el LLM elige cuando mirar por primera vez;
+  2. corrida con el deadline vigente (deadline_inicial, defecto 5000), SIN tope de la negociacion inicial y
      con USAR_PLAN_INICIAL_FIJO = false (fijo en Java), lanzada con -Dtds.archivoDeadline=<archivo> para
      que Java (src/DeadlineEnVivo.java) vigile ese archivo;
-  2. lectura en vivo y disparador opcion A, igual que P3 (pipelines.LanzadorJadeVivo): al cerrar N
-     negociaciones (defecto 40 / 150 / 400 segun el escenario, bitacora E29), en el orden del archivo;
-  3. resumen de las primeras N ("en_curso") y recomendacion del LLM, igual que P3 (plantilla configurable,
-     qwen3, temperatura 0, semilla 42, precalentamiento, intentos, rango y respaldo);
+  3. en cada mirada: resumen de todas las cerradas hasta ahi y recomendacion del LLM (deadline y
+     volver_a_mirar_en), igual que P3. Despues de un cambio, el resumen trae "historial_deadline" y compara cada
+     negociacion con el deadline con que empezo (resumen_logs.resumir, cambios);
   4. si el deadline aplicado es EXACTAMENTE el vigente: no se escribe nada ("sin cambio");
-  5. si es distinto: se escribe el valor en el archivo (temporal + renombrar) y se espera la linea de Java
+  5. si es distinto: se escribe el valor en el archivo (temporal + renombrar) y se espera la linea NUEVA de Java
      "[DeadlineEnVivo] cambio aplicado: deadline_ms V -> A epoch_ms=..." (hasta espera_confirmacion_s). La
-     corrida NO se detiene. Si Java no confirma: categoria cambio_no_confirmado, sin rodeos;
-  6. maximo 1 cambio por corrida (MAX_CAMBIOS, fijo: decision del usuario, bitacora E36). Sin segundo disparo;
+     corrida NO se detiene. Si Java no confirma: categoria cambio_no_confirmado y no se mira mas. Si la corrida
+     termino mientras respondia el LLM, el cambio no se aplica y queda como "cambio_tarde" (no es una falla);
+  6. sin tope de cambios. Se deja de mirar con null o al llegar a max_consultas (ver llm/miradas.py);
   7. al terminar, P2 analiza messages.csv (la pala anota el deadline de cada negociacion al iniciarla,
-     ShovelAgent.java:424): cuantas negociaciones con cada deadline, la primera con el valor nuevo por pala,
+     ShovelAgent.java:424): cuantas negociaciones con cada deadline y, por cada cambio, la primera con el valor nuevo por pala,
      las abiertas al momento del cambio (terminan con el valor viejo) y las que empezaron cerca del cambio
      ("mezcladas": la pala lee DEADLINE_MS tres veces al iniciar, :412, :424 y :461; si el cambio cae entre
      esas lecturas, la negociacion usa dos valores. Se acepta y se marca, decision del usuario, E36);
@@ -24,20 +25,22 @@ Por caso (repeticion), siempre con una corrida NUEVA:
 Salida: corridas/_p2/<nombre>_<fecha_hora>/
   p2_config.json          configuracion completa (con defectos) e inicio
   caso_cNN/caso.json      todo el caso: corrida (con verificacion de configuracion.json: deadline_ms inicial
-                          y deadline_cambios), disparo, resumen, LLM, el cambio y su analisis, categoria
-  caso_cNN/resumen.json   el resumen que vio el LLM
+                          y deadline_cambios), miradas, LLM, los cambios y su analisis, categoria
+  caso_cNN/resumen.json   el resumen de la primera mirada (resumen_2.json, ... las siguientes)
   caso_cNN/deadline_en_vivo.txt   el archivo que vigila Java (solo si hubo cambio)
   caso_cNN/jade/          lote de la corrida: log de Java y corrida.json
   llm_registro.json       todas las llamadas al LLM (formato de cliente_llm.Registro)
-  p2_casos.csv            una fila por caso
+  p2_casos.csv            una fila por caso (que significa cada columna del LLM: miradas.campos_llm)
+  p2_miradas.csv          una fila por consulta al LLM
   p2_tabla.md             resumen de los casos
 La corrida queda en corridas/p2_<escenario>_<nombre>_cNN_r01/.
 
 Categorias:
-  cambio                   el LLM cambio el deadline, Java lo aplico en vivo y la corrida es valida
-  sin_cambio               el LLM devolvio el deadline vigente; la corrida siguio y es valida
-  sin_cambio_respaldo      el LLM fallo los intentos (respaldo = deadline vigente); la corrida siguio
-  sin_disparo              la corrida termino antes de cerrar N negociaciones (no se llamo al LLM)
+  cambio                   el LLM cambio el deadline una o mas veces, Java aplico todos los cambios y la corrida
+                           es valida
+  sin_cambio               el LLM mantuvo el deadline vigente; la corrida siguio y es valida
+  sin_cambio_respaldo      todas las miradas usaron el respaldo (deadline vigente); la corrida siguio
+  sin_disparo              la corrida termino antes de la primera mirada
   fallida                  la corrida termino sin resumen_plan.json
   cambio_no_confirmado     se escribio el cambio pero Java no lo confirmo en el log
   no_valida                la corrida no es valida (NO VALIDA o con solapes)
@@ -67,12 +70,14 @@ if __package__ in (None, ""):
 
 from llm import cliente_llm as cl  # noqa: E402
 from llm import comparar_modelos as cm  # noqa: E402
+from llm import miradas as mi  # noqa: E402
 from llm import pipeline_p3 as p3  # noqa: E402
 from llm import pipelines as pl  # noqa: E402
 from llm import resumen_logs as rl  # noqa: E402
 
-VERSION_P2 = 1
-MAX_CAMBIOS = 1                           # fijo (decision del usuario, bitacora E36): sin segundo disparo
+MARGEN_TARDE_S = 0.5                      # si la JVM termina antes de esto tras escribir, Java (que lee cada 200 ms)
+                                          # no alcanzo a ver el cambio: "cambio_tarde", no "no confirmado"
+VERSION_P2 = 2                            # 2 = Fase 2: sin disparador fijo ni tope de cambios (bitacora Gemini, F2)
 PROPIEDAD_ARCHIVO = "tds.archivoDeadline"  # src/DeadlineEnVivo.java
 ARCHIVO_DEADLINE = "deadline_en_vivo.txt"
 N_POR_ESCENARIO = p3.N_POR_ESCENARIO
@@ -87,10 +92,10 @@ DEFECTOS.update({
 CATEGORIAS = ("cambio", "sin_cambio", "sin_cambio_respaldo", "sin_disparo", "fallida", "cambio_no_confirmado",
               "no_valida", "configuracion_no_verificada", "puertos_ocupados", "interrumpido")
 DESCRIPCION = {
-    "cambio": "el LLM cambio el deadline, Java lo aplico en vivo y la corrida es valida",
-    "sin_cambio": "el LLM devolvio el deadline vigente; la corrida siguio y es valida",
-    "sin_cambio_respaldo": "el LLM fallo los intentos (respaldo = deadline vigente); la corrida siguio",
-    "sin_disparo": "la corrida termino antes de cerrar N negociaciones",
+    "cambio": "el LLM cambio el deadline, Java aplico todos los cambios en vivo y la corrida es valida",
+    "sin_cambio": "el LLM mantuvo el deadline vigente; la corrida siguio y es valida",
+    "sin_cambio_respaldo": "todas las miradas usaron el respaldo (deadline vigente); la corrida siguio",
+    "sin_disparo": "la corrida termino antes de la primera mirada",
     "fallida": "la corrida termino sin resumen_plan.json",
     "cambio_no_confirmado": "se escribio el cambio pero Java no lo confirmo en el log",
     "no_valida": "la corrida no es valida (NO VALIDA o con solapes)",
@@ -131,7 +136,6 @@ def validar_config_p2(datos):
         raise ValueError("la configuracion de P2 tiene errores:\n  - " + "\n  - ".join(errores))
     c.pop("max_reinicios", None)
     c.update({k: propios[k] for k in ("espera_confirmacion_s", "margen_mezcla_ms")})
-    c["max_cambios"] = MAX_CAMBIOS
     return c
 
 
@@ -162,18 +166,26 @@ def escribir_deadline(ruta, valor, intentos=20):
             time.sleep(0.05)
 
 
-def esperar_confirmacion(log, vigente, nuevo, espera_s, intervalo_s=0.1):
-    """Espera en el log de Java la linea del cambio vigente -> nuevo. Devuelve
+def contar_aplicados(log):
+    """Lineas "cambio aplicado" que ya trae el log (para esperar_confirmacion)."""
+    return len(RE_APLICADO.findall(pl._leer_texto(log)))
+
+
+def esperar_confirmacion(log, vigente, nuevo, espera_s, intervalo_s=0.1, previos=0, viva=None):
+    """Espera en el log de Java la linea del cambio vigente -> nuevo, sin contar las primeras `previos` lineas de
+    cambio: si el LLM vuelve a un valor ya usado (5000 -> 8000 -> 5000 -> 8000), la linea del primer cambio no
+    confirma el tercero. viva(): si la JVM termina, no se espera mas. Devuelve
     {"confirmado", "epoch_ms_java", "linea", "otras_lineas", "segundos_espera"}."""
     t0 = time.time()
     while True:
+        termino = viva is not None and not viva()          # antes de leer: asi se ven sus ultimas lineas
         texto = pl._leer_texto(log)
-        for m in RE_APLICADO.finditer(texto):
+        for m in list(RE_APLICADO.finditer(texto))[previos:]:
             if int(m.group(1)) == vigente and int(m.group(2)) == nuevo:
                 return {"confirmado": True, "epoch_ms_java": int(m.group(3)), "linea": m.group(0),
                         "otras_lineas": [x.group(0) for x in RE_OTRA.finditer(texto)],
                         "segundos_espera": round(time.time() - t0, 2)}
-        if time.time() - t0 >= espera_s:
+        if termino or time.time() - t0 >= espera_s:
             return {"confirmado": False, "epoch_ms_java": None, "linea": None,
                     "otras_lineas": [x.group(0) for x in RE_OTRA.finditer(texto)],
                     "segundos_espera": round(time.time() - t0, 2)}
@@ -189,9 +201,9 @@ def leer_lineas_java(log):
             "otras": [x.group(0) for x in RE_OTRA.finditer(texto)]}
 
 
-def verificar_p2(carpeta, deadline_inicial, cambio_esperado):
-    """verificar_configuracion (deadline_ms = el INICIAL, tope null, plan fijo false) mas deadline_cambios:
-    [] si no hubo cambio, o un solo {de, a} igual al pedido."""
+def verificar_p2(carpeta, deadline_inicial, cambios_esperados):
+    """verificar_configuracion (deadline_ms = el INICIAL, tope null, plan fijo false) mas deadline_cambios: la
+    lista completa de {de, a}, en orden, igual a cambios_esperados [(de, a), ...] ([] si no hubo)."""
     v = pl.verificar_configuracion(carpeta, deadline_inicial, None)
     v["fuente"] = "configuracion.json"
     cfg = pl.leer_json(Path(carpeta) / "configuracion.json")
@@ -202,11 +214,9 @@ def verificar_p2(carpeta, deadline_inicial, cambio_esperado):
     v["deadline_cambios"] = cambios
     if not isinstance(cambios, list):
         v["problemas"].append("configuracion.json no trae deadline_cambios (lista)")
-    elif cambio_esperado is None and cambios:
-        v["problemas"].append("deadline_cambios = %s, se esperaba []" % json.dumps(cambios))
-    elif cambio_esperado is not None and [(c.get("de"), c.get("a")) for c in cambios] != [cambio_esperado]:
-        v["problemas"].append("deadline_cambios = %s, se esperaba un cambio %d -> %d"
-                              % (json.dumps(cambios), cambio_esperado[0], cambio_esperado[1]))
+    elif [(c.get("de"), c.get("a")) for c in cambios] != list(cambios_esperados):
+        v["problemas"].append("deadline_cambios = %s, se esperaba %s" % (
+            json.dumps(cambios), ", ".join("%d -> %d" % x for x in cambios_esperados) or "[]"))
     v["ok"] = not v["problemas"]
     return v
 
@@ -263,8 +273,24 @@ def _valor_de_limite(x, de, a):
     return de if abs(estimado - de) <= abs(estimado - a) else a
 
 
-def analizar_cambio(ruta_messages, ruta_negociaciones, cambio, margen_ms):
+def analizar_cambios(ruta_messages, ruta_negociaciones, cambios, margen_ms):
+    """Analisis de todos los cambios de la corrida (los de Java, en orden): las cuentas de la corrida completa y, en
+    "cambios", el analizar_cambio de cada uno, limitado al tramo entre el cambio anterior y el siguiente."""
+    res = analizar_cambio(ruta_messages, ruta_negociaciones, None, margen_ms)
+    comunes = set(res)
+    res["cambios"] = []
+    for i, c in enumerate(cambios):
+        an = analizar_cambio(ruta_messages, ruta_negociaciones, c, margen_ms,
+                             desde_ms=cambios[i - 1]["epoch_ms"] if i else None,
+                             hasta_ms=cambios[i + 1]["epoch_ms"] if i + 1 < len(cambios) else None)
+        res["cambios"].append({k: v for k, v in an.items() if k not in comunes})
+    return res
+
+
+def analizar_cambio(ruta_messages, ruta_negociaciones, cambio, margen_ms, desde_ms=None, hasta_ms=None):
     """Que negociaciones usaron cada deadline. cambio = {"de", "a", "epoch_ms"} (el de Java) o None.
+    desde_ms / hasta_ms: horas del cambio anterior y del siguiente; las negociaciones que empezaron fuera de ese
+    tramo, o a menos de margen_ms de esos otros cambios, no se comparan con este (las abiertas se cuentan todas).
 
     Devuelve {"negociaciones_iniciadas", "por_deadline_declarado", y con cambio: "cerradas_al_cambio",
     "abiertas_al_cambio" (con su deadline declarado y, si cerraron por deadline, su duracion),
@@ -300,6 +326,9 @@ def analizar_cambio(ruta_messages, ruta_negociaciones, cambio, margen_ms):
     antes_otro, despues_otro, cerca, mezcladas = [], [], [], []
     for x in inicios:
         dt = x["inicio_ms"] - e
+        if abs(dt) > margen_ms and ((desde_ms is not None and x["inicio_ms"] <= desde_ms + margen_ms)
+                                    or (hasta_ms is not None and x["inicio_ms"] >= hasta_ms - margen_ms)):
+            continue
         if dt > 0 and x["declarado_ms"] == a and x["pala"] not in primera:
             primera[x["pala"]] = {"conversacion": x["conversacion"], "inicio_ms": x["inicio_ms"],
                                   "segundos_despues_del_cambio": round(dt / 1000.0, 3)}
@@ -340,12 +369,11 @@ def ejecutar_caso(cfg, n, dir_caso, lanzador, cliente, avisar=print):
         archivo_dl.unlink()
     vigente = cfg["deadline_inicial"]
     caso = {"pipeline": "P2", "version_p2": VERSION_P2, "caso": n, "escenario": cfg["escenario_archivo"],
-            "deadline_inicial_ms": vigente, "n_disparo": cfg["n_efectivo"], "max_cambios": MAX_CAMBIOS,
+            "deadline_inicial_ms": vigente,
             "archivo_deadline": str(archivo_dl),
-            "plantilla": {"archivo": os.path.relpath(cfg["plantilla_ruta"], str(pl.REPO)).replace("\\", "/"),
-                          "version": cfg["plantilla_version"]},
             "escenario_resumen": p3.escenario_del_owl(cfg), "inicio": pl.cl.ahora(),
             "inicio_epoch_ms": int(time.time() * 1000), "corridas": [], "disparos": [], "terminado": False}
+    caso.update(mi.datos_comunes_caso(cfg))
     t0 = time.time()
     tiempos = caso.setdefault("tiempos", {})
     p3._guardar(dir_caso, caso)
@@ -356,6 +384,7 @@ def ejecutar_caso(cfg, n, dir_caso, lanzador, cliente, avisar=print):
 
     def cerrar(categoria, motivo=None):
         cerrar_medicion()
+        mi.cerrar_miradas(caso, categoria)
         caso["categoria"] = categoria
         caso["motivo"] = motivo
         caso["fin"] = pl.cl.ahora()
@@ -379,70 +408,83 @@ def ejecutar_caso(cfg, n, dir_caso, lanzador, cliente, avisar=print):
     tiempos["datos_modelo_ms"] = round((time.perf_counter() - ti) * 1000, 1)
     p3._guardar(dir_caso, caso)
 
+    try:
+        primera = mi.primera_consulta(cfg, caso, cliente, avisar)   # antes de lanzar: no gasta negociaciones
+    except KeyboardInterrupt:
+        cerrar("interrumpido", "Ctrl-C durante la primera consulta")
+        raise
+    p3._guardar(dir_caso, caso)
+    cambios = []                               # los confirmados por Java, para el resumen de las miradas siguientes
+
     def al_disparar(negs, d, ctx):
-        cfg_log = ctx.get("config_log")
-        ts = time.time()
-        resumen = rl.resumir(negs, vigente, escenario={x: caso["escenario_resumen"][x]
-                                                       for x in ("archivo", "palas", "camiones")},
-                             parametros=cfg_log["parametros"] if cfg_log else None, motivo_fin="en_curso")
-        pl.escribir_json(dir_caso / "resumen.json", resumen)
-        disparo = {"numero": 1, "deadline_vigente_ms": vigente, "n_vistas": d["n_vistas"],
-                   "negociaciones_leidas": d["negociaciones_leidas"],
-                   "segundos_desde_lanzamiento": d["segundos_desde_lanzamiento"],
-                   "fin_ultima_ms": d["fin_ultima_ms"], "hora_deteccion_ms": d["hora_deteccion_ms"],
-                   "resumen": {"archivo": "resumen.json",
-                               "negociaciones_vistas": resumen["cobertura"]["negociaciones_vistas"],
-                               "motivo_fin_negociacion": resumen["motivo_fin_negociacion"],
-                               "parametros_desde_log": cfg_log is not None,
-                               "tamano": rl.tamano_resumen(resumen), "tiempo_s": round(time.time() - ts, 3)},
-                   "pid_java": ctx.get("pid"),
-                   "segundos_desde_precalentamiento": round((time.time() * 1000 - pre["inicio_epoch_ms"]) / 1000.0, 1)
-                   if pre and pre.get("inicio_epoch_ms") else None}
-        avisar("Caso %d: %d negociaciones cerradas (%.0f s): pidiendo la recomendacion al LLM ..." % (
-            n, d["n_vistas"], d["segundos_desde_lanzamiento"]))
+        vigente = cambios[-1]["a"] if cambios else cfg["deadline_inicial"]
+        resumen, disparo = mi.armar_disparo(caso, dir_caso, negs, d, ctx, vigente, pre, cambios)
+        avisar("Caso %d: mirada %d, %d negociaciones cerradas (%.0f s): pidiendo la recomendacion al LLM ..." % (
+            n, disparo["numero"], d["n_vistas"], d["segundos_desde_lanzamiento"]))
         cliente.pid_java = ctx.get("pid")
-        r = cliente.recomendar(resumen, vigente, contexto={"pipeline": "P2", "caso": n, "disparo": 1,
-                                                           "corrida": nombre + "_r01", "nombre": cfg["nombre"]},
-                               diferir_cierre=True)
+        r = mi.consultar(cfg, caso, cliente, resumen, disparo, nombre + "_r01")
         aplicado = r["llm_deadline_aplicado_ms"]
-        disparo["llm"] = r
         disparo["cambia"] = aplicado != vigente
-        caso["disparos"].append(disparo)
         if aplicado == vigente:
             disparo["cambio"] = {"accion": "sin_cambio", "valor_ms": aplicado}
+            disparo["accion"] = "sin_cambio"
+            siguiente = mi.decidir_siguiente(cfg, caso, disparo)
             p3._guardar(dir_caso, caso)
             cerrar_medicion()
-            avisar("Caso %d: LLM -> %s ms%s (latencia %.1f s): sin cambio" % (
+            avisar("Caso %d: LLM -> %s ms%s (latencia %.1f s): sin cambio; %s" % (
                 n, aplicado, " (RESPALDO: %s)" % r["llm_motivo_respaldo"] if r["llm_uso_respaldo"] else "",
-                r["llm_latencia_ms"] / 1000.0))
-            return None
+                r["llm_latencia_ms"] / 1000.0, mi.texto_siguiente(caso, disparo)))
+            return siguiente
+        viva = ctx.get("viva") or (lambda: True)
+
+        def tarde():
+            """La corrida termino mientras respondia el LLM: no hay nada que cambiar y no es una falla de Java."""
+            disparo["cambia"] = False
+            disparo["cambio"] = {"accion": "tarde", "valor_ms": aplicado}
+            disparo["accion"] = "cambio_tarde"
+            mi.decidir_siguiente(cfg, caso, disparo, "corrida_termino")
+            p3._guardar(dir_caso, caso)
+            cerrar_medicion()
+            avisar("Caso %d: LLM -> %s ms, pero la corrida termino antes de aplicarlo" % (n, aplicado))
+
+        if not viva():
+            return tarde()
+        previos = contar_aplicados(ctx["log"])
         escrito = escribir_deadline(archivo_dl, aplicado)
-        conf = esperar_confirmacion(ctx["log"], vigente, aplicado, cfg["espera_confirmacion_s"])
+        conf = esperar_confirmacion(ctx["log"], vigente, aplicado, cfg["espera_confirmacion_s"], previos=previos,
+                                    viva=viva)
+        if not conf["confirmado"] and not viva() and conf["segundos_espera"] < MARGEN_TARDE_S:
+            return tarde()
         disparo["cambio"] = dict(conf, accion="escrito", de_ms=vigente, a_ms=aplicado, escrito_epoch_ms=escrito,
                                  ms_escrito_a_java=conf["epoch_ms_java"] - escrito if conf["confirmado"] else None,
                                  ms_deteccion_a_escrito=escrito - d["hora_deteccion_ms"])
+        if conf["confirmado"]:
+            cambios.append({"de": vigente, "a": aplicado, "epoch_ms": conf["epoch_ms_java"],
+                            "negociaciones_cerradas": d["n_vistas"]})
+        disparo["accion"] = "cambio" if conf["confirmado"] else "cambio_no_confirmado"
+        siguiente = mi.decidir_siguiente(cfg, caso, disparo, None if conf["confirmado"] else "cambio_no_confirmado")
         p3._guardar(dir_caso, caso)
         cerrar_medicion()                      # despues de aplicar: VRAM y registro no atrasan el cambio
-        avisar("Caso %d: LLM -> %s ms (latencia %.1f s): %s" % (
+        avisar("Caso %d: LLM -> %s ms (latencia %.1f s): %s; %s" % (
             n, aplicado, r["llm_latencia_ms"] / 1000.0,
             "Java aplico el cambio en vivo (%.2f s despues de escribirlo)" % (conf["segundos_espera"])
-            if conf["confirmado"] else "Java NO confirmo el cambio en %g s" % cfg["espera_confirmacion_s"]))
-        return None
+            if conf["confirmado"] else "Java NO confirmo el cambio en %g s" % cfg["espera_confirmacion_s"],
+            mi.texto_siguiente(caso, disparo)))
+        return siguiente
 
-    avisar("Caso %d: corrida %s con deadline %d ms (sin tope), disparo en N = %d, cambio en vivo por %s ..." % (
-        n, nombre + "_r01", vigente, cfg["n_efectivo"], archivo_dl.name))
+    avisar("Caso %d: corrida %s con deadline %d ms (sin tope), primera mirada en %d, cambios en vivo por %s ..." % (
+        n, nombre + "_r01", vigente, primera, archivo_dl.name))
     r = lanzador.correr(nombre, cfg["escenario_archivo"], {"deadline_ms": vigente}, dir_caso / "jade",
-                        tope_negociacion_min=None, n_disparo=cfg["n_efectivo"], al_disparar=al_disparar,
+                        tope_negociacion_min=None, n_disparo=primera, al_disparar=al_disparar,
                         propiedades_extra=["-D%s=%s" % (PROPIEDAD_ARCHIVO, archivo_dl)])
     r["deadline_pedido_ms"] = vigente
     r["vigilada"] = True
     log = Path(r["dir_lote"]) / r["log"] if r.get("log") else None
     r["lineas_deadline_en_vivo"] = leer_lineas_java(log) if log else None
-    d = caso["disparos"][0] if caso["disparos"] else None
-    cambio = (d or {}).get("cambio") or {}
-    esperado = (cambio["de_ms"], cambio["a_ms"]) if cambio.get("confirmado") else None
+    sin_confirmar = [x["cambio"] for x in caso["disparos"] if x["accion"] == "cambio_no_confirmado"]
+    esperados = [(c["de"], c["a"]) for c in cambios]
     if r["estado"] in pl.ESTADOS_CON_PLAN:
-        r["verificacion"] = verificar_p2(r["carpeta"], vigente, esperado)
+        r["verificacion"] = verificar_p2(r["carpeta"], vigente, esperados)
         if not (r["lineas_deadline_en_vivo"] or {}).get("vigilando"):
             r["verificacion"]["problemas"].append("el log no trae la linea '%s...' (Java no vigilo el archivo)"
                                                   % MARCA_VIGILANDO.strip())
@@ -468,21 +510,20 @@ def ejecutar_caso(cfg, n, dir_caso, lanzador, cliente, avisar=print):
     aplicados = (r["lineas_deadline_en_vivo"] or {}).get("aplicados") or []
     if msgs.is_file():
         try:
-            caso["analisis_cambio"] = analizar_cambio(msgs, negs_csv, aplicados[0] if aplicados else None,
-                                                      cfg["margen_mezcla_ms"])
+            caso["analisis_cambio"] = analizar_cambios(msgs, negs_csv, aplicados, cfg["margen_mezcla_ms"])
         except (OSError, ValueError) as e:
             caso["analisis_cambio"] = {"error": "no se pudo analizar %s: %r" % (msgs.name, e)}
     else:
         caso["analisis_cambio"] = None
 
-    if d is None:
+    if not caso["disparos"]:
         if r["estado"] in pl.ESTADOS_CON_PLAN:
-            return cerrar("sin_disparo", "la corrida cerro %s negociaciones, menos que N = %d" % (
-                (r.get("plan") or {}).get("negociaciones_total"), cfg["n_efectivo"]))
+            return cerrar("sin_disparo", "la corrida cerro %s negociaciones y la primera mirada era en %d" % (
+                (r.get("plan") or {}).get("negociaciones_total"), primera))
         return cerrar("fallida", "%s: %s" % (r["estado"], r.get("motivo")))
-    if cambio.get("accion") == "escrito" and not cambio.get("confirmado"):
+    if sin_confirmar:
         return cerrar("cambio_no_confirmado", "se escribio %d ms en %s y el log de Java no trae la linea del "
-                      "cambio en %g s (corrida %s)" % (cambio["a_ms"], ARCHIVO_DEADLINE, cfg["espera_confirmacion_s"],
+                      "cambio en %g s (corrida %s)" % (sin_confirmar[0]["a_ms"], ARCHIVO_DEADLINE, cfg["espera_confirmacion_s"],
                                                       r["estado"]))
     if r["estado"] not in pl.ESTADOS_CON_PLAN or r["plan"] is None:
         return cerrar("fallida", "%s: %s" % (r["estado"], r.get("motivo")))
@@ -490,48 +531,49 @@ def ejecutar_caso(cfg, n, dir_caso, lanzador, cliente, avisar=print):
         return cerrar("configuracion_no_verificada", "; ".join(r["verificacion"]["problemas"]))
     if not r["plan"]["valida_p1"]:
         return cerrar("no_valida", DESCRIPCION["no_valida"])
-    if cambio.get("confirmado"):
+    if cambios:
         return cerrar("cambio")
-    if d["llm"]["llm_uso_respaldo"]:
-        return cerrar("sin_cambio_respaldo", d["llm"]["llm_motivo_respaldo"])
+    if all(x["llm"]["llm_uso_respaldo"] for x in caso["disparos"]):
+        return cerrar("sin_cambio_respaldo", caso["disparos"][-1]["llm"]["llm_motivo_respaldo"])
+    if caso["disparos"][-1]["accion"] == "cambio_tarde":
+        return cerrar("sin_cambio", "el LLM recomendo %d ms, pero la corrida termino antes de aplicarlo"
+                      % caso["disparos"][-1]["cambio"]["valor_ms"])
     return cerrar("sin_cambio")
 
 
 def _resumir_caso(caso):
-    """Campos planos del caso: plan, deadline final y el cambio."""
+    """Campos planos del caso: plan, deadline final y los cambios."""
     corridas = caso.get("corridas") or []
     final = corridas[-1] if corridas else {}
     plan = final.get("plan") or {}
-    d = (caso.get("disparos") or [{}])[0]
-    cambio = d.get("cambio") or {}
-    an = caso.get("analisis_cambio") or {}
-    caso["hubo_cambio"] = bool(cambio.get("confirmado"))
-    caso["deadline_final_ms"] = cambio["a_ms"] if cambio.get("confirmado") else caso.get("deadline_inicial_ms")
+    escritos = [d["cambio"] for d in caso.get("disparos") or [] if (d.get("cambio") or {}).get("accion") == "escrito"]
+    hechos = [c for c in escritos if c["confirmado"]]
+    an = (caso.get("analisis_cambio") or {}).get("cambios") or []
+    caso["hubo_cambio"] = bool(hechos)
+    caso["deadline_final_ms"] = hechos[-1]["a_ms"] if hechos else caso.get("deadline_inicial_ms")
     caso["plan_final"] = {"etiqueta": final.get("etiqueta"), "estado": final.get("estado"),
                           "toneladas_descargadas_en_turno": plan.get("toneladas_descargadas_en_turno"),
                           "solapes_total": plan.get("solapes_total"), "solapes_por_pala": plan.get("solapes_por_pala"),
                           "corrida_valida": plan.get("corrida_valida"), "valida": plan.get("valida_p1"),
                           "negociaciones_total": plan.get("negociaciones_total")}
     caso["cambio_resumen"] = {
-        "escrito": cambio.get("accion") == "escrito", "confirmado": cambio.get("confirmado"),
-        "de_ms": cambio.get("de_ms"), "a_ms": cambio.get("a_ms"), "epoch_ms_java": cambio.get("epoch_ms_java"),
-        "segundos_espera": cambio.get("segundos_espera"),
-        "cerradas_al_cambio": an.get("cerradas_al_cambio"),
-        "abiertas_al_cambio": len(an["abiertas_al_cambio"]) if "abiertas_al_cambio" in an else None,
-        "abiertas_con_valor_viejo": an.get("abiertas_con_valor_viejo"),
-        "cerca_del_cambio": len(an["cerca_del_cambio"]) if "cerca_del_cambio" in an else None,
-        "mezcladas": len(an["mezcladas"]) if "mezcladas" in an else None,
-        "por_deadline_declarado": an.get("por_deadline_declarado")}
+        "escritos": len(escritos), "confirmados": len(hechos),
+        "confirmado": len(hechos) == len(escritos) if escritos else None,      # todos los escritos
+        "deadlines": [caso.get("deadline_inicial_ms")] + [c["a_ms"] for c in hechos],
+        "segundos_espera_max": max((c["segundos_espera"] for c in escritos), default=None),
+        "abiertas_al_cambio": sum(len(x["abiertas_al_cambio"]) for x in an) if an else None,
+        "abiertas_con_valor_viejo": sum(x["abiertas_con_valor_viejo"] for x in an) if an else None,
+        "cerca_del_cambio": sum(len(x["cerca_del_cambio"]) for x in an) if an else None,
+        "mezcladas": len({c for x in an for c in x["mezcladas"]}) if an else None,
+        "por_deadline_declarado": (caso.get("analisis_cambio") or {}).get("por_deadline_declarado")}
 
 
 # ───────────────────────── salidas ─────────────────────────
 
 COLUMNAS_CSV = [
-    "caso", "categoria", "motivo", "hubo_cambio", "deadline_inicial_ms", "n_disparo", "disparo_n_vistas",
-    "disparo_negociaciones_leidas", "disparo_s", "llm_modelo", "llm_plantilla_version", "llm_recomendacion",
-    "llm_deadline_aplicado_ms", "llm_uso_respaldo", "llm_motivo_respaldo", "llm_n_intentos", "llm_latencia_ms",
-    "llm_reintentos_api", "llm_reintentos_api_espera_s",
-    "precalentamiento_ms", "precalentado", "cambio_confirmado", "cambio_espera_s", "cerradas_al_cambio",
+    "caso", "categoria", "motivo", "hubo_cambio", "n_cambios", "deadlines", "deadline_inicial_ms", "disparo_n_vistas",
+    "disparo_negociaciones_leidas", "disparo_s"] + mi.COLUMNAS_LLM + [
+    "precalentamiento_ms", "precalentado", "cambio_confirmado", "cambio_espera_max_s",
     "abiertas_al_cambio", "abiertas_con_valor_viejo", "cerca_del_cambio", "mezcladas", "deadline_final_ms",
     "etiqueta", "estado", "negociaciones_total", "toneladas", "solapes", "valida", "configuracion_ok", "caso_s",
     "carpeta",
@@ -539,8 +581,9 @@ COLUMNAS_CSV = [
 
 
 def fila_caso(caso):
+    """disparo_*: la primera mirada; columnas del LLM: miradas.campos_llm; abiertas / cerca / mezcladas: suma de
+    todos los cambios (el detalle de cada uno, en caso.json)."""
     d = (caso.get("disparos") or [{}])[0]
-    r = d.get("llm") or {}
     pre = caso.get("precalentamiento") or {}
     pf, cr = caso.get("plan_final") or {}, caso.get("cambio_resumen") or {}
     corridas = caso.get("corridas") or []
@@ -548,17 +591,13 @@ def fila_caso(caso):
     return {
         "caso": caso.get("caso"), "categoria": caso.get("categoria"), "motivo": caso.get("motivo"),
         "hubo_cambio": caso.get("hubo_cambio"), "deadline_inicial_ms": caso.get("deadline_inicial_ms"),
-        "n_disparo": caso.get("n_disparo"), "disparo_n_vistas": d.get("n_vistas"),
+        "n_cambios": cr.get("confirmados"), "deadlines": ">".join(str(x) for x in cr.get("deadlines") or []),
+        "disparo_n_vistas": d.get("n_vistas"),
         "disparo_negociaciones_leidas": d.get("negociaciones_leidas"), "disparo_s": d.get("segundos_desde_lanzamiento"),
-        "llm_modelo": r.get("llm_modelo"), "llm_plantilla_version": r.get("llm_plantilla_version"),
-        "llm_recomendacion": r.get("llm_recomendacion"), "llm_deadline_aplicado_ms": r.get("llm_deadline_aplicado_ms"),
-        "llm_uso_respaldo": r.get("llm_uso_respaldo"), "llm_motivo_respaldo": r.get("llm_motivo_respaldo"),
-        "llm_n_intentos": r.get("llm_n_intentos"), "llm_latencia_ms": r.get("llm_latencia_ms"),
-        "llm_reintentos_api": r.get("llm_reintentos_api"),
-        "llm_reintentos_api_espera_s": r.get("llm_reintentos_api_espera_s"),
+        **mi.campos_llm(caso),
         "precalentamiento_ms": pre.get("tiempo_ms"), "precalentado": pre.get("precalentado"),
-        "cambio_confirmado": cr.get("confirmado"), "cambio_espera_s": cr.get("segundos_espera"),
-        "cerradas_al_cambio": cr.get("cerradas_al_cambio"), "abiertas_al_cambio": cr.get("abiertas_al_cambio"),
+        "cambio_confirmado": cr.get("confirmado"), "cambio_espera_max_s": cr.get("segundos_espera_max"),
+        "abiertas_al_cambio": cr.get("abiertas_al_cambio"),
         "abiertas_con_valor_viejo": cr.get("abiertas_con_valor_viejo"), "cerca_del_cambio": cr.get("cerca_del_cambio"),
         "mezcladas": cr.get("mezcladas"), "deadline_final_ms": caso.get("deadline_final_ms"),
         "etiqueta": pf.get("etiqueta"), "estado": pf.get("estado"), "negociaciones_total": pf.get("negociaciones_total"),
@@ -570,13 +609,7 @@ def fila_caso(caso):
 
 
 def escribir_csv(ruta, casos):
-    tmp = Path(str(ruta) + ".tmp")
-    with open(tmp, "w", encoding="utf-8", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=COLUMNAS_CSV)
-        w.writeheader()
-        for c in casos:
-            w.writerow({k: ("" if v is None else v) for k, v in fila_caso(c).items()})
-    os.replace(tmp, ruta)
+    mi.escribir_filas(ruta, COLUMNAS_CSV, [fila_caso(c) for c in casos])
 
 
 _f = p3._f
@@ -585,22 +618,24 @@ _f = p3._f
 def tabla_md(cfg, casos):
     filas = [fila_caso(c) for c in casos]
     l = ["# P2 · %s · escenario %s" % (cfg["nombre"], cfg["escenario_corto"]), "",
-         "- Deadline inicial: %d ms; tope de la negociacion: ninguno (null); disparo al cerrar N = %d "
-         "negociaciones; maximo %d cambio en vivo (sin detener la corrida)." % (
-             cfg["deadline_inicial"], cfg["n_efectivo"], MAX_CAMBIOS),
+         "- Deadline inicial: %d ms; tope de la negociacion: ninguno (null); el LLM decide cuando "
+         "mirar (maximo %d consultas por caso, contada la primera); cambios en vivo sin tope, sin detener la corrida." % (
+             cfg["deadline_inicial"], cfg["max_consultas"]),
          "- Modelo `%s` (temperatura %s, semilla %s), plantilla %s (%s); techo %d ms; %d intentos antes del respaldo."
          % (cfg["modelo"], cfg["temperatura"], cfg["semilla"], cfg["plantilla_version"],
             os.path.basename(cfg["plantilla_ruta"]), cfg["techo_ms"], cfg["intentos"]),
          "- Valida = `corrida_valida` y 0 solapes por pala. \"Abiertas\": negociaciones en curso al aplicar el "
          "cambio (terminan con el valor viejo). \"Mezcladas\": empezaron a menos de %d ms del cambio y usaron dos "
-         "valores." % cfg["margen_mezcla_ms"], "",
-         "| caso | categoria | disparo (neg.) | deadline LLM (ms) | respaldo | cambio confirmado | abiertas (con el "
-         "viejo) | mezcladas | deadline final | neg. | t | solapes | valida | latencia LLM (s) | caso (min) |",
-         "|---:|---|---:|---:|:---:|:---:|---:|---:|---:|---:|---:|---:|:---:|---:|---:|"]
+         "valores." % cfg["margen_mezcla_ms"],
+         "- Deadlines: el inicial y los que Java aplico. Latencia LLM: suma de todas las consultas.", "",
+         "| caso | categoria | miradas (neg.) | fin de las miradas | deadlines | respaldos | cambios confirmados | "
+         "abiertas (con el viejo) | mezcladas | deadline final | neg. | t | solapes | valida | latencia LLM (s) | "
+         "caso (min) |",
+         "|---:|---|---|---|---|---:|:---:|---:|---:|---:|---:|---:|---:|:---:|---:|---:|"]
     for f in filas:
-        l.append("| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |" % (
-            f["caso"], _f(f["categoria"]), _f(f["disparo_n_vistas"]), _f(f["llm_deadline_aplicado_ms"]),
-            "si" if f["llm_uso_respaldo"] else ("no" if f["llm_modelo"] else "—"),
+        l.append("| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |" % (
+            f["caso"], _f(f["categoria"]), _f(f["miradas_en"]), _f(f["fin_miradas"]), _f(f["deadlines"]),
+            _f(f["n_respaldos"]),
             {True: "si", False: "NO"}.get(f["cambio_confirmado"], "—"),
             "%s (%s)" % (_f(f["abiertas_al_cambio"]), _f(f["abiertas_con_valor_viejo"]))
             if f["abiertas_al_cambio"] is not None else "—",
@@ -615,6 +650,7 @@ def tabla_md(cfg, casos):
 
 def escribir_salidas(dir_p2, cfg, casos):
     escribir_csv(Path(dir_p2) / "p2_casos.csv", casos)
+    mi.escribir_miradas(Path(dir_p2) / "p2_miradas.csv", casos)
     tmp = Path(dir_p2) / "p2_tabla.md.tmp"
     tmp.write_text(tabla_md(cfg, casos), encoding="utf-8")
     os.replace(tmp, Path(dir_p2) / "p2_tabla.md")
@@ -663,9 +699,9 @@ def ejecutar_p2(config=None, *, lanzador=None, fabrica_cliente=None, avisar=prin
     cliente = fabrica_cliente(cfg)
     if cfg["proveedor"] == "gemini":
         cliente.info_modelo()            # el modelo existe y responde (ErrorAPILLM -> se detiene)
-    avisar("P2 %s: %d caso(s), escenario %s, deadline inicial %d ms, N = %d, maximo %d cambio en vivo, modelo %s, "
+    avisar("P2 %s: %d caso(s), escenario %s, deadline inicial %d ms, maximo %d consultas, cambios en vivo sin tope, modelo %s, "
            "plantilla %s. Carpeta: %s" % (cfg["nombre"], cfg["repeticiones"], cfg["escenario_corto"],
-                                          cfg["deadline_inicial"], cfg["n_efectivo"], MAX_CAMBIOS,
+                                          cfg["deadline_inicial"], cfg["max_consultas"],
                                           cfg["modelo"], cfg["plantilla_version"], dir_p2))
     casos, detenido = [], False
     try:
@@ -703,9 +739,10 @@ def simular(config=None, avisar=print):
                cfg["escenario_corto"], cfg["escenario_archivo"], esc["palas"], esc["camiones"], esc["fuente"],
                cfg["deadline_inicial"], "sin limite" if cfg["tiempo_maximo_por_corrida_min"] is None
                else "%g min" % cfg["tiempo_maximo_por_corrida_min"]))
-    avisar("Disparo: al cerrar N = %d negociaciones (orden del archivo); maximo %d cambio en vivo, por el archivo "
-           "%s (-D%s); espera de la confirmacion de Java: %g s" % (cfg["n_efectivo"], MAX_CAMBIOS, ARCHIVO_DEADLINE,
-                                                                  PROPIEDAD_ARCHIVO, cfg["espera_confirmacion_s"]))
+    avisar("Miradas: el LLM decide cuando (minimo %d negociaciones cerradas; si falla la primera consulta, en %d); "
+           "maximo %d consultas por caso, contada la primera. Cambios en vivo sin tope, por el archivo %s (-D%s); espera "
+           "de la confirmacion de Java: %g s" % (cl.MINIMO_MIRADA, cfg["primera_mirada_respaldo"], cfg["max_consultas"],
+                                                 ARCHIVO_DEADLINE, PROPIEDAD_ARCHIVO, cfg["espera_confirmacion_s"]))
     avisar("LLM: %s en %s (temperatura %s, semilla %s, keep_alive %s, num_ctx %s); plantilla %s (%s); techo %d ms; "
            "%d intentos; precalentar %s" % (cfg["modelo"], cfg["url"], cfg["temperatura"], cfg["semilla"],
                                             cfg["keep_alive"], cfg["num_ctx"], cfg["plantilla_version"],
@@ -715,9 +752,9 @@ def simular(config=None, avisar=print):
     for n in range(1, cfg["repeticiones"] + 1):
         et = etiqueta(cfg, n)
         plan.append({"caso": n, "corridas": [et]})
-        avisar("  caso %d: corridas/%s (deadline %d, disparo en N = %d)  ->  LLM  ->  si cambia: se escribe el valor "
-               "y Java lo aplica a las negociaciones que empiezan despues (la corrida sigue)" % (
-                   n, et, cfg["deadline_inicial"], cfg["n_efectivo"]))
+        avisar("  caso %d: LLM (cuando mirar)  ->  corridas/%s (deadline %d, miradas del LLM)  ->  cada vez que cambia: "
+               "se escribe el valor y Java lo aplica a las negociaciones que empiezan despues (la corrida sigue)" % (
+                   n, et, cfg["deadline_inicial"]))
     avisar("Duracion: una corrida por caso (~25 min en pequeno con 5000 ms; con 8000 ms desde el arranque fueron "
            "48 min, bitacora E27; con un cambio a mitad, algo entre ambos).")
     return plan
@@ -729,20 +766,21 @@ def main(argv=None):
             flujo.reconfigure(errors="replace")
         except (AttributeError, ValueError):
             pass
-    p = argparse.ArgumentParser(description="Pipeline P2: corrida -> al cerrar N negociaciones el LLM recomienda "
-                                            "el deadline -> si cambia, se aplica en vivo, sin detener la corrida.")
+    p = argparse.ArgumentParser(description="Pipeline P2: el LLM decide cuando mirar la corrida y puede "
+                                            "cambiar el deadline varias veces, en vivo, sin detenerla.")
     p.add_argument("--config", help="JSON con la configuracion (claves de DEFECTOS); las opciones la sobrescriben")
     p.add_argument("--escenario", help="pequeno, mediano, grande o un .owl")
     p.add_argument("--deadline", type=int, dest="deadline_inicial", help="deadline inicial en ms (defecto 5000)")
-    p.add_argument("--n", type=int, dest="n_disparo", help="N del disparador (defecto 40 / 150 / 400)")
+    p.add_argument("--max-consultas", type=int, dest="max_consultas",
+                   help="tope de llamadas al LLM por caso, contada la primera (defecto 10)")
     p.add_argument("--repeticiones", type=int)
     p.add_argument("--nombre")
     p.add_argument("--modelo", help="modelo de Ollama (defecto %s)" % MODELO_POR_DEFECTO)
-    p.add_argument("--plantilla", help="ruta de la plantilla del prompt (defecto: la vigente)")
+    p.add_argument("--plantilla", help="ruta de la plantilla del prompt (defecto: la de la Fase 2)")
     p.add_argument("--salida", help="carpeta de salida (defecto corridas/_p2)")
     p.add_argument("--simular", action="store_true", help="muestra que haria, sin ejecutar nada")
     a = p.parse_args(argv)
-    claves = ("escenario", "deadline_inicial", "n_disparo", "repeticiones", "nombre", "modelo", "plantilla", "salida")
+    claves = ("escenario", "deadline_inicial", "max_consultas", "repeticiones", "nombre", "modelo", "plantilla", "salida")
     try:
         datos = {}
         if a.config:

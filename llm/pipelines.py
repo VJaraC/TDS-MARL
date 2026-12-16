@@ -13,10 +13,10 @@ Que hay aqui:
   validar_* / marca_fecha / escribir_json   ayudas para validar configuraciones y escribir.
   LanzadorJadeVivo     (P3) lanza UNA corrida con las piezas de correr_lote (validar_datos, compilar,
                        comando, terminar, estado_de; sin modificarlo), lee en vivo
-                       <prefijo>negotiations.csv y, al cerrar N negociaciones (regla cada_n del
-                       disparador, en el orden del archivo), llama a al_disparar; si este devuelve
-                       "detener", termina la JVM, espera a que los puertos de JADE queden libres y
-                       guarda los CSV crudos de la corrida detenida.
+                       <prefijo>negotiations.csv y, al cerrar N negociaciones (en el orden del
+                       archivo), llama a al_disparar; si este devuelve un entero k, lo vuelve a llamar
+                       k negociaciones despues (Fase 2); si devuelve "detener", termina la
+                       JVM, espera a que los puertos de JADE queden libres y guarda los CSV crudos de la corrida detenida.
   leer_linea_configuracion / verificar_log_configuracion   la linea [ConfiguracionCorrida] que Java
                        escribe al arrancar (ConfiguracionCorrida.java:244-248): deadline, tope y
                        parametros con su origen. Es lo unico que queda de una corrida detenida
@@ -48,7 +48,6 @@ if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 
 import correr_lote as cl  # noqa: E402  (despues de ajustar sys.path)
-from llm import disparador as dp  # noqa: E402
 from llm import resumen_logs as rl  # noqa: E402
 
 ErrorLote = cl.ErrorLote
@@ -410,11 +409,14 @@ class LanzadorJadeVivo(LanzadorJade):
       - empieza cuando el log trae la linea [ConfiguracionCorrida] y, si <prefijo>negotiations.csv ya
         existia (es de la corrida anterior), la linea "[sim] borrado: <prefijo>negotiations.csv";
       - ademas ignora las negociaciones que empezaron antes del lanzamiento (seguro);
-      - cuenta en el orden del archivo, solo la fase inicial (t_sim_ms = -1), con la regla cada_n
-        del disparador (n = n_disparo, un solo disparo). Sin reloj: intervalo_s es solo la
-        frecuencia de lectura.
-    Al disparar llama a al_disparar(negociaciones, disparo, contexto) con las primeras N
-    negociaciones; contexto = {"pid", "config_log", "t0_epoch_ms", "log"}. Si devuelve DETENER, termina
+      - cuenta en el orden del archivo, solo la fase inicial (t_sim_ms = -1). Sin reloj: intervalo_s es
+        solo la frecuencia de lectura.
+    Al cerrar n_disparo negociaciones llama a al_disparar(negociaciones, disparo, contexto) con las primeras
+    n_disparo. Si devuelve un entero k >= 1, lo vuelve a llamar al cerrar k mas, contadas desde las que ya vio
+    (no desde las que cerraron mientras respondia), con todas las primeras n_disparo + k; y asi hasta que
+    devuelva None (no llamar mas) o DETENER. Cada llamada queda en disparos ("disparo" = la primera).
+    contexto = {"pid", "config_log", "t0_epoch_ms", "log", "viva" (funcion: la JVM sigue corriendo)}. Si
+    devuelve DETENER, termina
     la JVM, espera los puertos y copia los CSV crudos a <dir_lote>/crudos_detenida/ (la corrida
     siguiente los borra al arrancar). Si no, la corrida sigue (P2 cambia el deadline en vivo).
     propiedades_extra: opciones -D que correr_lote no conoce (P2: -Dtds.archivoDeadline=<ruta>); se
@@ -435,7 +437,7 @@ class LanzadorJadeVivo(LanzadorJade):
         """Corre <nombre>_r01. al_lanzar(contexto) se llama una vez, apenas arranca la JVM (contexto =
         {"pid", "t0_epoch_ms"}); P3 lo usa para terminar trabajo pendiente fuera del tiempo descartado. Devuelve un dict con
         etiqueta, carpeta, estado, motivo, duracion_s, dir_lote, log, plan_vacio, codigo_salida,
-        inicio_epoch_ms, fin_epoch_ms, config_log, disparo, detenida, negociaciones_al_detener,
+        inicio_epoch_ms, fin_epoch_ms, config_log, disparo, disparos, detenida, negociaciones_al_detener,
         crudos_detenida, puertos_antes, puertos_despues, lectura (avisos y filas del lector).
 
         estado: OK / NO VALIDA (dejo resumen_plan.json), fallida, colgada, detenida (al_disparar pidio
@@ -475,7 +477,7 @@ class LanzadorJadeVivo(LanzadorJade):
                 extra=()):
         res = {"etiqueta": et, "carpeta": str(carpeta), "estado": None, "motivo": None, "duracion_s": None,
                "dir_lote": str(dir_lote), "log": None, "plan_vacio": False, "codigo_salida": None,
-               "inicio_epoch_ms": None, "fin_epoch_ms": None, "config_log": None, "disparo": None,
+               "inicio_epoch_ms": None, "fin_epoch_ms": None, "config_log": None, "disparo": None, "disparos": [],
                "detenida": False, "negociaciones_al_detener": None, "crudos_detenida": None,
                "puertos_antes": None, "puertos_despues": None, "lectura": None,
                "tope_negociacion_min": tope}
@@ -498,8 +500,8 @@ class LanzadorJadeVivo(LanzadorJade):
         log = dir_lote / (et + ".log")
         res.update(log=log.name, comando=cmd, prefijo=prefijo, csv_previo_existia=existia)
         escribir("%s: corriendo (log: %s)" % (et, log))
-        vigilar = n_disparo is not None
-        lector = regla = None
+        proximo = n_disparo                  # negociaciones cerradas de la siguiente llamada; None = no vigilar
+        lector = None
         negs = []
         tmax = self.tiempo_maximo_min
         t0 = time.time()
@@ -517,34 +519,38 @@ class LanzadorJadeVivo(LanzadorJade):
                         motivo_fin = "colgada"
                         cl.terminar(proc)
                         break
-                    if vigilar:
+                    if proximo is not None:
                         if lector is None and self._log_listo(log, ruta_csv, prefijo, existia, t0):
                             lector = rl.LectorIncremental(str(ruta_csv))
-                            regla = dp.crear_regla({"regla": "cada_n", "n": n_disparo, "max_disparos": 1})
                             res["lectura_desde_s"] = round(time.time() - t0, 2)
                         if lector is not None:
                             reinicios = lector.reinicios
                             nuevas = [x for x in lector.leer_nuevas() if x.inicio_ms >= t0_ms]
                             if lector.reinicios != reinicios:          # el archivo se achico: se empieza de nuevo
                                 negs = []
-                                regla.reiniciar()
                             negs.extend(nuevas)
-                            ocurridos = regla.actualizar(nuevas)
-                            if ocurridos:
-                                vigilar = False
-                                d = dict(ocurridos[0])
-                                d.update(negociaciones_leidas=len(negs), filas_leidas=lector.filas_leidas,
-                                         hora_deteccion_ms=int(time.time() * 1000),
-                                         segundos_desde_lanzamiento=round(time.time() - t0, 2))
-                                res["disparo"] = d
+                            if len(negs) >= proximo:
+                                d = {"numero": len(res["disparos"]) + 1, "n_vistas": proximo,
+                                     "fin_ultima_ms": negs[proximo - 1].fin_ms,
+                                     "negociaciones_leidas": len(negs), "filas_leidas": lector.filas_leidas,
+                                     "hora_deteccion_ms": int(time.time() * 1000),
+                                     "segundos_desde_lanzamiento": round(time.time() - t0, 2)}
+                                res["disparos"].append(d)
+                                res["disparo"] = res["disparos"][0]
                                 escribir("%s: disparo en la negociacion %d (leidas %d)" % (
                                     et, d["n_vistas"], d["negociaciones_leidas"]))
                                 decision = None
                                 if al_disparar is not None:
                                     contexto = {"pid": proc.pid, "t0_epoch_ms": t0_ms, "log": str(log),
+                                                "viva": lambda: proc.poll() is None,
                                                 "config_log": leer_linea_configuracion(_leer_texto(log))}
                                     decision = al_disparar(list(negs[:d["n_vistas"]]), d, contexto)
                                 d["decision"] = decision
+                                if decision is not None and decision != DETENER and (
+                                        not es_entero(decision) or decision < 1):
+                                    raise ValueError("al_disparar devolvio %r: debe ser None, un entero >= 1 o %r"
+                                                     % (decision, DETENER))
+                                proximo = proximo + decision if es_entero(decision) else None
                                 if decision == DETENER:
                                     if proc.poll() is None:
                                         res["detencion_epoch_ms"] = int(time.time() * 1000)

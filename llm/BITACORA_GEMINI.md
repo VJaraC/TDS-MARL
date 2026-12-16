@@ -548,3 +548,66 @@ El lanzador imprime primero la simulación de la reanudación (qué se salta, qu
 - **[ejecutado]** Este G3 se escribió y se commiteó **solo en el PC**, mientras los lotes corren. No se lleva a las VMs hasta que terminen: el lote exige que el HEAD y el árbol de la VM no cambien. Las corridas del lote quedan con `git_commit` = `8015254`.
 - **Pendiente (usuario, otra consulta):** con las dos VMs `TERMINATED`, copiar al PC `~/resultados_lote/*.tgz` y su `.sha256` desde cada VM y verificar el hash. Después, borrar el snapshot `tds-marl-vm-snap-g2` (decisión de G2) y decidir qué hacer con la VM B.
 
+## 2026-12-15 · F2. Fase 2: el LLM decide cuándo volver a mirar (P2 y P3). Implementado, NO lanzado
+
+Rama `llm-fase2`, desde `20d6a13`, en un worktree aparte. No se lanzó ninguna corrida real ni se tocaron las VMs. **`src/` no cambió**: `DeadlineEnVivo.java` ya admitía varios cambios por corrida.
+
+### Diseño
+
+- **[decisión]** Se quita el disparador fijo (N = 40 / 150 / 400) de P2 y P3:
+  - **primera consulta**, antes de lanzar JADE: el LLM elige tras cuántas negociaciones cerradas mirar (entero ≥ 10, `null` no vale);
+  - **cada mirada**: `deadline_ms`, `volver_a_mirar_en` (entero ≥ 10, o `null` = no mirar más) y `justificacion`. El plazo se cuenta desde la última negociación que cubre el resumen, no desde las que cerraron mientras el LLM respondía;
+  - **P2**: varios cambios en vivo, sin reiniciar. Si Java no confirma uno, deja de mirar (`cambio_no_confirmado`);
+  - **P3**: mira las veces que quiera y cambia una vez. Al cambiar, reinicia con ese deadline fijo y no vuelve a consultar.
+- **[decisión] Validación.** Deadline entero en [2001, 15000] y `volver_a_mirar_en` entero ≥ 10 o `null`. Si falla uno, se rechaza la respuesta completa. Son 3 intentos y luego el respaldo:
+  - primera consulta: el N de la fase 1 (40 / 150 / 400);
+  - siguientes: se mantiene el deadline y se repite el último intervalo.
+- **[decisión] Tope de 10 consultas por corrida** (`max_consultas`, configurable). Al llegar, deja de mirar y queda `fin_miradas.motivo` = `tope_consultas`.
+  - **[decisión mía]** La primera consulta cuenta: son 1 + hasta 9 miradas. Los reintentos no cuentan. En la última consulta el deadline se aplica igual.
+  - El prompt **no le dice al LLM que existe el tope**.
+- **[decisión mía]** Si la corrida termina mientras el LLM responde, el cambio queda como `cambio_tarde`, no como `cambio_no_confirmado`: Java no falló, ya no había corrida que cambiar.
+- **Código.** Lo común a P2 y P3 está en `llm/miradas.py` (nuevo). `p2_miradas.csv` y `p3_miradas.csv` (nuevos) traen una fila por consulta. Uso y formato en `llm/LEEME.md`.
+
+### Prompt
+
+- **[ejecutado]** `prompt_deadline_fase2.txt` (v6) es la v4 con dos agregados: el párrafo "Cuando volver a mirar" y la clave `volver_a_mirar_en` en el formato de respuesta. `prompt_primera_mirada.txt` (v6) es nueva, con el objetivo y la descripción de `DEADLINE_MS` de la v4. P1 sigue con la v4 sin cambios.
+- **Pendiente:** reemplazarla por el prompt afinado de Dani. Ese prompt tiene que pedir `volver_a_mirar_en`; si no, P2 y P3 no arrancan (error de configuración).
+
+### Diferencias conocidas con la fase 1
+
+1. **Historial de cambios (solo P2, desde el primer cambio).** El resumen agrega el campo aparte `historial_deadline`. **El prompt afinado offline nunca vio un historial**: se ajustó con resúmenes de un solo deadline. El prompt v6 tampoco explica ese campo. En P3 no aparece nunca.
+2. **Deadline de cada negociación.** Tras un cambio, `pct_llega_deadline` compara cada negociación con el deadline con que empezó. Con el vigente, las anteriores al cambio quedarían mal clasificadas.
+3. **La primera mirada** lleva el mismo resumen que en la fase 1, con la v4 más la instrucción. Cambia cuántas negociaciones cubre, porque ahora lo elige el LLM.
+
+### Regresión del resumen
+
+- **[ejecutado]** Con un solo deadline el resumen sale **idéntico, texto a texto**, al que producía `20d6a13`:
+  - **33 de 33** resúmenes guardados de corridas reales de P1, P2 y P3 de la línea qwen3;
+  - una corrida pequeña y una mediana del piloto G1 (línea Gemini, sin LLM), en tres formas: completo, 25 % y primeras N. Quedan en `pruebas/datos/regresion_resumen/` y se comprueban siempre.
+- **NO se comparó con los resúmenes del lote Gemini (G3):** solo están en las VMs, que no se tocaron. Cuando se copien al PC:
+  `TDS_REGRESION_CORRIDAS=<carpeta corridas/> python -m unittest pruebas.test_regresion_resumen`
+
+### Prueba intermitente de `test_lote_gemini` (anterior a la Fase 2; NO se arregló)
+
+- **[ejecutado]** Es `test_reintentos_api_en_p2_se_registran_y_el_lote_sigue`. Falló 1 de 12 veces sobre una copia de `20d6a13` sin modificar. Antes había fallado una prueba en 1 de 2 pasadas, pero no se anotó cuál.
+- **[ejecutado] Síntoma:** el java falso termina con código 1 justo después de que P2 escribe el deadline. P2 informa `cambio_no_confirmado` y el lote se detiene.
+- **[deducido] Causa:** el java falso (`JAVA_VIVO`, en `test_pipelines.py`) lee `deadline_en_vivo.txt` sin capturar errores. En Windows, si lee justo mientras P2 renombra el archivo, recibe `PermissionError` y muere. No se conserva el error de esa corrida, porque estaba en la carpeta temporal.
+- **[ejecutado]** La carrera se reprodujo aislada: 48 `PermissionError` en 32.190 lecturas, con un hilo escribiendo sin pausa.
+- **[leído] No afecta a las corridas reales:** `DeadlineEnVivo.java` captura la excepción y reintenta a los 200 ms. La puede sufrir cualquier prueba en que P2 cambie el deadline con ese java falso. `test_fase2.py` usa una copia que reintenta, como el real.
+
+### Pruebas
+
+- **[ejecutado]** Sin red, con LLM simulado: `correr_pruebas.py` completo, "TODAS LAS PRUEBAS PASARON" (271 pruebas, 7 omitidas), y `test_lote_gemini`, 16 de 16.
+- **`test_fase2.py`** (22, nuevas) cubre:
+  - varios cambios en P2, con ida y vuelta 5000 → 8000 → 5000 → 8000;
+  - una bala en P3;
+  - `null`, valores fuera de rango, los dos respaldos y el tope;
+  - historial solo si hubo cambios;
+  - P1 sin cambios.
+- Se adaptaron las pruebas de P2 y P3 en `test_pipelines.py` al nuevo flujo. Se quitó `test_dos_reinicios`, porque P3 ya no admite dos.
+
+### Falta antes de lanzar
+
+- **Esquema con Gemini real: no probado.** `volver_a_mirar_en` se declara como `["integer", "null"]`. No se comprobó que Vertex ni Ollama acepten esa forma.
+- **`lote_gemini.py` no sirve aún para la Fase 2.** Exige la rama `llm-gemini` y la plantilla v4. **Ojo si esta rama se une a `llm-gemini`:** esa comprobación mira la plantilla de P1, así que el lote lanzaría P2 y P3 de Fase 2 anotándolos como v4.
+- `noche.py` (fase 1) pasa `n_disparo` a P2, que ya no existe: da error de configuración.

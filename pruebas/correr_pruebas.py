@@ -14,6 +14,9 @@
      carpeta de las corridas base.
   6. test_pipelines: pipelines con LLM (llm/pipelines.py, P1) con un java falso y
      el LLM falso (no levanta JADE ni usa Ollama).
+  7. test_fase2: P2 y P3 cuando el LLM decide cuando volver a mirar.
+  8. test_regresion_resumen: con un solo deadline el resumen sale identico al
+     guardado (mas corridas reales si se define TDS_REGRESION_CORRIDAS).
 
 Uso (desde cualquier carpeta):  python3 pruebas/correr_pruebas.py   (en Windows: python)
 """
@@ -43,9 +46,9 @@ def main():
     sys.path.insert(0, str(REPO))
     ok = True
     for n, modulo in enumerate(("test_estadisticas", "test_correr_lote", "test_interfaz", "test_llm",
-                                      "test_pipelines"), 2):
+                                      "test_pipelines", "test_fase2", "test_regresion_resumen"), 2):
         print("\n=== %d. %s ===" % (n, modulo), flush=True)
-        if modulo in ("test_llm", "test_pipelines") and not (REPO / "pruebas" / (modulo + ".py")).exists():
+        if n >= 5 and not (REPO / "pruebas" / (modulo + ".py")).exists():
             # El release (empaquetar_release.py) no incluye llm/ ni sus pruebas.
             print("Omitida: llm/ y sus pruebas no vienen en el release.")
             continue

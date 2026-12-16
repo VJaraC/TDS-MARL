@@ -103,6 +103,7 @@ Las claves, en este orden:
 | `por_pala` | Negociaciones, % con ganador y % que llega al deadline. |
 | `mensajes` | Filas SEND por performative (`null` si está apagado). |
 | `ultimas_filas` | Las últimas K negociaciones. |
+| `historial_deadline` | **Solo si el deadline cambió durante la corrida** (P2, `resumir(..., cambios=...)`): `[{de_ms, a_ms, negociaciones_cerradas}]`. En ese caso `pct_llega_deadline` compara cada negociación con el deadline con que empezó. Con un solo deadline la clave no aparece y el resumen es idéntico al de antes (`pruebas/test_regresion_resumen.py`). |
 
 Indicadores, sobre las negociaciones vistas, con porcentajes de 1 decimal:
 
@@ -258,6 +259,19 @@ la latencia medida.
   - valor sobre 8000 ms, porque la reserva de descarga dura 8 s;
   - techo ≥ 17000 con el tope de la negociación activo (H6).
 
+**Cuándo volver a mirar (Fase 2, solo P2 y P3).** Con `recomendar(..., mirada=...,
+respaldo_mirada=N)` la respuesta trae además `volver_a_mirar_en`:
+
+| `mirada` | Respuesta válida | Respaldo tras 3 intentos |
+|---|---|---|
+| `cl.PRIMERA` (antes de lanzar) | `volver_a_mirar_en` entero ≥ 10; `null` no vale | `respaldo_mirada` |
+| `cl.SIGUIENTE` | `deadline_ms` como siempre y `volver_a_mirar_en` entero ≥ 10 o `null` (no mirar más) | deadline vigente y `respaldo_mirada` |
+
+Si uno de los dos valores no sirve, se rechaza la respuesta completa. Sin
+`mirada` (P1) no cambia nada. El registro agrega `llm_mirada`,
+`llm_volver_a_mirar_en` (lo que dijo el modelo) y
+`llm_volver_a_mirar_aplicado` (lo que se usa).
+
 ### Registro
 
 `llm_registro.json` es `{"version": 1, "llamadas": [...]}` y se reescribe
@@ -371,11 +385,15 @@ se hizo con la v1 de la plantilla, que no tenía objetivo.
 
 ## Plantillas del prompt (`llm/plantillas/`)
 
-- **`prompt_deadline.txt`** (BORRADOR v4, 2026-12-07). Una sola plantilla,
-  igual para P1, P2 y P3. Las líneas que empiezan con `#` no se envían.
+- **`prompt_deadline.txt`** (BORRADOR v4, 2026-12-07). La usa P1 (en la
+  fase 1, también P2 y P3). Las líneas que empiezan con `#` no se envían.
   Variables: `$deadline_actual`, `$minimo`, `$techo`, `$tolerancia_ms` y
   `$resumen_json`. `$tolerancia_ms` debe coincidir con la del resumen
   (`ClienteLLM(tolerancia_ms=...)`, por defecto 10).
+- **`prompt_deadline_fase2.txt`** (v6): la v4 más la instrucción de cuándo
+  volver a mirar. La usan P2 y P3.
+- **`prompt_primera_mirada.txt`** (v6): la primera consulta de P2 y P3, antes
+  de lanzar la corrida. Solo pide cuándo mirar.
 - **`reintento_deadline.txt`**: el texto que se agrega en cada reintento.
 - **Objetivo** (definido por el usuario el 2026-12-07). Va en un párrafo
   propio: "Objetivo: un mejor plan es el que transporta mas toneladas a
@@ -536,29 +554,35 @@ caso (repetición):
    compita con la negociación);
 2. corrida con `deadline_inicial` (defecto 5000), **sin tope** de la
    negociación inicial y con `USAR_PLAN_INICIAL_FIJO` = false (fijo en Java);
-3. lectura en vivo de `<prefijo>negotiations.csv` (raíz del repo). Disparo
-   (opción A) al cerrar **N** negociaciones, en el orden del archivo y sin
-   reloj: N = 40 / 150 / 400 según el escenario (bitácora E29), o `n_disparo`;
-4. resumen de esas N (`motivo_fin_negociacion` = `en_curso`, sin bloque
-   `plan`). Los parámetros de negociación salen de la línea
-   `[ConfiguracionCorrida]` del log (mismo prompt que en P1); palas y
+3. **primera consulta, antes de lanzar JADE**: el LLM elige después de cuántas
+   negociaciones cerradas mirar (entero ≥ 10). Si falla los 3 intentos se usa
+   `primera_mirada_respaldo`: 40 / 150 / 400 según el escenario (el N fijo de
+   la fase 1, bitácora E29);
+4. lectura en vivo de `<prefijo>negotiations.csv` (raíz del repo), en el orden
+   del archivo y sin reloj. En cada **mirada**, resumen de todas las cerradas
+   hasta ahí (`motivo_fin_negociacion` = `en_curso`, sin bloque `plan`). Los
+   parámetros salen de la línea `[ConfiguracionCorrida]` del log; palas y
    camiones se cuentan en el `.owl` (si no se puede, tabla fija, anotada en
    `caso.json` como `escenario_resumen.fuente` = `tabla`);
-5. recomendación del LLM mientras JADE sigue corriendo (con `pid_java`, mide
-   también la CPU de Java). Entero en [2001, `techo_ms`]; si los intentos
-   fallan, respaldo = el deadline vigente;
-6. si el deadline aplicado es **igual** al vigente, la corrida sigue
-   ("sin reinicio"). Si es **distinto**: se termina la JVM, se espera a que
+5. el LLM responde, mientras JADE sigue corriendo, el deadline y en cuántas
+   negociaciones más volver a mirar (o `null`). Se cuentan desde las que cubre
+   el resumen, no desde las que cerraron mientras respondía. Si falla los
+   intentos: deadline vigente y se repite el último intervalo;
+6. si el deadline aplicado es **igual** al vigente, la corrida sigue y se
+   vuelve a mirar cuando se pidió. Se deja de mirar con `null` o al llegar a
+   `max_consultas`. Si es **distinto**: se termina la JVM, se espera a que
    1099 y 7778 queden libres, se copian los CSV crudos y se relanza una
-   corrida nueva con el nuevo deadline, que **no vuelve a disparar**
-   (`max_reinicios`, defecto 1);
+   corrida nueva con ese deadline fijo. **Una sola vez**: la corrida
+   reiniciada no se mira;
 7. el plan de P3 es el de la última corrida: `toneladas_descargadas_en_turno`,
    solapes por pala y validez (`corrida_valida` y 0 solapes).
 
-En las corridas base, la negociación N cierra a ~40 s (pequeño), ~80 s
-(mediano) y ~140 s (grande) de la primera: dentro de `keep_alive` = 5 min,
-así que el modelo precalentado sigue cargado. Cada disparo registra
-`segundos_desde_precalentamiento` para comprobarlo.
+**`max_consultas`** (defecto 10) cuenta la primera consulta: son 1 + hasta 9
+miradas. Los reintentos por respuesta inválida no cuentan. En la última
+consulta el deadline se aplica igual. El motivo por el que se dejó de mirar
+queda en `caso.json` → `fin_miradas`: `llm_null`, `tope_consultas`,
+`reinicio`, `cambio_no_confirmado` (P2), `corrida_termino` o `interrumpido`.
+El código común a P2 y P3 está en `llm/miradas.py`.
 
 Para acortar el tramo entre el disparo y la detención (bitácora E34), P3
 saca de ese tramo las consultas a Ollama que no son la recomendación:
@@ -589,7 +613,7 @@ python -m llm.pipeline_p3 --config p3.json
 ```
 
 - `--simular` muestra lo que haría, sin compilar, correr ni llamar al LLM.
-- Opciones: `--escenario --deadline --n --max-reinicios --repeticiones
+- Opciones: `--escenario --deadline --max-consultas --repeticiones
   --nombre --modelo --plantilla --salida`.
 - `--config`: JSON con estas claves (las opciones las sobrescriben):
 
@@ -597,14 +621,15 @@ python -m llm.pipeline_p3 --config p3.json
   |---|---|---|
   | `escenario` | — | obligatorio: `pequeno`, `mediano`, `grande` o un `.owl` |
   | `deadline_inicial` | 5000 | ms |
-  | `n_disparo` | null | null = 40 / 150 / 400 según el escenario; obligatorio con un `.owl` propio |
-  | `max_reinicios` | 1 | 1 a 5 |
+  | `primera_mirada_respaldo` | null | solo si falla la primera consulta: null = 40 / 150 / 400 según el escenario; entero ≥ 10; obligatorio con un `.owl` propio |
+  | `max_consultas` | 10 | tope de consultas por caso, contada la primera; mínimo 2 |
+  | `max_reinicios` | 1 | fijo en 1 |
   | `repeticiones`, `nombre`, `salida` | 1, `prueba`, `corridas/_p3` | |
-  | `plantilla` | null | null = la vigente (`llm/plantillas/prompt_deadline.txt`); o una ruta |
+  | `plantilla`, `plantilla_primera` | null | null = `prompt_deadline_fase2.txt` y `prompt_primera_mirada.txt`; o una ruta. Deben pedir `volver_a_mirar_en` |
   | `modelo`, `url`, `semilla`, `temperatura`, `keep_alive`, `num_ctx` | qwen3, Ollama local, 42, 0, `"5m"`, 4096 | |
   | `techo_ms`, `intentos`, `timeout_s` | 15000, 3, 120 | |
   | `precalentar`, `medir_costo` | true, true | |
-  | `intervalo_lectura_s` | 1.0 | cada cuánto se lee el CSV (no cambia en qué negociación se dispara) |
+  | `intervalo_lectura_s` | 1.0 | cada cuánto se lee el CSV (no cambia en qué negociación se mira) |
   | `espera_puertos_s` | 60 | espera máxima a que 1099 y 7778 se liberen |
   | `tiempo_maximo_por_corrida_min`, `compilar` | 360, true | |
 
@@ -624,11 +649,12 @@ python -m llm.pipeline_p3 --config p3.json
 | Archivo | Contenido |
 |---|---|
 | `p3_config.json` | configuración completa e inicio |
-| `caso_cNN/caso.json` | todo el caso: cada corrida (estado, pid, puertos antes y después, verificación de la configuración, datos del plan), cada disparo (N, negociación en que se disparó, negociaciones leídas, segundos desde el lanzamiento, resumen, resultado del LLM con modelo, plantilla, prompt, respuestas, recomendación, respaldo y latencia), precalentamiento, lo descartado, plan final, categoría y tiempos |
-| `caso_cNN/resumen.json` | el resumen que vio el LLM |
+| `caso_cNN/caso.json` | todo el caso: cada corrida (estado, pid, puertos antes y después, verificación de la configuración, datos del plan), la primera consulta (`consulta_inicial`), cada mirada (`disparos`: negociaciones vistas, negociaciones leídas, segundos desde el lanzamiento, resumen, resultado del LLM con modelo, plantilla, prompt, respuestas, recomendación, respaldo y latencia), precalentamiento, lo descartado, plan final, categoría y tiempos |
+| `caso_cNN/resumen.json`, `resumen_2.json`, … | el resumen de cada mirada |
 | `caso_cNN/jade_ini/`, `jade_rei/` | lote de cada corrida: `experimento.json`, log de Java, `corrida.json` y, si se detuvo, `crudos_detenida/` |
 | `llm_registro.json` | todas las llamadas al LLM |
-| `p3_casos.csv`, `p3_tabla.md` | una fila por caso |
+| `p3_casos.csv`, `p3_tabla.md` | una fila por caso. `llm_recomendacion` y `llm_deadline_aplicado_ms` son de la última mirada; intentos, latencia y reintentos suman todas las consultas |
+| `p3_miradas.csv` | una fila por consulta al LLM |
 
 Las corridas quedan en `corridas/p3_<escenario>_<nombre>_cNN_ini_r01/` y,
 si hubo reinicio, `..._rei_r01/`. La corrida detenida **no** deja carpeta en
@@ -651,9 +677,9 @@ false de `ParametrosSimulador.java`.
 | Categoría | Cuándo |
 |---|---|
 | `reinicio` | el LLM cambió el deadline, se reinició y la última corrida es válida |
-| `sin_reinicio` | el LLM devolvió el deadline vigente; la corrida siguió y es válida |
-| `sin_reinicio_respaldo` | el LLM falló los intentos (respaldo = vigente); la corrida siguió |
-| `sin_disparo` | la corrida terminó antes de cerrar N negociaciones |
+| `sin_reinicio` | el LLM mantuvo el deadline vigente; la corrida siguió y es válida |
+| `sin_reinicio_respaldo` | todas las miradas usaron el respaldo (deadline vigente); la corrida siguió |
+| `sin_disparo` | la corrida terminó antes de la primera mirada |
 | `inicial_fallida` | la primera corrida no dejó `resumen_plan.json` |
 | `reinicio_fallida` | la corrida reiniciada no dejó `resumen_plan.json` |
 | `no_valida` | la última corrida es NO VÁLIDA o tiene solapes |
@@ -664,11 +690,11 @@ false de `ParametrosSimulador.java`.
 
 ## Pipeline P2 (`llm/pipeline_p2.py`, Java en `src/DeadlineEnVivo.java`)
 
-P2 es "ajuste en vivo". Es igual que P3 hasta la recomendación: corrida
-nueva, disparo al cerrar N, resumen `en_curso`, LLM. La diferencia es que,
-si el deadline cambia, **no detiene la corrida**: el valor nuevo se aplica
-en la misma corrida a las negociaciones que empiezan después. Máximo
-**1 cambio** por corrida, fijo; no hay segundo disparo (bitácora E36).
+P2 es "ajuste en vivo". Es igual que P3 hasta la recomendación (primera
+consulta, miradas, resumen `en_curso`, tope de consultas). La diferencia es
+que, si el deadline cambia, **no detiene la corrida**: el valor nuevo se aplica
+en la misma corrida a las negociaciones que empiezan después, y se sigue
+mirando. **Sin tope de cambios** (en la fase 1 era uno, bitácora E36).
 
 Por caso:
 
@@ -678,7 +704,8 @@ Por caso:
    - `LanzadorJadeVivo` agrega esa opción antes de `-cp`, sin tocar
      `correr_lote`.
    - Con ella, `DeadlineEnVivo` (Java) vigila el archivo cada 200 ms.
-3. disparo al cerrar N, resumen y recomendación, como en P3;
+3. primera consulta (antes del paso 2) y miradas, como en P3. Después de un
+   cambio, el resumen trae `historial_deadline`;
 4. si el deadline aplicado es igual al vigente: no se escribe nada ("sin
    cambio");
 5. si es distinto:
@@ -686,12 +713,14 @@ Por caso:
    - espera en el log la línea de Java
      `[DeadlineEnVivo] cambio aplicado: deadline_ms 5000 -> 8000 epoch_ms=...`,
      hasta `espera_confirmacion_s`;
-   - si no llega: `cambio_no_confirmado`, sin rodeos;
+   - si no llega: `cambio_no_confirmado` y no se mira más;
+   - si la corrida terminó mientras respondía el LLM, el cambio no se aplica y
+     queda como `cambio_tarde` (no es una falla de Java);
    - el resumen del costo y el registro del LLM se cierran después de
      escribir, para no atrasar el cambio.
 6. al terminar, P2 analiza `messages.csv` (`caso.json` → `analisis_cambio`).
    Cada pala anota el deadline que usa al iniciar cada negociación
-   (`ShovelAgent.java:424`). Con eso se registra:
+   (`ShovelAgent.java:424`). Con eso se registra, por cada cambio (`cambios`):
    - cuántas negociaciones hubo con cada deadline;
    - por pala, la primera con el valor nuevo;
    - las cerradas y las **abiertas** al momento del cambio. Las abiertas
@@ -709,12 +738,12 @@ Por caso:
 
 **`configuracion.json` de una corrida de P2:**
 - `deadline_ms` es el valor **inicial**;
-- `deadline_cambios` = `[{de, a, epoch_ms}]` (siempre presente, `[]` sin
-  cambio).
+- `deadline_cambios` = `[{de, a, epoch_ms}]`, uno por cambio y en orden
+  (siempre presente, `[]` sin cambio).
 - P2 verifica las dos claves y que el log traiga la línea
   `[DeadlineEnVivo] vigilando`.
 - Ojo: un resumen de la corrida completa con un solo `deadline_ms` mezcla
-  dos deadlines. Para analizar, hay que separarla por el deadline anotado de
+  varios deadlines. Para analizar, hay que separarla por el deadline anotado de
   cada negociación.
 
 ### Uso
@@ -725,7 +754,7 @@ python -m llm.pipeline_p2 --escenario pequeno --repeticiones 1 --nombre prueba
 python -m llm.pipeline_p2 --config p2.json
 ```
 
-- **Opciones:** `--escenario --deadline --n --repeticiones --nombre --modelo
+- **Opciones:** `--escenario --deadline --max-consultas --repeticiones --nombre --modelo
   --plantilla --salida --simular`.
 - **Claves de `--config`:** las mismas de P3 salvo `max_reinicios`, más:
 
@@ -742,11 +771,12 @@ python -m llm.pipeline_p2 --config p2.json
 `corridas/_p2/<nombre>_<fecha_hora>/` (ignorada por git):
 - `p2_config.json`;
 - `caso_cNN/caso.json`;
-- `caso_cNN/resumen.json`;
+- `caso_cNN/resumen.json`, `resumen_2.json`, … (uno por mirada);
 - `caso_cNN/deadline_en_vivo.txt` (solo si hubo cambio);
 - `caso_cNN/jade/` (log de Java y `corrida.json`);
 - `llm_registro.json`;
-- `p2_casos.csv` y `p2_tabla.md`.
+- `p2_casos.csv` y `p2_tabla.md` (una fila por caso) y `p2_miradas.csv` (una
+  por consulta).
 
 La corrida queda en `corridas/p2_<escenario>_<nombre>_cNN_r01/`.
 
@@ -754,14 +784,14 @@ La corrida queda en `corridas/p2_<escenario>_<nombre>_cNN_r01/`.
 
 | Categoría | Cuándo |
 |---|---|
-| `cambio` | el LLM cambió el deadline, Java lo aplicó en vivo y la corrida es válida |
-| `sin_cambio` | el LLM devolvió el deadline vigente; la corrida siguió y es válida |
-| `sin_cambio_respaldo` | el LLM falló los intentos (respaldo = vigente) |
-| `sin_disparo` | la corrida terminó antes de cerrar N negociaciones |
+| `cambio` | el LLM cambió el deadline una o más veces, Java aplicó todos los cambios y la corrida es válida |
+| `sin_cambio` | el LLM mantuvo el deadline vigente; la corrida siguió y es válida |
+| `sin_cambio_respaldo` | todas las miradas usaron el respaldo (deadline vigente) |
+| `sin_disparo` | la corrida terminó antes de la primera mirada |
 | `fallida` | la corrida no dejó `resumen_plan.json` |
 | `cambio_no_confirmado` | se escribió el cambio y Java no lo confirmó en el log |
 | `no_valida` | la corrida es NO VÁLIDA o tiene solapes |
-| `configuracion_no_verificada` | `configuracion.json` no muestra el deadline inicial o el cambio |
+| `configuracion_no_verificada` | `configuracion.json` no muestra el deadline inicial o los cambios |
 | `puertos_ocupados` | puertos de JADE ocupados antes de lanzar |
 | `interrumpido` | Ctrl+C |
 
@@ -773,7 +803,10 @@ python3 pruebas/correr_pruebas.py
 
 Las pruebas de estas piezas están en `pruebas/test_llm.py` (paso 5) y las
 de los pipelines en `pruebas/test_pipelines.py` (paso 6, con un java falso y
-el LLM falso). Ninguna necesita Ollama ni levanta JADE. Las que usan corridas reales se activan con la variable de
+el LLM falso). Las de la Fase 2 están en `pruebas/test_fase2.py` (paso 7) y la
+regresión del resumen en `pruebas/test_regresion_resumen.py` (paso 8; con
+`TDS_REGRESION_CORRIDAS=<carpeta corridas>` recalcula además los resúmenes
+guardados de corridas reales). Ninguna necesita Ollama ni levanta JADE. Las que usan corridas reales se activan con la variable de
 entorno `TDS_CORRIDAS`, apuntando a la carpeta de las corridas base. En
 PowerShell:
 

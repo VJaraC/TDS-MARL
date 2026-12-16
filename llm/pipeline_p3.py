@@ -1,44 +1,47 @@
-"""Pipeline P3 (reinicio): corrida con el deadline vigente -> al cerrar N negociaciones el LLM recomienda
-DEADLINE_MS -> si cambia, se detiene la corrida y se relanza desde cero con el nuevo deadline.
+"""Pipeline P3 (reinicio), Fase 2: el LLM decide cuando mirar la corrida; la primera vez que cambia DEADLINE_MS, se
+detiene la corrida y se relanza desde cero con ese deadline fijo.
 
 Por caso (repeticion), siempre con corridas NUEVAS (no reutiliza las corridas base):
-  1. corrida con el deadline vigente (deadline_inicial, defecto 5000), SIN tope de la negociacion
+  1. primera consulta, ANTES de lanzar JADE: el LLM elige despues de cuantas negociaciones cerradas mirar
+     (entero >= 10; plantilla prompt_primera_mirada.txt). Respaldo: primera_mirada_respaldo (40 / 150 / 400,
+     el N fijo de la fase 1);
+  2. corrida con el deadline vigente (deadline_inicial, defecto 5000), SIN tope de la negociacion
      inicial (tope_negociacion_min null) y con USAR_PLAN_INICIAL_FIJO = false (fijo en Java);
-  2. lectura en vivo de <prefijo>negotiations.csv (pipelines.LanzadorJadeVivo). Disparador opcion A:
-     al cerrar N negociaciones (n_disparo; defecto 40 / 150 / 400 segun el escenario, bitacora E29),
-     contadas en el orden del archivo, sin reloj;
-  3. resumen de las primeras N (motivo_fin_negociacion "en_curso", sin bloque "plan"), con los
-     parametros de negociacion leidos de la linea [ConfiguracionCorrida] del log (asi el prompt tiene
-     la misma forma que en P1) y palas / camiones contados en el .owl; el LLM recomienda
-     (llm/cliente_llm.py, plantilla configurable; defecto la vigente) mientras JADE sigue corriendo,
-     con pid_java para medir tambien la CPU de Java;
-  4. si el deadline aplicado es EXACTAMENTE el vigente: no se reinicia, la corrida sigue ("sin
-     reinicio"; si fue por respaldo, "sin_reinicio_respaldo");
+  3. lectura en vivo de <prefijo>negotiations.csv (pipelines.LanzadorJadeVivo), contando en el orden del
+     archivo, sin reloj. En cada mirada: resumen de todas las cerradas hasta ahi (motivo_fin_negociacion
+     "en_curso", sin bloque "plan"), con los parametros de la linea [ConfiguracionCorrida] del log, y
+     recomendacion del LLM (plantilla prompt_deadline_fase2.txt) mientras JADE sigue corriendo. La respuesta
+     trae el deadline y volver_a_mirar_en: en cuantas negociaciones mas mirar de nuevo, o null;
+  4. si el deadline aplicado es EXACTAMENTE el vigente: la corrida sigue y se vuelve a mirar cuando pidio el
+     LLM. Se deja de mirar con null o al llegar a max_consultas (defecto 10 llamadas por caso, contada la
+     primera; ver llm/miradas.py). Queda en caso["fin_miradas"];
   5. si es distinto: se termina la JVM, se espera a que los puertos de JADE (1099 y 7778) queden
      libres, se guardan los CSV crudos de la corrida detenida y se relanza una corrida nueva desde
-     cero con el nuevo deadline. Maximo max_reinicios (defecto 1); la ultima corrida posible no
-     vuelve a disparar;
-  6. el plan de P3 es el de la ultima corrida: toneladas_descargadas_en_turno y solapes por pala.
+     cero con el nuevo deadline. UNA sola vez: la corrida reiniciada no se mira (el volver_a_mirar_en de esa
+     respuesta se registra y no se usa);
+  6. si una mirada agota los intentos (respaldo): sigue el deadline vigente y se repite el ultimo intervalo;
+  7. el plan de P3 es el de la ultima corrida: toneladas_descargadas_en_turno y solapes por pala.
 
 Salida: corridas/_p3/<nombre>_<fecha_hora>/
   p3_config.json          configuracion completa (con defectos) e inicio
   caso_cNN/caso.json      todo el caso: corridas (con verificacion de la configuracion: configuracion.json
                           si la corrida termino, la linea [ConfiguracionCorrida] del log si se detuvo),
                           disparos, resumen, precalentamiento, resultado del LLM, lo descartado y categoria
-  caso_cNN/resumen.json   el resumen que vio el LLM (resumen_2.json... si hubiera mas disparos)
+  caso_cNN/resumen.json   el resumen de la primera mirada (resumen_2.json, ... las siguientes)
   caso_cNN/jade_ini/, jade_rei/   lote de cada corrida: log de Java, corrida.json y, si se detuvo,
                           crudos_detenida/ (CSV crudos al momento de detenerla)
   llm_registro.json       todas las llamadas al LLM (formato de cliente_llm.Registro)
-  p3_casos.csv            una fila por caso
+  p3_casos.csv            una fila por caso (que significa cada columna del LLM: miradas.campos_llm)
+  p3_miradas.csv          una fila por consulta al LLM
   p3_tabla.md             resumen de los casos
 Las corridas quedan en corridas/p3_<escenario>_<nombre>_cNN_ini_r01/ y, si hubo reinicio, ..._rei_r01/.
 La corrida detenida no deja carpeta en corridas/ (Java la crea al cerrar el plan).
 
 Categorias:
   reinicio                 el LLM cambio el deadline, se reinicio y la ultima corrida es valida
-  sin_reinicio             el LLM devolvio el deadline vigente; la corrida siguio y es valida
-  sin_reinicio_respaldo    el LLM fallo los intentos (respaldo = deadline vigente); la corrida siguio
-  sin_disparo              la corrida termino antes de cerrar N negociaciones (no se llamo al LLM)
+  sin_reinicio             el LLM mantuvo el deadline vigente; la corrida siguio y es valida
+  sin_reinicio_respaldo    todas las miradas usaron el respaldo (deadline vigente); la corrida siguio
+  sin_disparo              la corrida termino antes de la primera mirada
   inicial_fallida          la primera corrida termino sin resumen_plan.json (sin reinicio de por medio)
   reinicio_fallida         la corrida reiniciada termino sin resumen_plan.json
   no_valida                la ultima corrida no es valida (NO VALIDA o con solapes)
@@ -56,7 +59,6 @@ Uso:
   python -m llm.pipeline_p3 --escenario pequeno --simular   (muestra que haria, sin ejecutar)
 """
 import argparse
-import csv
 import json
 import os
 import sys
@@ -68,24 +70,27 @@ if __package__ in (None, ""):
 
 from llm import cliente_llm as cl  # noqa: E402
 from llm import comparar_modelos as cm  # noqa: E402
+from llm import miradas as mi  # noqa: E402
 from llm import pipelines as pl  # noqa: E402
-from llm import resumen_logs as rl  # noqa: E402
 
-VERSION_P3 = 1
+VERSION_P3 = 2                            # 2 = Fase 2: sin disparador fijo (bitacora Gemini, F2)
 MODELO_POR_DEFECTO = "qwen3:4b-instruct-2507-q4_K_M"
-N_POR_ESCENARIO = {"pequeno": 40, "mediano": 150, "grande": 400}          # bitacora E29
+# N fijo de la fase 1 (bitacora E29). En la Fase 2 solo es el respaldo de la primera consulta.
+N_POR_ESCENARIO = {"pequeno": 40, "mediano": 150, "grande": 400}
 # Solo si no se puede leer el .owl: palas y camiones de configuracion.json de las corridas base.
 TABLA_ESCENARIO = {"pequeno": {"palas": 5, "camiones": 15}, "mediano": {"palas": 10, "camiones": 50},
                    "grande": {"palas": 15, "camiones": 105}}
 DEFECTOS = {
     "escenario": None,                    # obligatorio: pequeno, mediano, grande o un .owl
     "deadline_inicial": 5000,             # ms (deadline vigente de la primera corrida)
-    "n_disparo": None,                    # None = N_POR_ESCENARIO; o un entero
-    "max_reinicios": 1,
+    "primera_mirada_respaldo": None,      # si falla la primera consulta; None = N_POR_ESCENARIO; o un entero >= 10
+    "max_consultas": 10,                  # tope de llamadas al LLM por caso, contada la primera consulta
+    "max_reinicios": 1,                   # fijo en 1: P3 cambia el deadline una sola vez
     "repeticiones": 1,
     "nombre": "prueba",
     "salida": None,                       # None = corridas/_p3
-    "plantilla": None,                    # None = la vigente (llm/plantillas/prompt_deadline.txt); o una ruta
+    "plantilla": None,                    # None = llm/plantillas/prompt_deadline_fase2.txt; o una ruta
+    "plantilla_primera": None,            # None = llm/plantillas/prompt_primera_mirada.txt; o una ruta
     "modelo": MODELO_POR_DEFECTO,
     "url": "http://127.0.0.1:11434",
     "semilla": 42,
@@ -107,9 +112,9 @@ CATEGORIAS = ("reinicio", "sin_reinicio", "sin_reinicio_respaldo", "sin_disparo"
               "reinicio_fallida", "no_valida", "configuracion_no_verificada", "puertos_ocupados", "interrumpido")
 DESCRIPCION = {
     "reinicio": "el LLM cambio el deadline, se reinicio y la ultima corrida es valida",
-    "sin_reinicio": "el LLM devolvio el deadline vigente; la corrida siguio y es valida",
-    "sin_reinicio_respaldo": "el LLM fallo los intentos (respaldo = deadline vigente); la corrida siguio",
-    "sin_disparo": "la corrida termino antes de cerrar N negociaciones",
+    "sin_reinicio": "el LLM mantuvo el deadline vigente; la corrida siguio y es valida",
+    "sin_reinicio_respaldo": "todas las miradas usaron el respaldo (deadline vigente); la corrida siguio",
+    "sin_disparo": "la corrida termino antes de la primera mirada",
     "inicial_fallida": "la primera corrida termino sin resumen_plan.json",
     "reinicio_fallida": "la corrida reiniciada termino sin resumen_plan.json",
     "no_valida": "la ultima corrida no es valida (NO VALIDA o con solapes)",
@@ -128,10 +133,10 @@ def nombre_escenario(archivo):
     return Path(archivo).stem
 
 
-def ruta_plantilla(valor):
-    """None = la plantilla vigente; si no, la ruta (relativa al repo si no es absoluta)."""
+def ruta_plantilla(valor, defecto=cl.PLANTILLA_FASE2):
+    """None = la plantilla por defecto; si no, la ruta (relativa al repo si no es absoluta)."""
     if valor is None:
-        return cl.PLANTILLA
+        return defecto
     p = Path(valor)
     return str(p if p.is_absolute() else Path(pl.REPO) / p)
 
@@ -153,20 +158,27 @@ def validar_config_p3(datos):
         errores.append(str(e))
         c["escenario_corto"] = None
     pl.validar_entero(c, "deadline_inicial", errores, cl.MINIMO_MS)
-    if c["n_disparo"] is None:
+    if c["primera_mirada_respaldo"] is None:
         if c["escenario_corto"] is not None and c["escenario_corto"] not in N_POR_ESCENARIO:
-            errores.append("'n_disparo' es obligatorio con un escenario propio (%s)" % c["escenario_corto"])
+            errores.append("'primera_mirada_respaldo' es obligatorio con un escenario propio (%s)"
+                           % c["escenario_corto"])
     else:
-        pl.validar_entero(c, "n_disparo", errores, 1)
-    pl.validar_entero(c, "max_reinicios", errores, 1, 5)
+        pl.validar_entero(c, "primera_mirada_respaldo", errores, cl.MINIMO_MIRADA)
+    pl.validar_entero(c, "max_consultas", errores, 2)          # la primera consulta y al menos una mirada
+    pl.validar_entero(c, "max_reinicios", errores, 1, 1)
     pl.validar_entero(c, "repeticiones", errores, 1, 99)
     pl.validar_nombre(c, "nombre", errores)
     if c["salida"] is not None and (not isinstance(c["salida"], str) or not c["salida"].strip()):
         errores.append("'salida' debe ser una carpeta o null")
-    if c["plantilla"] is not None and (not isinstance(c["plantilla"], str) or not c["plantilla"].strip()):
-        errores.append("'plantilla' debe ser una ruta o null (la vigente)")
-    elif not os.path.isfile(ruta_plantilla(c["plantilla"])):
-        errores.append("no existe la plantilla %s" % ruta_plantilla(c["plantilla"]))
+    for k, defecto in (("plantilla", cl.PLANTILLA_FASE2), ("plantilla_primera", cl.PLANTILLA_PRIMERA)):
+        if c[k] is not None and (not isinstance(c[k], str) or not c[k].strip()):
+            errores.append("'%s' debe ser una ruta o null (la de la Fase 2)" % k)
+            continue
+        ruta = ruta_plantilla(c[k], defecto)
+        if not os.path.isfile(ruta):
+            errores.append("no existe la plantilla %s" % ruta)
+        elif "volver_a_mirar_en" not in cl.leer_plantilla(ruta):
+            errores.append("'%s': %s no pide volver_a_mirar_en (todas las respuestas serian invalidas)" % (k, ruta))
     for k in ("modelo", "url"):
         if not isinstance(c[k], str) or not c[k].strip():
             errores.append("'%s' debe ser un texto no vacio" % k)
@@ -191,18 +203,18 @@ def validar_config_p3(datos):
     cl.validar_proveedor(c, errores)
     if errores:
         raise ValueError("la configuracion de P3 tiene errores:\n  - " + "\n  - ".join(errores))
-    c["n_efectivo"] = c["n_disparo"] if c["n_disparo"] is not None else N_POR_ESCENARIO[c["escenario_corto"]]
+    if c["primera_mirada_respaldo"] is None:
+        c["primera_mirada_respaldo"] = N_POR_ESCENARIO[c["escenario_corto"]]
     c["plantilla_ruta"] = ruta_plantilla(c["plantilla"])
     c["plantilla_version"] = cl.leer_version_plantilla(c["plantilla_ruta"])
+    c["plantilla_primera_ruta"] = ruta_plantilla(c["plantilla_primera"], cl.PLANTILLA_PRIMERA)
     return cl.ajustar_config_proveedor(c)
 
 
 def nombres_corridas(cfg, n):
-    """Nombres de las corridas posibles del caso n (correr_lote agrega _r01): _ini y _rei (o _rei1, _rei2...)."""
+    """Nombres de las corridas posibles del caso n (correr_lote agrega _r01): _ini y _rei."""
     base = "p3_%s_%s_c%02d" % (cfg["escenario_corto"], cfg["nombre"], n)
-    if cfg["max_reinicios"] == 1:
-        return [base + "_ini", base + "_rei"]
-    return [base + "_ini"] + [base + "_rei%d" % k for k in range(1, cfg["max_reinicios"] + 1)]
+    return [base + "_ini", base + "_rei"]
 
 
 def etiquetas(cfg, n):
@@ -231,7 +243,7 @@ def cliente_ollama(cfg):
                             keep_alive=cfg["keep_alive"], num_ctx=cfg["num_ctx"], techo_ms=cfg["techo_ms"],
                             tope_negociacion_min=None, intentos=cfg["intentos"], timeout_s=cfg["timeout_s"],
                             ruta_registro=cfg.get("_ruta_registro"), medir_costo=cfg["medir_costo"],
-                            plantilla=cfg["plantilla_ruta"])
+                            plantilla=cfg["plantilla_ruta"], plantilla_primera=cfg["plantilla_primera_ruta"])
 
 
 # ───────────────────────── un caso ─────────────────────────
@@ -258,12 +270,10 @@ def ejecutar_caso(cfg, n, dir_caso, lanzador, cliente, avisar=print):
     dir_caso.mkdir(parents=True, exist_ok=True)
     nombres = nombres_corridas(cfg, n)
     caso = {"pipeline": "P3", "version_p3": VERSION_P3, "caso": n, "escenario": cfg["escenario_archivo"],
-            "deadline_inicial_ms": cfg["deadline_inicial"], "n_disparo": cfg["n_efectivo"],
-            "max_reinicios": cfg["max_reinicios"],
-            "plantilla": {"archivo": os.path.relpath(cfg["plantilla_ruta"], str(pl.REPO)).replace("\\", "/"),
-                          "version": cfg["plantilla_version"]},
+            "deadline_inicial_ms": cfg["deadline_inicial"], "max_reinicios": cfg["max_reinicios"],
             "escenario_resumen": escenario_del_owl(cfg), "inicio": pl.cl.ahora(), "inicio_epoch_ms": int(time.time() * 1000),
             "corridas": [], "disparos": [], "terminado": False}
+    caso.update(mi.datos_comunes_caso(cfg))
     t0 = time.time()
     tiempos = caso.setdefault("tiempos", {})
     _guardar(dir_caso, caso)
@@ -276,6 +286,7 @@ def ejecutar_caso(cfg, n, dir_caso, lanzador, cliente, avisar=print):
 
     def cerrar(categoria, motivo=None):
         cerrar_medicion()
+        mi.cerrar_miradas(caso, categoria)
         caso["categoria"] = categoria
         caso["motivo"] = motivo
         caso["fin"] = pl.cl.ahora()
@@ -302,6 +313,13 @@ def ejecutar_caso(cfg, n, dir_caso, lanzador, cliente, avisar=print):
     tiempos["datos_modelo_ms"] = round((time.perf_counter() - ti) * 1000, 1)
     _guardar(dir_caso, caso)
 
+    try:
+        primera = mi.primera_consulta(cfg, caso, cliente, avisar)   # antes de lanzar: no gasta negociaciones
+    except KeyboardInterrupt:
+        cerrar("interrumpido", "Ctrl-C durante la primera consulta")
+        raise
+    _guardar(dir_caso, caso)
+
     vigente = cfg["deadline_inicial"]
     for i, nombre in enumerate(nombres):
         vigilar = i < cfg["max_reinicios"]
@@ -309,49 +327,30 @@ def ejecutar_caso(cfg, n, dir_caso, lanzador, cliente, avisar=print):
         estado_disparo = {}
 
         def al_disparar(negs, d, ctx, vigente=vigente, i=i, estado_disparo=estado_disparo):
-            k = len(caso["disparos"]) + 1
-            cfg_log = ctx.get("config_log")
-            ts = time.time()
-            resumen = rl.resumir(negs, vigente, escenario={x: caso["escenario_resumen"][x]
-                                                           for x in ("archivo", "palas", "camiones")},
-                                 parametros=cfg_log["parametros"] if cfg_log else None, motivo_fin="en_curso")
-            archivo = "resumen.json" if k == 1 else "resumen_%d.json" % k
-            pl.escribir_json(dir_caso / archivo, resumen)
-            disparo = {"numero": k, "corrida": i + 1, "deadline_vigente_ms": vigente,
-                       "n_vistas": d["n_vistas"], "negociaciones_leidas": d["negociaciones_leidas"],
-                       "segundos_desde_lanzamiento": d["segundos_desde_lanzamiento"],
-                       "fin_ultima_ms": d["fin_ultima_ms"], "hora_deteccion_ms": d["hora_deteccion_ms"],
-                       "resumen": {"archivo": archivo, "negociaciones_vistas": resumen["cobertura"]["negociaciones_vistas"],
-                                   "motivo_fin_negociacion": resumen["motivo_fin_negociacion"],
-                                   "parametros_desde_log": cfg_log is not None,
-                                   "tamano": rl.tamano_resumen(resumen), "tiempo_s": round(time.time() - ts, 3)},
-                       "pid_java": ctx.get("pid"),
-                       # con keep_alive el modelo sigue cargado solo un rato despues de precalentar
-                       "segundos_desde_precalentamiento": round((time.time() * 1000 - pre["inicio_epoch_ms"]) / 1000.0, 1)
-                       if pre and pre.get("inicio_epoch_ms") else None}
-            avisar("Caso %d: %d negociaciones cerradas (%.0f s): pidiendo la recomendacion al LLM ..." % (
-                n, d["n_vistas"], d["segundos_desde_lanzamiento"]))
+            resumen, disparo = mi.armar_disparo(caso, dir_caso, negs, d, ctx, vigente, pre)
+            disparo["corrida"] = i + 1
+            avisar("Caso %d: mirada %d, %d negociaciones cerradas (%.0f s): pidiendo la recomendacion al LLM ..." % (
+                n, disparo["numero"], d["n_vistas"], d["segundos_desde_lanzamiento"]))
             cliente.pid_java = ctx.get("pid")
-            r = cliente.recomendar(resumen, vigente, contexto={"pipeline": "P3", "caso": n, "disparo": k,
-                                                               "corrida": nombre + "_r01", "nombre": cfg["nombre"]},
-                                   diferir_cierre=True)
+            r = mi.consultar(cfg, caso, cliente, resumen, disparo, nombre + "_r01")
             aplicado = r["llm_deadline_aplicado_ms"]
-            disparo["llm"] = r
             disparo["reinicia"] = aplicado != vigente
-            caso["disparos"].append(disparo)
+            disparo["accion"] = "reinicio" if aplicado != vigente else "sin_cambio"
+            siguiente = mi.decidir_siguiente(cfg, caso, disparo, "reinicio" if aplicado != vigente else None)
             estado_disparo["aplicado"] = aplicado
             _guardar(dir_caso, caso)
             if aplicado == vigente:                  # JADE sigue igual: no hay apuro, se cierra ya
                 cerrar_medicion()
             avisar("Caso %d: LLM -> %s ms%s (latencia %.1f s): %s" % (
                 n, aplicado, " (RESPALDO: %s)" % r["llm_motivo_respaldo"] if r["llm_uso_respaldo"] else "",
-                r["llm_latencia_ms"] / 1000.0, "se reinicia" if aplicado != vigente else "sin reinicio"))
-            return pl.DETENER if aplicado != vigente else None
+                r["llm_latencia_ms"] / 1000.0, "se reinicia" if aplicado != vigente
+                else "sin reinicio; " + mi.texto_siguiente(caso, disparo)))
+            return pl.DETENER if aplicado != vigente else siguiente
 
         avisar("Caso %d: corrida %s con deadline %d ms (sin tope)%s ..." % (
-            n, nombre + "_r01", vigente, ", disparo en N = %d" % cfg["n_efectivo"] if vigilar else ", sin disparo"))
+            n, nombre + "_r01", vigente, ", primera mirada en %d" % primera if vigilar else ", sin miradas"))
         r = lanzador.correr(nombre, cfg["escenario_archivo"], {"deadline_ms": vigente}, dir_caso / ("jade_" + sufijo),
-                            tope_negociacion_min=None, n_disparo=cfg["n_efectivo"] if vigilar else None,
+                            tope_negociacion_min=None, n_disparo=primera if vigilar else None,
                             al_disparar=al_disparar if vigilar else None, al_lanzar=cerrar_medicion)
         r["deadline_pedido_ms"] = vigente
         r["vigilada"] = vigilar
@@ -380,8 +379,8 @@ def ejecutar_caso(cfg, n, dir_caso, lanzador, cliente, avisar=print):
     hubo_reinicio = len(caso["corridas"]) > 1
     if not caso["disparos"]:
         if final["estado"] in pl.ESTADOS_CON_PLAN:
-            return cerrar("sin_disparo", "la corrida cerro %s negociaciones, menos que N = %d" % (
-                (final.get("plan") or {}).get("negociaciones_total"), cfg["n_efectivo"]))
+            return cerrar("sin_disparo", "la corrida cerro %s negociaciones y la primera mirada era en %d" % (
+                (final.get("plan") or {}).get("negociaciones_total"), primera))
         return cerrar("inicial_fallida", "%s: %s" % (final["estado"], final.get("motivo")))
     if final["estado"] not in pl.ESTADOS_CON_PLAN or final["plan"] is None:
         return cerrar("reinicio_fallida" if hubo_reinicio else "inicial_fallida",
@@ -396,14 +395,16 @@ def ejecutar_caso(cfg, n, dir_caso, lanzador, cliente, avisar=print):
         return cerrar("reinicio")
     ultimo = caso["disparos"][-1]
     if ultimo.get("reinicia"):                      # pidio detener, pero la corrida termino sola antes
+        ultimo["accion"] = "cambio_tarde"
+        caso["fin_miradas"]["motivo"] = "corrida_termino"
         return cerrar("sin_reinicio", "el LLM cambio el deadline pero la corrida termino antes de detenerla")
-    if ultimo["llm"]["llm_uso_respaldo"]:
+    if all(x["llm"]["llm_uso_respaldo"] for x in caso["disparos"]):
         return cerrar("sin_reinicio_respaldo", ultimo["llm"]["llm_motivo_respaldo"])
     return cerrar("sin_reinicio")
 
 
 def _resumir_caso(caso):
-    """Campos planos del caso: plan final, deadline final, lo descartado y el LLM del primer disparo."""
+    """Campos planos del caso: plan final, deadline final y lo descartado."""
     corridas = caso.get("corridas") or []
     final = corridas[-1] if corridas else {}
     detenidas = [c for c in corridas if c.get("estado") == "detenida"]
@@ -432,10 +433,8 @@ def _resumir_caso(caso):
 # ───────────────────────── salidas ─────────────────────────
 
 COLUMNAS_CSV = [
-    "caso", "categoria", "motivo", "hubo_reinicio", "deadline_inicial_ms", "n_disparo", "disparo_n_vistas",
-    "disparo_negociaciones_leidas", "disparo_s", "llm_modelo", "llm_plantilla_version", "llm_recomendacion",
-    "llm_deadline_aplicado_ms", "llm_uso_respaldo", "llm_motivo_respaldo", "llm_n_intentos", "llm_latencia_ms",
-    "llm_reintentos_api", "llm_reintentos_api_espera_s",
+    "caso", "categoria", "motivo", "hubo_reinicio", "deadline_inicial_ms", "disparo_n_vistas",
+    "disparo_negociaciones_leidas", "disparo_s"] + mi.COLUMNAS_LLM + [
     "precalentamiento_ms", "precalentado", "descartado_s", "descartado_negociaciones", "puertos_libres",
     "deadline_final_ms", "etiqueta_final", "estado_final", "toneladas_final", "solapes_final", "valida_final",
     "configuracion_ok", "caso_s", "carpeta_final",
@@ -443,8 +442,8 @@ COLUMNAS_CSV = [
 
 
 def fila_caso(caso):
+    """disparo_*: la primera mirada; columnas del LLM: miradas.campos_llm."""
     d = (caso.get("disparos") or [{}])[0]
-    r = d.get("llm") or {}
     pre = caso.get("precalentamiento") or {}
     pf, des = caso.get("plan_final") or {}, caso.get("descartado") or {}
     corridas = caso.get("corridas") or []
@@ -453,14 +452,9 @@ def fila_caso(caso):
     return {
         "caso": caso.get("caso"), "categoria": caso.get("categoria"), "motivo": caso.get("motivo"),
         "hubo_reinicio": caso.get("hubo_reinicio"), "deadline_inicial_ms": caso.get("deadline_inicial_ms"),
-        "n_disparo": caso.get("n_disparo"), "disparo_n_vistas": d.get("n_vistas"),
+        "disparo_n_vistas": d.get("n_vistas"),
         "disparo_negociaciones_leidas": d.get("negociaciones_leidas"), "disparo_s": d.get("segundos_desde_lanzamiento"),
-        "llm_modelo": r.get("llm_modelo"), "llm_plantilla_version": r.get("llm_plantilla_version"),
-        "llm_recomendacion": r.get("llm_recomendacion"), "llm_deadline_aplicado_ms": r.get("llm_deadline_aplicado_ms"),
-        "llm_uso_respaldo": r.get("llm_uso_respaldo"), "llm_motivo_respaldo": r.get("llm_motivo_respaldo"),
-        "llm_n_intentos": r.get("llm_n_intentos"), "llm_latencia_ms": r.get("llm_latencia_ms"),
-        "llm_reintentos_api": r.get("llm_reintentos_api"),
-        "llm_reintentos_api_espera_s": r.get("llm_reintentos_api_espera_s"),
+        **mi.campos_llm(caso),
         "precalentamiento_ms": pre.get("tiempo_ms"), "precalentado": pre.get("precalentado"),
         "descartado_s": des.get("segundos"), "descartado_negociaciones": des.get("negociaciones"),
         "puertos_libres": (all(puertos) if puertos and None not in puertos else None) if puertos else None,
@@ -474,13 +468,7 @@ def fila_caso(caso):
 
 
 def escribir_csv(ruta, casos):
-    tmp = Path(str(ruta) + ".tmp")
-    with open(tmp, "w", encoding="utf-8", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=COLUMNAS_CSV)
-        w.writeheader()
-        for c in casos:
-            w.writerow({k: ("" if v is None else v) for k, v in fila_caso(c).items()})
-    os.replace(tmp, ruta)
+    mi.escribir_filas(ruta, COLUMNAS_CSV, [fila_caso(c) for c in casos])
 
 
 def _f(v, fmt="%s"):
@@ -490,18 +478,20 @@ def _f(v, fmt="%s"):
 def tabla_md(cfg, casos):
     filas = [fila_caso(c) for c in casos]
     l = ["# P3 · %s · escenario %s" % (cfg["nombre"], cfg["escenario_corto"]), "",
-         "- Deadline inicial: %d ms; tope de la negociacion: ninguno (null); disparo al cerrar N = %d "
-         "negociaciones; maximo %d reinicio(s)." % (cfg["deadline_inicial"], cfg["n_efectivo"], cfg["max_reinicios"]),
+         "- Deadline inicial: %d ms; tope de la negociacion: ninguno (null); el LLM decide cuando "
+         "mirar (maximo %d consultas por caso, contada la primera); un solo cambio, con reinicio." % (
+             cfg["deadline_inicial"], cfg["max_consultas"]),
          "- Modelo `%s` (temperatura %s, semilla %s), plantilla %s (%s); techo %d ms; %d intentos antes del respaldo."
          % (cfg["modelo"], cfg["temperatura"], cfg["semilla"], cfg["plantilla_version"],
             os.path.basename(cfg["plantilla_ruta"]), cfg["techo_ms"], cfg["intentos"]),
-         "- El plan de P3 es el de la ultima corrida. Valida = `corrida_valida` y 0 solapes por pala.", "",
-         "| caso | categoria | disparo (neg.) | deadline LLM (ms) | respaldo | reinicio | descartado | "
+         "- El plan de P3 es el de la ultima corrida. Valida = `corrida_valida` y 0 solapes por pala.",
+         "- Deadline LLM: el de la ultima mirada. Latencia LLM: suma de todas las consultas.", "",
+         "| caso | categoria | miradas (neg.) | fin de las miradas | deadline LLM (ms) | respaldo | reinicio | descartado | "
          "puertos libres | deadline final | t final | solapes | valida | latencia LLM (s) | caso (min) |",
-         "|---:|---|---:|---:|:---:|:---:|---|:---:|---:|---:|---:|:---:|---:|---:|"]
+         "|---:|---|---|---|---:|:---:|:---:|---|:---:|---:|---:|---:|:---:|---:|---:|"]
     for f in filas:
-        l.append("| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |" % (
-            f["caso"], _f(f["categoria"]), _f(f["disparo_n_vistas"]), _f(f["llm_deadline_aplicado_ms"]),
+        l.append("| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |" % (
+            f["caso"], _f(f["categoria"]), _f(f["miradas_en"]), _f(f["fin_miradas"]), _f(f["llm_deadline_aplicado_ms"]),
             "si" if f["llm_uso_respaldo"] else ("no" if f["llm_modelo"] else "—"),
             "si" if f["hubo_reinicio"] else "no",
             "%s s, %s neg." % (_f(f["descartado_s"]), _f(f["descartado_negociaciones"])) if f["hubo_reinicio"] else "—",
@@ -516,6 +506,7 @@ def tabla_md(cfg, casos):
 
 def escribir_salidas(dir_p3, cfg, casos):
     escribir_csv(Path(dir_p3) / "p3_casos.csv", casos)
+    mi.escribir_miradas(Path(dir_p3) / "p3_miradas.csv", casos)
     tmp = Path(dir_p3) / "p3_tabla.md.tmp"
     tmp.write_text(tabla_md(cfg, casos), encoding="utf-8")
     os.replace(tmp, Path(dir_p3) / "p3_tabla.md")
@@ -567,9 +558,9 @@ def ejecutar_p3(config=None, *, lanzador=None, fabrica_cliente=None, avisar=prin
     cliente = fabrica_cliente(cfg)
     if cfg["proveedor"] == "gemini":
         cliente.info_modelo()            # el modelo existe y responde (ErrorAPILLM -> se detiene)
-    avisar("P3 %s: %d caso(s), escenario %s, deadline inicial %d ms, N = %d, maximo %d reinicio(s), modelo %s, "
+    avisar("P3 %s: %d caso(s), escenario %s, deadline inicial %d ms, maximo %d consultas, un reinicio, modelo %s, "
            "plantilla %s. Carpeta: %s" % (cfg["nombre"], cfg["repeticiones"], cfg["escenario_corto"],
-                                          cfg["deadline_inicial"], cfg["n_efectivo"], cfg["max_reinicios"],
+                                          cfg["deadline_inicial"], cfg["max_consultas"],
                                           cfg["modelo"], cfg["plantilla_version"], dir_p3))
     casos, detenido = [], False
     try:
@@ -607,8 +598,9 @@ def simular(config=None, avisar=print):
                cfg["escenario_corto"], cfg["escenario_archivo"], esc["palas"], esc["camiones"], esc["fuente"],
                cfg["deadline_inicial"], "sin limite" if cfg["tiempo_maximo_por_corrida_min"] is None
                else "%g min" % cfg["tiempo_maximo_por_corrida_min"]))
-    avisar("Disparo: al cerrar N = %d negociaciones (orden del archivo); maximo %d reinicio(s); puertos %s"
-           % (cfg["n_efectivo"], cfg["max_reinicios"], ", ".join(str(p) for p in pl.PUERTOS_JADE)))
+    avisar("Miradas: el LLM decide cuando (minimo %d negociaciones cerradas; si falla la primera consulta, en %d); "
+           "maximo %d consultas por caso, contada la primera; un solo reinicio; puertos %s"
+           % (cl.MINIMO_MIRADA, cfg["primera_mirada_respaldo"], cfg["max_consultas"], ", ".join(str(p) for p in pl.PUERTOS_JADE)))
     avisar("LLM: %s en %s (temperatura %s, semilla %s, keep_alive %s, num_ctx %s); plantilla %s (%s); techo %d ms; "
            "%d intentos; precalentar %s" % (cfg["modelo"], cfg["url"], cfg["temperatura"], cfg["semilla"],
                                             cfg["keep_alive"], cfg["num_ctx"], cfg["plantilla_version"],
@@ -618,9 +610,8 @@ def simular(config=None, avisar=print):
     for n in range(1, cfg["repeticiones"] + 1):
         ets = etiquetas(cfg, n)
         plan.append({"caso": n, "corridas": ets})
-        avisar("  caso %d: corridas/%s (deadline %d, disparo en N = %d)  ->  LLM  ->  si cambia: se detiene y "
-               "corridas/%s (deadline del LLM, sin disparo)" % (n, ets[0], cfg["deadline_inicial"], cfg["n_efectivo"],
-                                                               ets[1]))
+        avisar("  caso %d: LLM (cuando mirar)  ->  corridas/%s (deadline %d, miradas del LLM)  ->  si cambia: se "
+               "detiene y corridas/%s (deadline del LLM, sin miradas)" % (n, ets[0], cfg["deadline_inicial"], ets[1]))
     avisar("Duracion: sin reinicio, 1 corrida (~25 min en pequeno con 5000 ms); con reinicio, unos minutos "
            "descartados + 1 corrida con el deadline del LLM (49 min con 8000 ms en pequeno, bitacora E27).")
     return plan
@@ -632,21 +623,21 @@ def main(argv=None):
             flujo.reconfigure(errors="replace")
         except (AttributeError, ValueError):
             pass
-    p = argparse.ArgumentParser(description="Pipeline P3: corrida -> al cerrar N negociaciones el LLM recomienda "
-                                            "el deadline -> si cambia, reinicio con el nuevo deadline.")
+    p = argparse.ArgumentParser(description="Pipeline P3: el LLM decide cuando mirar la corrida; la primera "
+                                            "vez que cambia el deadline, reinicio con ese deadline fijo.")
     p.add_argument("--config", help="JSON con la configuracion (claves de DEFECTOS); las opciones la sobrescriben")
     p.add_argument("--escenario", help="pequeno, mediano, grande o un .owl")
     p.add_argument("--deadline", type=int, dest="deadline_inicial", help="deadline inicial en ms (defecto 5000)")
-    p.add_argument("--n", type=int, dest="n_disparo", help="N del disparador (defecto 40 / 150 / 400)")
-    p.add_argument("--max-reinicios", type=int, dest="max_reinicios", help="defecto 1")
+    p.add_argument("--max-consultas", type=int, dest="max_consultas",
+                   help="tope de llamadas al LLM por caso, contada la primera (defecto 10)")
     p.add_argument("--repeticiones", type=int)
     p.add_argument("--nombre")
     p.add_argument("--modelo", help="modelo de Ollama (defecto %s)" % MODELO_POR_DEFECTO)
-    p.add_argument("--plantilla", help="ruta de la plantilla del prompt (defecto: la vigente)")
+    p.add_argument("--plantilla", help="ruta de la plantilla del prompt (defecto: la de la Fase 2)")
     p.add_argument("--salida", help="carpeta de salida (defecto corridas/_p3)")
     p.add_argument("--simular", action="store_true", help="muestra que haria, sin ejecutar nada")
     a = p.parse_args(argv)
-    claves = ("escenario", "deadline_inicial", "n_disparo", "max_reinicios", "repeticiones", "nombre", "modelo",
+    claves = ("escenario", "deadline_inicial", "max_consultas", "repeticiones", "nombre", "modelo",
               "plantilla", "salida")
     try:
         datos = {}
