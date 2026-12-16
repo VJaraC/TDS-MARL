@@ -25,8 +25,8 @@ API de Ollama (verificada en docs.ollama.com el 2026-12-01; ver llm/BITACORA.md,
 
 VALIDACION (en cada intento)
   - JSON bien formado con "deadline_ms" entero (true/false y 6500.0 no son enteros);
-  - deadline_ms en [2001, techo]. El minimo 2001 es fijo: con 2000 ms o menos cambia
-    como elige el camion, que responde cuando faltan 2000 ms (TruckAgent.java:231, H24).
+  - deadline_ms en [1, techo]. Desde X8a (2026-12-16) el minimo es 1; antes era 2001, porque con 2000 ms
+    o menos cambia como elige el camion, que responde cuando faltan 2000 ms (TruckAgent.java:231, H24).
     El techo (defecto 15000 ms) es un seguro configurable.
   - avisos en llm_avisos, sin rechazar: valor sobre 8000 ms (la reserva provisoria de
     descarga dura 8 s fijos, ReservasDescarga.java:29); y techo >= 17000 ms con el tope
@@ -34,9 +34,11 @@ VALIDACION (en cada intento)
   - hasta 3 intentos en total; cada reintento agrega al prompt el motivo del rechazo
     (plantillas/reintento_deadline.txt), porque con temperatura 0 el mismo prompt
     daria la misma respuesta. Se registra el prompt de cada intento.
-  - si los 3 fallan: respaldo = se mantiene el deadline actual y se registra el motivo.
+  - si los 3 fallan: respaldo = se mantiene el deadline actual y se registra el motivo. Si el actual es menor
+    que 2001 (UMBRAL_RESPALDO_MS), se aplica 5000 (RESPALDO_MS). En los dos casos llm_origen_deadline =
+    "respaldo, no LLM" y llm_recomendacion = null: no cuenta como acierto del LLM.
   llm_recomendacion = valor propuesto por el modelo si fue valido (si no, null);
-  llm_deadline_aplicado_ms = el valor que se aplica (el recomendado o el actual).
+  llm_deadline_aplicado_ms = el valor que se aplica (el recomendado o el del respaldo).
 
 LATENCIA: desde que se arma el prompt hasta que la respuesta queda validada
   (llm_latencia_ms). La consulta de version/digest, la linea base de la GPU (1 s) y
@@ -75,8 +77,12 @@ import urllib.request
 from llm import medicion_costo as mc
 from llm import resumen_logs as rl
 
-MINIMO_MS = 2001
+MINIMO_MS = 1                    # X8a (antes 2001)
 TECHO_MS = 15000
+UMBRAL_RESPALDO_MS = 2001        # respaldo con el deadline vigente bajo este valor: se aplica RESPALDO_MS
+RESPALDO_MS = 5000               # el defecto del codigo Java
+ORIGEN_LLM = "LLM"               # llm_origen_deadline
+ORIGEN_RESPALDO = "respaldo, no LLM"
 AVISO_RESERVA_MS = 8000
 TECHO_AVISO_TOPE_MS = 17000
 TOPE_DEFECTO_MIN = 90.0          # el defecto del codigo Java (ParametrosSimulador.java:212)
@@ -85,7 +91,9 @@ NUM_CTX = 4096                   # options.num_ctx por defecto (ver ClienteOllam
 VERSION_REGISTRO = 1
 
 DIR_PLANTILLAS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "plantillas")
-PLANTILLA = os.path.join(DIR_PLANTILLAS, "prompt_deadline.txt")
+PLANTILLA = os.path.join(DIR_PLANTILLAS, "prompt_deadline.txt")                     # v4: P2 y P3
+PLANTILLA_FINAL = os.path.join(DIR_PLANTILLAS, "prompt_final_sin_pista.txt")
+PLANTILLA_P1 = PLANTILLA_FINAL     # la de P1 y exploratorias/evaluar_offline.py (vigente desde 2026-12-16)
 PLANTILLA_REINTENTO = os.path.join(DIR_PLANTILLAS, "reintento_deadline.txt")
 
 ESQUEMA_RESPUESTA = {
@@ -142,7 +150,8 @@ class ErrorAPILLM(RuntimeError):
 
 
 def leer_version_plantilla(ruta):
-    """Version de la plantilla segun su primera linea de comentario ("# BORRADOR v2 (...)" -> "v2").
+    """Version de la plantilla segun sus comentarios: "# VERSION: nombre" -> "nombre", o el primer vN
+    ("# BORRADOR v2 (...)" -> "v2").
 
     None si la plantilla no declara version. Se guarda en el registro (llm_plantilla_version)
     para saber con que prompt se hizo cada llamada.
@@ -151,6 +160,9 @@ def leer_version_plantilla(ruta):
         for linea in f:
             if not linea.startswith("#"):
                 break
+            m = re.match(r"#\s*VERSION:\s*(\S+)", linea)
+            if m:
+                return m.group(1)
             m = re.search(r"\bv(\d+)\b", linea)
             if m:
                 return "v" + m.group(1)
@@ -182,6 +194,12 @@ def validar(texto, techo_ms=TECHO_MS, minimo_ms=MINIMO_MS):
     if v > techo_ms:
         return v, just, SOBRE_TECHO, "deadline_ms = %d esta sobre el maximo permitido (%d ms)" % (v, techo_ms)
     return v, just, None, None
+
+
+def deadline_de_respaldo(deadline_actual, techo_ms=TECHO_MS):
+    """Deadline que se aplica si el LLM falla todos los intentos: el vigente o, si es menor que
+    UMBRAL_RESPALDO_MS, RESPALDO_MS (sin pasar el techo configurado)."""
+    return min(RESPALDO_MS, techo_ms) if deadline_actual < UMBRAL_RESPALDO_MS else deadline_actual
 
 
 def _ms(ns):
@@ -243,7 +261,7 @@ class ClienteLLM:
     """Base: arma el prompt, intenta, valida, aplica el respaldo, mide el costo y registra.
 
     Parametros comunes (todos configurables):
-      techo_ms              maximo aceptado (defecto 15000; el minimo 2001 es fijo)
+      techo_ms              maximo aceptado (defecto 15000; el minimo, 1, es fijo)
       tope_negociacion_min  tope de la negociacion inicial de la corrida (None = sin tope);
                             solo se usa para el aviso de H6. Defecto 90, el del codigo Java:
                             los pipelines deben pasar el valor de configuracion.json
@@ -447,7 +465,9 @@ class ClienteLLM:
             "llm_num_ctx": info.get("llm_num_ctx"),
             "llm_deadline_actual_ms": deadline_actual,
             "llm_recomendacion": recomendado,
-            "llm_deadline_aplicado_ms": deadline_actual if respaldo else recomendado,
+            "llm_deadline_aplicado_ms": deadline_de_respaldo(deadline_actual, self.techo_ms) if respaldo
+            else recomendado,
+            "llm_origen_deadline": ORIGEN_RESPALDO if respaldo else ORIGEN_LLM,
             "llm_justificacion": justificacion,
             "llm_uso_respaldo": respaldo,
             "llm_motivo_respaldo": None if not respaldo else "los %d intentos fallaron: %s" % (
@@ -880,7 +900,7 @@ class LLMFalso(ClienteLLM):
 
     latencia_s   espera simulada por intento
     fallas       secuencia por intento de CADA llamada a recomendar (se reinicia en cada llamada):
-                 None (responde bien), "json_invalido", "bajo_minimo" (2000), "sobre_techo"
+                 None (responde bien), "json_invalido", "bajo_minimo" (0), "sobre_techo"
                  (techo + 1), "tiempo_agotado" (espera min(latencia_s, timeout_s) y falla) o
                  "error_conexion".
     nombre       texto para llm_modelo ("falso:<nombre>"); por defecto el valor o el nombre de la funcion.

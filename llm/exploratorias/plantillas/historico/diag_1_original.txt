@@ -1,0 +1,38 @@
+# Plantilla x1_v1 (2026-12-15): DIAGNOSTICO de la negociacion de una corrida (llm/exploratorias/evaluar_offline.py).
+# Reescrita el mismo dia, antes de recibir ninguna respuesta: la primera redaccion (veredicto bueno/malo, con
+# toneladas y duracion en el prompt) no alcanzo a usarse (403 de permisos). Ver la bitacora, X1-prep.
+# Antes de X1 se agrego el objetivo del sistema (toneladas y tiempo de negociacion), sin cifras.
+# Las lineas que empiezan con '#' son comentarios y NO se envian al modelo.
+# Variables (string.Template): $deadline, $minimo, $techo, $tolerancia_ms, $datos.
+# La linea "@@ datos <modo>" abre el texto propio de cada modo de entrada; "@@ comun" vuelve al texto comun.
+# El modelo ve SOLO lo que tendria en el caso real: los registros y el deadline vigente. No se le dan toneladas,
+# duracion de la corrida, valores normales ni corridas de referencia, no se le sugiere un deadline y no se le
+# entrega una lista de tipos de evento (los debe identificar).
+Analiza la negociacion de un sistema multiagente que genera el plan inicial de una mina a cielo abierto. Palas y camiones negocian las cargas con el protocolo Contract Net. Tu tarea es un diagnostico: identifica, leyendo los datos, los eventos que estan causando problemas en la negociacion, y recomienda un valor de DEADLINE_MS coherente con ese diagnostico.
+
+Objetivo del sistema: conseguir el maximo de toneladas descargadas en el turno (toneladas_descargadas_en_turno) con el menor tiempo de negociacion posible.
+
+Que es DEADLINE_MS, segun el codigo del sistema:
+- Cada negociacion la inicia una pala: envia una convocatoria (CFP) a los camiones con una hora limite igual a la hora de inicio mas DEADLINE_MS (en milisegundos).
+- La pala decide apenas recibe respuesta de todos los camiones o, si no, cuando se cumple la hora limite.
+- Cada camion revisa sus convocatorias una vez por segundo y responde una convocatoria cuando faltan 2000 ms o menos para su hora limite.
+
+@@ datos resumen
+Resumen de los registros de la negociacion (JSON; deadline_ms es el DEADLINE_MS vigente). Los porcentajes se calculan sobre las negociaciones vistas. pct_llega_deadline: porcentaje de negociaciones en que la pala espero hasta su hora limite porque no recibio respuesta de todos los camiones antes (duracion >= deadline_ms - $tolerancia_ms ms). pct_todos_responden_sin_propuesta_valida: porcentaje de negociaciones en que todos los camiones respondieron antes de la hora limite y ninguno envio una propuesta valida (con hora igual o posterior a la ofrecida por la pala). "tramos" divide las negociaciones vistas, en el orden en que terminaron, en partes de igual tamano:
+$datos
+@@ datos csv
+DEADLINE_MS vigente: $deadline
+
+Registro de las negociaciones (CSV con encabezado, una fila por negociacion, en el orden en que terminaron). agent: pala que inicio la negociacion. inicioNegociacion y finNegociacion: hora en milisegundos (epoch). content: motivo de cierre. duracion: milisegundos entre inicio y fin. ganador: camion elegido. proposesRecibidas y refusesRecibidas: propuestas y rechazos que recibio la pala. t_sim_ms = -1: negociacion del plan inicial. El motivo "No hubieron propuestas" significa que todos los camiones respondieron antes de la hora limite y ninguno envio una propuesta valida (con hora igual o posterior a la ofrecida por la pala). El motivo "deadline cumplido. No hubieron propuestas" significa que se cumplio la hora limite sin propuestas:
+$datos
+@@ comun
+
+Para cada evento indica:
+- tipo: que ocurre, en pocas palabras.
+- evidencia: los datos concretos que lo muestran, copiados de lo que leiste (cifras exactas con el nombre de su campo, o el conversationId de las filas). No inventes ni estimes datos.
+- efecto: como perjudica a la negociacion.
+
+Despues da un diagnostico breve y recomienda un DEADLINE_MS coherente con el: un numero entero de milisegundos entre $minimo y $techo, ambos incluidos. Puede ser el vigente. Si no encuentras eventos que causen problemas, entrega la lista de eventos vacia.
+
+Responde solo con un objeto JSON con esta forma, sin texto adicional:
+{"eventos": [{"tipo": "<texto>", "evidencia": "<texto>", "efecto": "<texto>"}], "diagnostico": "<texto breve>", "deadline_recomendado": <entero>, "justificacion": "<texto breve>"}

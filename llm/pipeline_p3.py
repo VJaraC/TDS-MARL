@@ -37,6 +37,8 @@ La corrida detenida no deja carpeta en corridas/ (Java la crea al cerrar el plan
 Categorias:
   reinicio                 el LLM cambio el deadline, se reinicio y la ultima corrida es valida
   sin_reinicio             el LLM devolvio el deadline vigente; la corrida siguio y es valida
+  reinicio_respaldo        el LLM fallo los intentos y el respaldo cambio el deadline (vigente menor que
+                           2001 -> 5000): no cuenta como acierto del LLM
   sin_reinicio_respaldo    el LLM fallo los intentos (respaldo = deadline vigente); la corrida siguio
   sin_disparo              la corrida termino antes de cerrar N negociaciones (no se llamo al LLM)
   inicial_fallida          la primera corrida termino sin resumen_plan.json (sin reinicio de por medio)
@@ -103,16 +105,17 @@ DEFECTOS = {
     "compilar": True,
     **cl.DEFECTOS_PROVEEDOR,             # "proveedor": "ollama" | "gemini" (linea llm-gemini)
 }
-CATEGORIAS = ("reinicio", "sin_reinicio", "sin_reinicio_respaldo", "sin_disparo", "inicial_fallida",
-              "reinicio_fallida", "no_valida", "configuracion_no_verificada", "puertos_ocupados", "interrumpido")
+CATEGORIAS = ("reinicio", "reinicio_respaldo", "sin_reinicio", "sin_reinicio_respaldo", "sin_disparo",
+              "inicial_fallida", "reinicio_fallida", "no_valida", "configuracion_no_verificada", "puertos_ocupados", "interrumpido")
 DESCRIPCION = {
     "reinicio": "el LLM cambio el deadline, se reinicio y la ultima corrida es valida",
+    "reinicio_respaldo": "el LLM fallo los intentos y el reinicio lo pidio el respaldo, no el LLM; corrida valida",
     "sin_reinicio": "el LLM devolvio el deadline vigente; la corrida siguio y es valida",
     "sin_reinicio_respaldo": "el LLM fallo los intentos (respaldo = deadline vigente); la corrida siguio",
     "sin_disparo": "la corrida termino antes de cerrar N negociaciones",
     "inicial_fallida": "la primera corrida termino sin resumen_plan.json",
     "reinicio_fallida": "la corrida reiniciada termino sin resumen_plan.json",
-    "no_valida": "la ultima corrida no es valida (NO VALIDA o con solapes)",
+    "no_valida": "la ultima corrida no es valida (NO VALIDA, con solapes o plan vacio)",
     "configuracion_no_verificada": "configuracion.json o el log no muestran lo pedido",
     "puertos_ocupados": "puertos de JADE ocupados (antes de lanzar o despues de detener)",
     "interrumpido": "Ctrl-C",
@@ -152,7 +155,7 @@ def validar_config_p3(datos):
     except pl.ErrorLote as e:
         errores.append(str(e))
         c["escenario_corto"] = None
-    pl.validar_entero(c, "deadline_inicial", errores, cl.MINIMO_MS)
+    pl.validar_entero(c, "deadline_inicial", errores, 1)
     if c["n_disparo"] is None:
         if c["escenario_corto"] is not None and c["escenario_corto"] not in N_POR_ESCENARIO:
             errores.append("'n_disparo' es obligatorio con un escenario propio (%s)" % c["escenario_corto"])
@@ -391,11 +394,15 @@ def ejecutar_caso(cfg, n, dir_caso, lanzador, cliente, avisar=print):
     if problemas:
         return cerrar("configuracion_no_verificada", " | ".join(problemas))
     if not final["plan"]["valida_p1"]:
-        return cerrar("no_valida", DESCRIPCION["no_valida"])
+        return cerrar("no_valida", pl.motivo_invalidez(final["plan"], DESCRIPCION["no_valida"]))
+    de_respaldo = [x["llm"]["llm_motivo_respaldo"] for x in caso["disparos"]
+                   if x.get("reinicia") and x["llm"]["llm_uso_respaldo"]]      # lo cambio el respaldo, no el LLM
     if hubo_reinicio:
-        return cerrar("reinicio")
+        return cerrar("reinicio_respaldo", de_respaldo[0]) if de_respaldo else cerrar("reinicio")
     ultimo = caso["disparos"][-1]
     if ultimo.get("reinicia"):                      # pidio detener, pero la corrida termino sola antes
+        if de_respaldo:
+            return cerrar("sin_reinicio_respaldo", "%s; la corrida termino antes de detenerla" % de_respaldo[0])
         return cerrar("sin_reinicio", "el LLM cambio el deadline pero la corrida termino antes de detenerla")
     if ultimo["llm"]["llm_uso_respaldo"]:
         return cerrar("sin_reinicio_respaldo", ultimo["llm"]["llm_motivo_respaldo"])
@@ -434,7 +441,8 @@ def _resumir_caso(caso):
 COLUMNAS_CSV = [
     "caso", "categoria", "motivo", "hubo_reinicio", "deadline_inicial_ms", "n_disparo", "disparo_n_vistas",
     "disparo_negociaciones_leidas", "disparo_s", "llm_modelo", "llm_plantilla_version", "llm_recomendacion",
-    "llm_deadline_aplicado_ms", "llm_uso_respaldo", "llm_motivo_respaldo", "llm_n_intentos", "llm_latencia_ms",
+    "llm_deadline_aplicado_ms", "llm_origen_deadline", "llm_uso_respaldo", "llm_motivo_respaldo",
+    "llm_n_intentos", "llm_latencia_ms",
     "llm_reintentos_api", "llm_reintentos_api_espera_s",
     "precalentamiento_ms", "precalentado", "descartado_s", "descartado_negociaciones", "puertos_libres",
     "deadline_final_ms", "etiqueta_final", "estado_final", "toneladas_final", "solapes_final", "valida_final",
@@ -457,6 +465,7 @@ def fila_caso(caso):
         "disparo_negociaciones_leidas": d.get("negociaciones_leidas"), "disparo_s": d.get("segundos_desde_lanzamiento"),
         "llm_modelo": r.get("llm_modelo"), "llm_plantilla_version": r.get("llm_plantilla_version"),
         "llm_recomendacion": r.get("llm_recomendacion"), "llm_deadline_aplicado_ms": r.get("llm_deadline_aplicado_ms"),
+        "llm_origen_deadline": r.get("llm_origen_deadline"),
         "llm_uso_respaldo": r.get("llm_uso_respaldo"), "llm_motivo_respaldo": r.get("llm_motivo_respaldo"),
         "llm_n_intentos": r.get("llm_n_intentos"), "llm_latencia_ms": r.get("llm_latencia_ms"),
         "llm_reintentos_api": r.get("llm_reintentos_api"),
@@ -495,7 +504,7 @@ def tabla_md(cfg, casos):
          "- Modelo `%s` (temperatura %s, semilla %s), plantilla %s (%s); techo %d ms; %d intentos antes del respaldo."
          % (cfg["modelo"], cfg["temperatura"], cfg["semilla"], cfg["plantilla_version"],
             os.path.basename(cfg["plantilla_ruta"]), cfg["techo_ms"], cfg["intentos"]),
-         "- El plan de P3 es el de la ultima corrida. Valida = `corrida_valida` y 0 solapes por pala.", "",
+         "- El plan de P3 es el de la ultima corrida. Valida = `corrida_valida`, 0 solapes por pala y toneladas > 0.", "",
          "| caso | categoria | disparo (neg.) | deadline LLM (ms) | respaldo | reinicio | descartado | "
          "puertos libres | deadline final | t final | solapes | valida | latencia LLM (s) | caso (min) |",
          "|---:|---|---:|---:|:---:|:---:|---|:---:|---:|---:|---:|:---:|---:|---:|"]

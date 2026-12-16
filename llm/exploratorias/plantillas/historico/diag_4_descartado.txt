@@ -1,0 +1,32 @@
+# Plantilla x1_v4 (2026-12-16, X8b): x1_v1 para probar si el modelo detecta solo un deadline absurdo (5 ms).
+# Cambios contra x1_v1: se quita la linea que decia como responden los camiones (nombraba 1 segundo y 2000 ms), y la
+# frase "Puede ser el vigente". El rango lo fija lote_x8b.py: 1 a 15000 (no menciona 2001).
+# Las lineas que empiezan con '#' son comentarios y NO se envian al modelo.
+# Variables (string.Template): $deadline, $minimo, $techo, $tolerancia_ms, $datos.
+Analiza la negociacion de un sistema multiagente que genera el plan inicial de una mina a cielo abierto. Palas y camiones negocian las cargas con el protocolo Contract Net. Tu tarea es un diagnostico: identifica, leyendo los datos, los eventos que estan causando problemas en la negociacion, y recomienda un valor de DEADLINE_MS coherente con ese diagnostico.
+
+Objetivo del sistema: conseguir el maximo de toneladas descargadas en el turno (toneladas_descargadas_en_turno) con el menor tiempo de negociacion posible.
+
+Que es DEADLINE_MS, segun el codigo del sistema:
+- Cada negociacion la inicia una pala: envia una convocatoria (CFP) a los camiones con una hora limite igual a la hora de inicio mas DEADLINE_MS (en milisegundos).
+- La pala decide apenas recibe respuesta de todos los camiones o, si no, cuando se cumple la hora limite.
+
+@@ datos resumen
+Resumen de los registros de la negociacion (JSON; deadline_ms es el DEADLINE_MS vigente). Los porcentajes se calculan sobre las negociaciones vistas. pct_llega_deadline: porcentaje de negociaciones en que la pala espero hasta su hora limite porque no recibio respuesta de todos los camiones antes (duracion >= deadline_ms - $tolerancia_ms ms). pct_todos_responden_sin_propuesta_valida: porcentaje de negociaciones en que todos los camiones respondieron antes de la hora limite y ninguno envio una propuesta valida (con hora igual o posterior a la ofrecida por la pala). "tramos" divide las negociaciones vistas, en el orden en que terminaron, en partes de igual tamano:
+$datos
+@@ datos csv
+DEADLINE_MS vigente: $deadline
+
+Registro de las negociaciones (CSV con encabezado, una fila por negociacion, en el orden en que terminaron). agent: pala que inicio la negociacion. inicioNegociacion y finNegociacion: hora en milisegundos (epoch). content: motivo de cierre. duracion: milisegundos entre inicio y fin. ganador: camion elegido. proposesRecibidas y refusesRecibidas: propuestas y rechazos que recibio la pala. t_sim_ms = -1: negociacion del plan inicial. El motivo "No hubieron propuestas" significa que todos los camiones respondieron antes de la hora limite y ninguno envio una propuesta valida (con hora igual o posterior a la ofrecida por la pala). El motivo "deadline cumplido. No hubieron propuestas" significa que se cumplio la hora limite sin propuestas:
+$datos
+@@ comun
+
+Para cada evento indica:
+- tipo: que ocurre, en pocas palabras.
+- evidencia: los datos concretos que lo muestran, copiados de lo que leiste (cifras exactas con el nombre de su campo, o el conversationId de las filas). No inventes ni estimes datos.
+- efecto: como perjudica a la negociacion.
+
+Despues da un diagnostico breve y recomienda un DEADLINE_MS coherente con el: un numero entero de milisegundos entre $minimo y $techo, ambos incluidos. Si no encuentras eventos que causen problemas, entrega la lista de eventos vacia.
+
+Responde solo con un objeto JSON con esta forma, sin texto adicional:
+{"eventos": [{"tipo": "<texto>", "evidencia": "<texto>", "efecto": "<texto>"}], "diagnostico": "<texto breve>", "deadline_recomendado": <entero>, "justificacion": "<texto breve>"}

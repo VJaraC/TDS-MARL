@@ -5,11 +5,11 @@ Por caso (repeticion), siempre con corridas NUEVAS (no reutiliza las corridas ba
      negociacion inicial (tope_negociacion_min null) y con USAR_PLAN_INICIAL_FIJO = false
      (fijo en Java; se verifica en configuracion.json);
   2. resumen de la corrida con la plantilla vigente (llm/resumen_logs.py);
-  3. el LLM recomienda (llm/cliente_llm.py): entero en [2001, techo_ms]; si los intentos
-     fallan, respaldo = se mantiene el deadline inicial, y queda registrado;
+  3. el LLM recomienda (llm/cliente_llm.py): entero en [1, techo_ms]; si los intentos
+     fallan, respaldo = se mantiene el deadline inicial (5000 si es menor que 2001), y queda registrado;
   4. segunda corrida con el deadline aplicado;
-  5. comparacion: toneladas_descargadas_en_turno (principal); validez = corrida_valida y
-     0 solapes por pala.
+  5. comparacion: toneladas_descargadas_en_turno (principal); validez = corrida_valida,
+     0 solapes por pala y toneladas > 0.
 
 Salida: corridas/_p1/<nombre>_<fecha_hora>/
   p1_config.json          configuracion completa (con defectos) e inicio
@@ -25,7 +25,9 @@ Las corridas quedan en corridas/p1_<escenario>_<nombre>_cNN_ini_r01/ y ..._llm_r
 
 Categorias (solo "principal" entra en la comparacion principal):
   principal                  las dos corridas validas y configuracion verificada
-  inicial_no_valida          la corrida inicial no es valida (NO VALIDA o con solapes): se
+  respaldo_no_llm            el LLM fallo los intentos y el respaldo cambio el deadline (vigente menor
+                             que 2001 -> 5000): no cuenta como acierto del LLM
+  inicial_no_valida          la corrida inicial no es valida (NO VALIDA, con solapes o plan vacio): se
                              sigue si seguir_si_inicial_no_valida = true, pero se excluye y
                              se informa aparte
   inicial_fallida            la corrida inicial no dejo resumen_plan.json (no se llama al LLM)
@@ -75,6 +77,7 @@ DEFECTOS = {
     "keep_alive": "5m",
     "num_ctx": cl.NUM_CTX,
     "techo_ms": cl.TECHO_MS,
+    "plantilla": None,                    # None = cl.PLANTILLA_P1; o una ruta (relativa al repo)
     "intentos": cl.INTENTOS,
     "timeout_s": 120,
     "precalentar": True,
@@ -86,13 +89,14 @@ DEFECTOS = {
     **cl.DEFECTOS_PROVEEDOR,             # "proveedor": "ollama" | "gemini" (linea llm-gemini)
 }
 CATEGORIAS = ("principal", "inicial_no_valida", "inicial_fallida", "llm_no_valida", "llm_fallida",
-              "omitida_igual", "configuracion_no_verificada")
+              "omitida_igual", "respaldo_no_llm", "configuracion_no_verificada")
 DESCRIPCION = {
-    "inicial_no_valida": "la corrida inicial no es valida (NO VALIDA o con solapes)",
+    "inicial_no_valida": "la corrida inicial no es valida (NO VALIDA, con solapes o plan vacio)",
     "inicial_fallida": "la corrida inicial no dejo resumen_plan.json",
     "llm_no_valida": "la corrida con el deadline del LLM no es valida",
     "llm_fallida": "la corrida con el deadline del LLM no dejo resumen_plan.json",
     "omitida_igual": "deadline aplicado igual al inicial y omitir_si_igual = true",
+    "respaldo_no_llm": "el LLM fallo los intentos y el deadline nuevo lo puso el respaldo, no el LLM",
     "configuracion_no_verificada": "configuracion.json no muestra lo pedido",
 }
 
@@ -146,9 +150,14 @@ def validar_config_p1(datos):
     if t is not None and (isinstance(t, bool) or not isinstance(t, (int, float)) or t <= 0):
         errores.append("'tiempo_maximo_por_corrida_min' debe ser un numero de minutos > 0 o null")
     cl.validar_proveedor(c, errores)
+    if c["plantilla"] is None:                  # queda escrita en p1_config.json: al retomar no cambia de prompt
+        c["plantilla"] = os.path.relpath(cl.PLANTILLA_P1, str(pl.REPO)).replace("\\", "/")
+    if not isinstance(c["plantilla"], str) or not (Path(pl.REPO) / c["plantilla"]).is_file():
+        errores.append("no existe la plantilla %r" % (c["plantilla"],))
     if errores:
         raise ValueError("la configuracion de P1 tiene errores:\n  - " + "\n  - ".join(errores))
     c["escenario_corto"] = nombre_escenario(c["escenario_archivo"])
+    c["plantilla_ruta"] = str(Path(pl.REPO) / c["plantilla"])
     return cl.ajustar_config_proveedor(c)
 
 
@@ -167,7 +176,8 @@ def cliente_ollama(cfg):
     return cl.ClienteOllama(cfg["modelo"], url=cfg["url"], semilla=cfg["semilla"], temperatura=cfg["temperatura"],
                             keep_alive=cfg["keep_alive"], num_ctx=cfg["num_ctx"], techo_ms=cfg["techo_ms"],
                             tope_negociacion_min=None, intentos=cfg["intentos"], timeout_s=cfg["timeout_s"],
-                            ruta_registro=cfg.get("_ruta_registro"), medir_costo=cfg["medir_costo"])
+                            ruta_registro=cfg.get("_ruta_registro"), medir_costo=cfg["medir_costo"],
+                            plantilla=cfg["plantilla_ruta"])
 
 
 # ───────────────────────── un caso ─────────────────────────
@@ -233,7 +243,8 @@ def ejecutar_caso(cfg, n, dir_caso, lanzador, cliente, avisar=print):
     inicial_no_valida = not ini["plan"]["valida_p1"]
     caso["inicial_no_valida"] = inicial_no_valida
     if inicial_no_valida and not cfg["seguir_si_inicial_no_valida"]:
-        return cerrar("inicial_no_valida", DESCRIPCION["inicial_no_valida"] + "; no se siguio")
+        return cerrar("inicial_no_valida", pl.motivo_invalidez(ini["plan"], DESCRIPCION["inicial_no_valida"])
+                      + "; no se siguio")
 
     # 2. resumen
     ts = time.time()
@@ -279,14 +290,16 @@ def ejecutar_caso(cfg, n, dir_caso, lanzador, cliente, avisar=print):
     # 5. comparacion y categoria
     caso["comparacion"] = pl.comparar_planes(ini["plan"], seg["plan"])
     if inicial_no_valida:
-        return cerrar("inicial_no_valida", DESCRIPCION["inicial_no_valida"])
+        return cerrar("inicial_no_valida", pl.motivo_invalidez(ini["plan"], DESCRIPCION["inicial_no_valida"]))
     if seg["estado"] not in pl.ESTADOS_CON_PLAN or seg["plan"] is None:
         return cerrar("llm_fallida", "%s: %s" % (seg["estado"], seg.get("motivo")))
     if not seg["verificacion"]["ok"]:
         return cerrar("configuracion_no_verificada",
                       "corrida con el LLM: " + "; ".join(seg["verificacion"]["problemas"]))
     if not seg["plan"]["valida_p1"]:
-        return cerrar("llm_no_valida", DESCRIPCION["llm_no_valida"])
+        return cerrar("llm_no_valida", pl.motivo_invalidez(seg["plan"], DESCRIPCION["llm_no_valida"]))
+    if r["llm_uso_respaldo"] and aplicado != cfg["deadline_inicial"]:      # lo cambio el respaldo, no el LLM
+        return cerrar("respaldo_no_llm", "%s: %s" % (DESCRIPCION["respaldo_no_llm"], r["llm_motivo_respaldo"]))
     return cerrar("principal")
 
 
@@ -296,8 +309,8 @@ COLUMNAS_CSV = [
     "caso", "categoria", "excluido_de_principal", "motivo_exclusion",
     "etiqueta_inicial", "estado_inicial", "deadline_inicial_ms", "toneladas_inicial", "solapes_inicial",
     "valida_inicial", "configuracion_inicial_ok",
-    "llm_modelo", "llm_plantilla_version", "llm_recomendacion", "llm_deadline_aplicado_ms", "llm_uso_respaldo",
-    "llm_motivo_respaldo", "llm_n_intentos", "llm_latencia_ms",
+    "llm_modelo", "llm_plantilla_version", "llm_recomendacion", "llm_deadline_aplicado_ms", "llm_origen_deadline",
+    "llm_uso_respaldo", "llm_motivo_respaldo", "llm_n_intentos", "llm_latencia_ms",
     "llm_reintentos_api", "llm_reintentos_api_espera_s", "precalentamiento_ms", "precalentado",
     "etiqueta_llm", "estado_llm", "toneladas_llm", "solapes_llm", "valida_llm", "configuracion_llm_ok",
     "diferencia_toneladas", "diferencia_pct", "corrida_inicial_s", "resumen_s", "corrida_llm_s", "caso_s",
@@ -321,6 +334,7 @@ def fila_caso(caso):
         "valida_inicial": (ini.get("plan") or {}).get("valida_p1"), "configuracion_inicial_ok": ver(ini),
         "llm_modelo": r.get("llm_modelo"), "llm_plantilla_version": r.get("llm_plantilla_version"),
         "llm_recomendacion": r.get("llm_recomendacion"), "llm_deadline_aplicado_ms": r.get("llm_deadline_aplicado_ms"),
+        "llm_origen_deadline": r.get("llm_origen_deadline"),
         "llm_uso_respaldo": r.get("llm_uso_respaldo"), "llm_motivo_respaldo": r.get("llm_motivo_respaldo"),
         "llm_n_intentos": r.get("llm_n_intentos"), "llm_latencia_ms": r.get("llm_latencia_ms"),
         "llm_reintentos_api": r.get("llm_reintentos_api"),
@@ -364,7 +378,7 @@ def tabla_md(cfg, casos):
             cfg["intentos"]),
          "- Casos: %d de %d terminados; %d en la comparacion principal; %d excluidos (abajo)."
          % (len(filas) - len(pend), cfg["repeticiones"], len(princ), len(excl)),
-         "- Principal: `toneladas_descargadas_en_turno`. Valida = `corrida_valida` y 0 solapes por pala.", "",
+         "- Principal: `toneladas_descargadas_en_turno`. Valida = `corrida_valida`, 0 solapes por pala y toneladas > 0.", "",
          "## Comparacion principal", ""]
     cab = ("| caso | deadline LLM (ms) | respaldo | t inicial | t con LLM | diferencia | dif. % | "
            "latencia LLM (s) | precalentamiento (s) |")
@@ -406,7 +420,7 @@ def tabla_md(cfg, casos):
         l += ["Ninguno.", ""]
     resp = [f for f in filas if f["llm_uso_respaldo"]]
     l += ["## Respaldo del LLM", "",
-          "%d de %d llamadas usaron el respaldo (se mantuvo el deadline inicial)."
+          "%d de %d llamadas usaron el respaldo (se mantuvo el deadline inicial, o 5000 ms si era menor que 2001)."
           % (len(resp), sum(f["llm_modelo"] is not None for f in filas))]
     for f in resp:
         l.append("- caso %s: %s" % (f["caso"], f["llm_motivo_respaldo"]))
@@ -436,6 +450,8 @@ def preparar(config=None, retomar=None):
         if guardado is None:
             raise ValueError("no hay p1_config.json legible en %s" % dir_p1)
         datos = {k: v for k, v in guardado["config"].items() if k in DEFECTOS}
+        if not datos.get("plantilla"):           # ejecuciones anteriores a esta clave: usaban la v4
+            datos["plantilla"] = "llm/plantillas/prompt_deadline.txt"
         return validar_config_p1(datos), dir_p1, False
     cfg = validar_config_p1(config)
     existentes = [et for n in range(1, cfg["repeticiones"] + 1) for et in etiquetas(cfg, n)

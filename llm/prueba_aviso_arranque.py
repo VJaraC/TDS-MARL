@@ -51,7 +51,7 @@ from llm import resumen_logs as rl
 
 MODELO = "qwen3:4b-instruct-2507-q4_K_M"
 CORTES_N = {"pequeno": 40, "mediano": 150, "grande": 400}          # E29
-PLANTILLAS = {"v4": cl.PLANTILLA, "v5": os.path.join(cl.DIR_PLANTILLAS, "prompt_deadline_v5.txt")}
+PLANTILLAS = {"v4": cl.PLANTILLA, "v5": os.path.join(cl.DIR_PLANTILLAS, "historico", "prompt_deadline_v5.txt")}
 CORTE_N, CORTE_100 = "N", "100"
 ESCENARIOS = ("pequeno", "mediano", "grande")
 NOMBRE_ESCENARIO = {"pequeno": "Pequeño", "mediano": "Mediano", "grande": "Grande"}

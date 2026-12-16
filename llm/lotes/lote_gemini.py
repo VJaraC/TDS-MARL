@@ -27,11 +27,13 @@ lscpu, Python y sistema).
 Despues de CADA corrida se revisa (revisar()): configuracion.json (tope null, plan fijo false, NINGUNO,
 git_sucio false, git_commit = el del lote; deadline_cambios vacio salvo en P2) y el log ('[DeadlineEnVivo]
 vigilando'; fuera de P2, sin lineas de cambio y el archivo vigilado sin crear). Ademas se anota su validez:
-negociacion completa (motivo_fin_negociacion = negociacion_completa, corrida_valida) y 0 solapes en cada pala.
+negociacion completa (motivo_fin_negociacion = negociacion_completa, corrida_valida), 0 solapes en cada
+pala y toneladas_descargadas_en_turno > 0 (si es 0: "no valida: plan vacio").
 Una corrida DETENIDA de P3 (la inicial, al reiniciar) se revisa por su log y los puertos.
 Al terminar cada caso se revisa ademas la respuesta del LLM (P1-P3): al menos una llamada y cada deadline
-aplicado entero en [2001, 15000]. El uso del respaldo (3 intentos invalidos -> se mantiene el deadline
-vigente, igual que en qwen3) NO es falla: se registra (respaldos.csv y estado del lote).
+aplicado entero en [1, 15000]. El uso del respaldo (3 intentos invalidos -> se mantiene el deadline
+vigente o, si es menor que 2001, 5000; origen "respaldo, no LLM") NO es falla: se registra
+(respaldos.csv y estado del lote).
 Errores pasajeros de Gemini (429, 408, 5xx, tiempo agotado, conexion): el cliente (llm/cliente_llm.py) repite la
 llamada hasta 3 veces con esperas de 5, 30 y 120 s; cada reintento queda en el llm_registro.json del caso, en
 registro_casos.csv (llm_reintentos_api, llm_reintentos_api_espera_s; llm_latencia_ms los incluye) y en
@@ -46,7 +48,7 @@ al disco apenas termina el caso):
   falla       falla de infraestructura o de control: una corrida de Java se cayo o la corto el seguro de
               tiempo, la API de Gemini no respondio tras los reintentos, se llego al tope de gasto, o la
               revision no calza (commit/arbol cambiados, configuracion.json o log distintos de lo pedido) o el
-              LLM no dio un deadline en [2001, 15000]: el lote SE DETIENE; al retomar este caso se descarta y
+              LLM no dio un deadline en [1, 15000]: el lote SE DETIENE; al retomar este caso se descarta y
               se repite completo.
 Mientras un caso corre existe corridas/_lote_gemini/EN_CURSO.json; si el lote se corta (falla, reinicio de
 Google, VM detenida), ese caso queda a medias.
@@ -131,8 +133,8 @@ FALLA = {"P1": {"inicial_fallida", "llm_fallida", "configuracion_no_verificada"}
                 "interrumpido", "sin_disparo"}}
 COLUMNAS_REGISTRO = ["paso", "vm", "pipeline", "escenario", "caso", "categoria", "llm_modelo", "llm_plantilla_version",
                      "semilla", "deadline_inicial_ms", "n_disparo", "llm_recomendacion", "llm_deadline_aplicado_ms",
-                     "llm_uso_respaldo", "llm_motivo_respaldo", "llm_n_intentos", "llm_latencia_ms",
-                     "llm_reintentos_api", "llm_reintentos_api_espera_s", "disparo_s",
+                     "llm_origen_deadline", "llm_uso_respaldo", "llm_motivo_respaldo", "llm_n_intentos",
+                     "llm_latencia_ms", "llm_reintentos_api", "llm_reintentos_api_espera_s", "disparo_s",
                      "disparo_n_vistas", "cambio_confirmado", "hubo_reinicio", "descartado_s",
                      "descartado_hasta_relanzar_s", "descartado_negociaciones", "deadline_final_ms", "etiqueta",
                      "toneladas", "solapes", "valida", "caso_min", "carpeta_pipeline"]
@@ -303,13 +305,13 @@ def escribir_registro():
 
 
 COLUMNAS_RESPALDO = ["paso", "pipeline", "caso", "disparo", "fecha_utc", "llm_modelo", "deadline_vigente_ms",
-                     "deadline_aplicado_ms", "n_intentos", "rechazos_por_motivo", "motivo", "registro"]
+                     "deadline_aplicado_ms", "origen_deadline", "n_intentos", "rechazos_por_motivo", "motivo", "registro"]
 
 
 def escribir_respaldos():
     """corridas/_lote_gemini/respaldos.csv: una fila por CADA uso del respaldo (los 3 intentos con respuesta
-    invalida -> se mantiene el deadline vigente, igual que en qwen3), leida de los llm_registro.json. Devuelve
-    las filas. Las fallas de la API no estan aqui: detienen el lote."""
+    invalida -> se mantiene el deadline vigente o, si es menor que 2001, 5000), leida de los
+    llm_registro.json. Devuelve las filas. Las fallas de la API no estan aqui: detienen el lote."""
     filas = []
     for paso, pid, d in estado["hechos"]:
         reg = Path(d) / "llm_registro.json"
@@ -323,6 +325,7 @@ def escribir_respaldos():
                           "fecha_utc": ll.get("llm_fecha_utc"), "llm_modelo": ll.get("llm_modelo"),
                           "deadline_vigente_ms": ll.get("llm_deadline_actual_ms"),
                           "deadline_aplicado_ms": ll.get("llm_deadline_aplicado_ms"),
+                          "origen_deadline": ll.get("llm_origen_deadline"),
                           "n_intentos": ll.get("llm_n_intentos"),
                           "rechazos_por_motivo": json.dumps(ll.get("llm_rechazos_por_motivo"), ensure_ascii=False),
                           "motivo": ll.get("llm_motivo_respaldo"), "registro": os.path.relpath(reg, REPO)})
@@ -372,8 +375,9 @@ def informar_respaldos(paso):
     filas = escribir_respaldos()
     propias = [f for f in filas if f["paso"] == paso]
     for f in propias:
-        log("  RESPALDO en %s %s caso %s: deadline vigente %s ms se mantiene; %s"
-            % (paso, f["pipeline"], f["caso"], f["deadline_vigente_ms"], f["motivo"]))
+        log("  RESPALDO en %s %s caso %s: deadline vigente %s ms, aplicado %s ms (%s); %s"
+            % (paso, f["pipeline"], f["caso"], f["deadline_vigente_ms"], f["deadline_aplicado_ms"],
+               f["origen_deadline"], f["motivo"]))
     log("PASO %s: %d uso(s) del respaldo; %d en todo el lote (respaldos.csv)" % (paso, len(propias), len(filas)))
     reint = escribir_reintentos_api()
     propios = [f for f in reint if f["paso"] == paso]
@@ -532,7 +536,7 @@ class LanzadorRevisado(pl.LanzadorJadeVivo):
 
 def validez_corrida(r):
     """{"valida": True/False/None, "texto"}: negociacion completa (corrida_valida y motivo
-    negociacion_completa) y 0 solapes en cada pala. None: la corrida no dejo plan (fallida) o fue detenida
+    negociacion_completa), 0 solapes en cada pala y toneladas > 0 (X8a). None: la corrida no dejo plan (fallida) o fue detenida
     (la inicial de P3 al reiniciar: no se evalua)."""
     if r.get("estado") == "detenida":
         return {"valida": None, "texto": "detenida (no se evalua)"}
@@ -548,7 +552,12 @@ def validez_corrida(r):
         malo.append("solapes en %s" % ", ".join(dp["palas_con_solapes"]))
     elif dp.get("solapes_total") != 0:
         malo.append("solapes_total %s" % dp.get("solapes_total"))
-    return {"valida": not malo, "texto": "valida (negociacion completa, 0 solapes por pala)" if not malo
+    t = dp.get("toneladas_descargadas_en_turno")
+    if dp.get("motivo_no_valida"):
+        malo.append("plan vacio (%s t descargadas en el turno)" % t)
+    elif t is None:
+        malo.append("falta toneladas_descargadas_en_turno")
+    return {"valida": not malo, "texto": "valida (negociacion completa, 0 solapes por pala, toneladas > 0)" if not malo
             else "NO VALIDA: " + "; ".join(malo)}
 
 
@@ -602,7 +611,7 @@ def ejecutar(paso, pid, config, lanzador):
 # ───────────────────────── estado del lote y reanudacion (G2) ─────────────────────────
 
 COLUMNAS_ESTADO = ["paso", "ronda", "vm", "pipeline", "escenario", "resultado", "valido", "inicio_utc", "fin_utc",
-                   "caso_min", "deadline_recomendado_ms", "deadline_aplicado_ms", "uso_respaldo", "n_corridas_java",
+                   "caso_min", "deadline_recomendado_ms", "deadline_aplicado_ms", "uso_respaldo", "origen_deadline", "n_corridas_java",
                    "etiquetas", "categoria", "motivo", "carpeta"]
 TERMINADOS = ("ok", "no_valido")          # al retomar, estos casos NO se repiten
 
@@ -694,7 +703,8 @@ def resumen_llm(carpeta):
             problemas.append("deadline aplicado %r fuera de [%d, %d]" % (v, cll.MINIMO_MS, cll.TECHO_MS))
     junta = lambda k: "|".join("" if ll.get(k) is None else str(ll.get(k)) for ll in llamadas)   # noqa: E731
     return {"n": len(llamadas), "recomendado": junta("llm_recomendacion"), "aplicado": junta("llm_deadline_aplicado_ms"),
-            "respaldo": junta("llm_uso_respaldo"), "problemas": problemas}
+            "respaldo": junta("llm_uso_respaldo"), "origen": junta("llm_origen_deadline"),
+            "problemas": problemas}
 
 
 def carpeta_del_caso(paso, pid):
@@ -740,7 +750,8 @@ def cerrar_caso(paso, pid, conf, inicio, t0, carpeta, error=None):
            "inicio_utc": inicio, "fin_utc": utc(), "caso_min": round((time.time() - t0) / 60.0, 1),
            "deadline_recomendado_ms": llm["recomendado"] if llm else None,
            "deadline_aplicado_ms": llm["aplicado"] if llm else conf.get("deadline_ms"),
-           "uso_respaldo": llm["respaldo"] if llm else None, "n_corridas_java": len(corridas),
+           "uso_respaldo": llm["respaldo"] if llm else None,
+           "origen_deadline": llm["origen"] if llm else None, "n_corridas_java": len(corridas),
            "etiquetas": "|".join(str(c["etiqueta"]) for c in corridas), "categoria": categoria,
            "motivo": "; ".join(problemas + malas) or None,
            "carpeta": os.path.relpath(carpeta, REPO) if carpeta else None}
@@ -760,7 +771,7 @@ def comprobar_previo():
         prob.append("el arbol tiene cambios sin commit")
     if git("diff", "--name-only", COMMIT_JAVA_BASE_P2, "HEAD", "--", "src"):
         prob.append("src/ difiere de %s (Java de base_p2)" % COMMIT_JAVA_BASE_P2)
-    if (cll.TECHO_MS, cll.MINIMO_MS, cll.INTENTOS) != (15000, 2001, 3):
+    if (cll.TECHO_MS, cll.MINIMO_MS, cll.INTENTOS) != (15000, 1, 3):
         prob.append("rango/intentos inesperados: [%s, %s], %s" % (cll.MINIMO_MS, cll.TECHO_MS, cll.INTENTOS))
     if p3.DEFECTOS["max_reinicios"] != 1:
         prob.append("max_reinicios de P3 = %s (se esperaba 1)" % p3.DEFECTOS["max_reinicios"])
@@ -770,6 +781,7 @@ def comprobar_previo():
     version = cll.leer_version_plantilla(cll.PLANTILLA)
     if version != "v4":
         prob.append("plantilla vigente %s, no v4" % version)
+    version = "%s (P2 y P3) y %s (P1)" % (version, cll.leer_version_plantilla(cll.PLANTILLA_P1))
     if not os.environ.get("GOOGLE_CLOUD_PROJECT"):
         prob.append("falta la variable GOOGLE_CLOUD_PROJECT")
     if not os.environ.get("DISPLAY"):
