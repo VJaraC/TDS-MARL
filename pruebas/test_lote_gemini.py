@@ -398,6 +398,49 @@ class Lote(tp.RepoVivo):
         self.assertIn("RESPALDO en r1-P-P1", sal)
         self.assertGreaterEqual(len((self.lote / "respaldos.csv").read_text(encoding="utf-8").splitlines()), 1 + 6)
 
+    def planes_con(self, **deadlines):
+        """Plan del pequeno con otros deadlines: base = deadline_ms; llm = deadline_inicial de P1-P3."""
+        plan_juguete(self.plan, solo=[p for p, _, esc in PASOS if esc == "pequeno"])
+        d = json.loads(self.plan.read_text(encoding="utf-8"))
+        for p in d["pasos"]:
+            k, v = ("deadline_ms", "base") if p["pipeline"] == "base" else ("deadline_inicial", "llm")
+            p["config"][k] = deadlines.get(v, 5000)
+        self.plan.write_text(json.dumps(d), encoding="utf-8")
+
+    def test_x8a_5_ms_inicial_y_respuesta_50(self):
+        self.planes_con(base=5, llm=5)
+        self.valor = 50
+        cod, sal = self.lote_main()
+        self.assertEqual(cod, 0, sal[-3000:])
+        self.assertEqual(set(self.resultados().values()), {"ok"})
+        for p in ("P1", "P2", "P3"):
+            c = self.estado()["casos"]["r1-P-" + p]
+            # P2 y P3: "5|50" y "|LLM", porque la primera consulta no decide el deadline
+            self.assertEqual((c["deadline_aplicado_ms"].split("|")[-1], c["origen_deadline"].split("|")[-1]), ("50", "LLM"))
+
+    def test_x8a_respaldo_a_5000_queda_como_respaldo_no_llm(self):
+        self.planes_con(llm=5)
+        self.valor = 20000
+        cod, sal = self.lote_main()
+        self.assertEqual(cod, 0, sal[-3000:])
+        casos = self.estado()["casos"]
+        for p, cat in (("P1", "respaldo_no_llm"), ("P2", "cambio_respaldo"), ("P3", "reinicio_respaldo")):
+            c = casos["r1-P-" + p]
+            ult = lambda k: c[k].split("|")[-1]   # noqa: E731  (P2 y P3 hacen varias consultas)
+            self.assertEqual((c["categoria"], c["deadline_recomendado_ms"].strip("|"), ult("deadline_aplicado_ms"),
+                              ult("uso_respaldo"), ult("origen_deadline")),
+                             (cat, "", "5000", "True", "respaldo, no LLM"))
+        self.assertGreaterEqual((self.lote / "respaldos.csv").read_text(encoding="utf-8").count("respaldo, no LLM"), 3)
+
+    def test_x8a_plan_vacio_es_no_valido(self):
+        self.planes_con(base=1111)
+        cod, sal = self.lote_main()
+        self.assertEqual(cod, 0, sal[-3000:])                     # se anota y el lote sigue
+        c = self.estado()["casos"]["r1-P-base"]
+        self.assertEqual((c["resultado"], c["valido"]), ("no_valido", False))
+        self.assertIn("NO VALIDA: plan vacio", c["motivo"])
+        self.assertEqual(self.resultados()["r1-P-P1"], "ok")
+
     def test_planes_reales_vm_a_y_vm_b(self):
         lotes = REPO / "llm" / "lotes"
         a = lg.leer_plan(lotes / "plan_lote_gemini_vmA.json")

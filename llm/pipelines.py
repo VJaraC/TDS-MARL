@@ -51,6 +51,7 @@ import correr_lote as cl  # noqa: E402  (despues de ajustar sys.path)
 from llm import resumen_logs as rl  # noqa: E402
 
 ErrorLote = cl.ErrorLote
+MOTIVO_PLAN_VACIO = "no valida: plan vacio"      # toneladas_descargadas_en_turno = 0 (X8a)
 ESTADOS_CON_PLAN = ("OK", "NO VALIDA")      # estados en que la corrida dejo resumen_plan.json
 
 
@@ -200,7 +201,9 @@ def verificar_configuracion(carpeta, deadline_esperado, tope_esperado=None):
 def datos_plan(carpeta):
     """Lo que se compara de resumen_plan.json, o None si no existe.
 
-    valida_p1 = corrida_valida (negociacion completa) Y sin solapes (total y por pala)."""
+    valida_p1 = corrida_valida (negociacion completa) Y sin solapes (total y por pala) Y
+    toneladas_descargadas_en_turno > 0 (X8a: Java da corrida_valida = true con un plan vacio).
+    motivo_no_valida = MOTIVO_PLAN_VACIO si las toneladas son 0; None si no es por eso."""
     d = leer_json(Path(carpeta) / "resumen_plan.json")
     if d is None:
         return None
@@ -208,6 +211,9 @@ def datos_plan(carpeta):
     solapes_total = d.get("solapes_total")
     suma_palas = sum(v for v in por_pala.values() if es_entero(v)) if por_pala else None
     sin_solapes = solapes_total == 0 and (suma_palas in (None, 0))
+    t = d.get("toneladas_descargadas_en_turno")
+    con_toneladas = isinstance(t, (int, float)) and not isinstance(t, bool) and t > 0
+    sin_carga = not con_toneladas and t is not None
     return {"toneladas_descargadas_en_turno": d.get("toneladas_descargadas_en_turno"),
             "toneladas_planificadas_en_turno": d.get("toneladas_planificadas_en_turno"),
             "ciclos_planificados_en_turno": d.get("ciclos_planificados_en_turno"),
@@ -219,7 +225,13 @@ def datos_plan(carpeta):
             "palas_con_solapes": sorted(p for p, v in por_pala.items() if es_entero(v) and v > 0),
             "duracion_negociacion_inicial_ms": d.get("duracion_negociacion_inicial_ms"),
             "negociaciones_total": d.get("negociaciones_total"),
-            "valida_p1": d.get("corrida_valida") is True and sin_solapes}
+            "motivo_no_valida": MOTIVO_PLAN_VACIO if sin_carga else None,
+            "valida_p1": d.get("corrida_valida") is True and sin_solapes and con_toneladas}
+
+
+def motivo_invalidez(plan, descripcion):
+    """Texto para cerrar un caso no valido: el motivo propio del plan (plan vacio) o la descripcion general."""
+    return (plan or {}).get("motivo_no_valida") or descripcion
 
 
 def comparar_planes(inicial, con_llm):

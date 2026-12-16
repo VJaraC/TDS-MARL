@@ -39,6 +39,8 @@ La corrida queda en corridas/p2_<escenario>_<nombre>_cNN_r01/.
 Categorias:
   cambio                   el LLM cambio el deadline una o mas veces, Java aplico todos los cambios y la corrida
                            es valida
+  cambio_respaldo          algun cambio lo puso el respaldo, no el LLM (vigente menor que 2001 -> 5000): no
+                           cuenta como acierto del LLM
   sin_cambio               el LLM mantuvo el deadline vigente; la corrida siguio y es valida
   sin_cambio_respaldo      todas las miradas usaron el respaldo (deadline vigente); la corrida siguio
   sin_disparo              la corrida termino antes de la primera mirada
@@ -90,16 +92,17 @@ DEFECTOS.update({
     "espera_confirmacion_s": 10,          # espera maxima a la linea "cambio aplicado" de Java
     "margen_mezcla_ms": 1000,             # negociaciones que empiezan a menos de esto del cambio: "cerca"
 })
-CATEGORIAS = ("cambio", "sin_cambio", "sin_cambio_respaldo", "sin_disparo", "fallida", "cambio_no_confirmado",
-              "no_valida", "configuracion_no_verificada", "puertos_ocupados", "interrumpido")
+CATEGORIAS = ("cambio", "cambio_respaldo", "sin_cambio", "sin_cambio_respaldo", "sin_disparo", "fallida",
+              "cambio_no_confirmado", "no_valida", "configuracion_no_verificada", "puertos_ocupados", "interrumpido")
 DESCRIPCION = {
     "cambio": "el LLM cambio el deadline, Java aplico todos los cambios en vivo y la corrida es valida",
+    "cambio_respaldo": "algun cambio de deadline lo puso el respaldo, no el LLM; corrida valida",
     "sin_cambio": "el LLM mantuvo el deadline vigente; la corrida siguio y es valida",
     "sin_cambio_respaldo": "todas las miradas usaron el respaldo (deadline vigente); la corrida siguio",
     "sin_disparo": "la corrida termino antes de la primera mirada",
     "fallida": "la corrida termino sin resumen_plan.json",
     "cambio_no_confirmado": "se escribio el cambio pero Java no lo confirmo en el log",
-    "no_valida": "la corrida no es valida (NO VALIDA o con solapes)",
+    "no_valida": "la corrida no es valida (NO VALIDA, con solapes o plan vacio)",
     "configuracion_no_verificada": "configuracion.json no muestra lo pedido",
     "puertos_ocupados": "puertos de JADE ocupados antes de lanzar",
     "interrumpido": "Ctrl-C",
@@ -531,8 +534,12 @@ def ejecutar_caso(cfg, n, dir_caso, lanzador, cliente, avisar=print):
     if r["verificacion"] and not r["verificacion"]["ok"]:
         return cerrar("configuracion_no_verificada", "; ".join(r["verificacion"]["problemas"]))
     if not r["plan"]["valida_p1"]:
-        return cerrar("no_valida", DESCRIPCION["no_valida"])
+        return cerrar("no_valida", pl.motivo_invalidez(r["plan"], DESCRIPCION["no_valida"]))
     if cambios:
+        de_respaldo = [x["llm"]["llm_motivo_respaldo"] for x in caso["disparos"]
+                       if (x.get("cambio") or {}).get("confirmado") and x["llm"]["llm_uso_respaldo"]]
+        if de_respaldo:                             # vigente menor que 2001: lo cambio el respaldo, no el LLM
+            return cerrar("cambio_respaldo", de_respaldo[0])
         return cerrar("cambio")
     if all(x["llm"]["llm_uso_respaldo"] for x in caso["disparos"]):
         return cerrar("sin_cambio_respaldo", caso["disparos"][-1]["llm"]["llm_motivo_respaldo"])
@@ -625,7 +632,7 @@ def tabla_md(cfg, casos):
          "- Modelo `%s` (temperatura %s, semilla %s), plantilla %s (%s); techo %d ms; %d intentos antes del respaldo."
          % (cfg["modelo"], cfg["temperatura"], cfg["semilla"], cfg["plantilla_version"],
             os.path.basename(cfg["plantilla_ruta"]), cfg["techo_ms"], cfg["intentos"]),
-         "- Valida = `corrida_valida` y 0 solapes por pala. \"Abiertas\": negociaciones en curso al aplicar el "
+         "- Valida = `corrida_valida`, 0 solapes por pala y toneladas > 0. \"Abiertas\": negociaciones en curso al aplicar el "
          "cambio (terminan con el valor viejo). \"Mezcladas\": empezaron a menos de %d ms del cambio y usaron dos "
          "valores." % cfg["margen_mezcla_ms"],
          "- Deadlines: el inicial y los que Java aplico. Latencia LLM: suma de todas las consultas.", "",

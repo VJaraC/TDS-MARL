@@ -41,6 +41,8 @@ La corrida detenida no deja carpeta en corridas/ (Java la crea al cerrar el plan
 Categorias:
   reinicio                 el LLM cambio el deadline, se reinicio y la ultima corrida es valida
   sin_reinicio             el LLM mantuvo el deadline vigente; la corrida siguio y es valida
+  reinicio_respaldo        el reinicio lo pidio el respaldo, no el LLM (vigente menor que 2001 -> 5000): no
+                           cuenta como acierto del LLM
   sin_reinicio_respaldo    todas las miradas usaron el respaldo (deadline vigente); la corrida siguio
   sin_disparo              la corrida termino antes de la primera mirada
   inicial_fallida          la primera corrida termino sin resumen_plan.json (sin reinicio de por medio)
@@ -115,16 +117,17 @@ DEFECTOS = {
 }
 # Regla del sistema que se le dice al LLM en las miradas de P3 ($regla_cambio); en P2 la variable queda vacia.
 REGLA_REINICIO = (" Si cambias el deadline, la corrida se reinicia con ese valor fijo y no habra mas miradas.")
-CATEGORIAS = ("reinicio", "sin_reinicio", "sin_reinicio_respaldo", "sin_disparo", "inicial_fallida",
-              "reinicio_fallida", "no_valida", "configuracion_no_verificada", "puertos_ocupados", "interrumpido")
+CATEGORIAS = ("reinicio", "reinicio_respaldo", "sin_reinicio", "sin_reinicio_respaldo", "sin_disparo",
+              "inicial_fallida", "reinicio_fallida", "no_valida", "configuracion_no_verificada", "puertos_ocupados", "interrumpido")
 DESCRIPCION = {
     "reinicio": "el LLM cambio el deadline, se reinicio y la ultima corrida es valida",
+    "reinicio_respaldo": "el LLM fallo los intentos y el reinicio lo pidio el respaldo, no el LLM; corrida valida",
     "sin_reinicio": "el LLM mantuvo el deadline vigente; la corrida siguio y es valida",
     "sin_reinicio_respaldo": "todas las miradas usaron el respaldo (deadline vigente); la corrida siguio",
     "sin_disparo": "la corrida termino antes de la primera mirada",
     "inicial_fallida": "la primera corrida termino sin resumen_plan.json",
     "reinicio_fallida": "la corrida reiniciada termino sin resumen_plan.json",
-    "no_valida": "la ultima corrida no es valida (NO VALIDA o con solapes)",
+    "no_valida": "la ultima corrida no es valida (NO VALIDA, con solapes o plan vacio)",
     "configuracion_no_verificada": "configuracion.json o el log no muestran lo pedido",
     "puertos_ocupados": "puertos de JADE ocupados (antes de lanzar o despues de detener)",
     "interrumpido": "Ctrl-C",
@@ -180,7 +183,7 @@ def validar_config_p3(datos, reinicia=True):
     except pl.ErrorLote as e:
         errores.append(str(e))
         c["escenario_corto"] = None
-    pl.validar_entero(c, "deadline_inicial", errores, cl.MINIMO_MS)
+    pl.validar_entero(c, "deadline_inicial", errores, 1)
     if c["primera_mirada_respaldo"] is None:
         if c["escenario_corto"] is not None and c["escenario_corto"] not in N_POR_ESCENARIO:
             errores.append("'primera_mirada_respaldo' es obligatorio con un escenario propio (%s)"
@@ -433,13 +436,17 @@ def ejecutar_caso(cfg, n, dir_caso, lanzador, cliente, avisar=print):
     if problemas:
         return cerrar("configuracion_no_verificada", " | ".join(problemas))
     if not final["plan"]["valida_p1"]:
-        return cerrar("no_valida", DESCRIPCION["no_valida"])
+        return cerrar("no_valida", pl.motivo_invalidez(final["plan"], DESCRIPCION["no_valida"]))
+    de_respaldo = [x["llm"]["llm_motivo_respaldo"] for x in caso["disparos"]
+                   if x.get("reinicia") and x["llm"]["llm_uso_respaldo"]]      # lo cambio el respaldo, no el LLM
     if hubo_reinicio:
-        return cerrar("reinicio")
+        return cerrar("reinicio_respaldo", de_respaldo[0]) if de_respaldo else cerrar("reinicio")
     ultimo = caso["disparos"][-1]
     if ultimo.get("reinicia"):                      # pidio detener, pero la corrida termino sola antes
         ultimo["accion"] = "cambio_tarde"
         caso["fin_miradas"]["motivo"] = "corrida_termino"
+        if de_respaldo:
+            return cerrar("sin_reinicio_respaldo", "%s; la corrida termino antes de detenerla" % de_respaldo[0])
         return cerrar("sin_reinicio", "el LLM cambio el deadline pero la corrida termino antes de detenerla")
     if all(x["llm"]["llm_uso_respaldo"] for x in caso["disparos"]):
         return cerrar("sin_reinicio_respaldo", ultimo["llm"]["llm_motivo_respaldo"])
@@ -527,7 +534,7 @@ def tabla_md(cfg, casos):
          "- Modelo `%s` (temperatura %s, semilla %s), plantilla %s (%s); techo %d ms; %d intentos antes del respaldo."
          % (cfg["modelo"], cfg["temperatura"], cfg["semilla"], cfg["plantilla_version"],
             os.path.basename(cfg["plantilla_ruta"]), cfg["techo_ms"], cfg["intentos"]),
-         "- El plan de P3 es el de la ultima corrida. Valida = `corrida_valida` y 0 solapes por pala.",
+         "- El plan de P3 es el de la ultima corrida. Valida = `corrida_valida`, 0 solapes por pala y toneladas > 0.",
          "- Deadline LLM: el de la ultima mirada. Latencia LLM: suma de todas las consultas.", "",
          "| caso | categoria | miradas (neg.) | fin de las miradas | deadline LLM (ms) | respaldo | reinicio | descartado | "
          "puertos libres | deadline final | t final | solapes | valida | latencia LLM (s) | caso (min) |",

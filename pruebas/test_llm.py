@@ -888,7 +888,12 @@ class Validacion(unittest.TestCase):
         casos = [('{"deadline_ms": 6500, "justificacion": "x"}', (6500, "x", None)),
                  ('{"deadline_ms": 2001}', (2001, None, None)),
                  ('{"deadline_ms": 15000, "justificacion": "x"}', (15000, "x", None)),
-                 ('{"deadline_ms": 2000, "justificacion": "x"}', (2000, "x", cl.BAJO_MINIMO)),
+                 ('{"deadline_ms": 1, "justificacion": "x"}', (1, "x", None)),             # X8a: rango [1, 15000]
+                 ('{"deadline_ms": 50, "justificacion": "x"}', (50, "x", None)),
+                 ('{"deadline_ms": 2000, "justificacion": "x"}', (2000, "x", None)),
+                 ('{"deadline_ms": 0, "justificacion": "x"}', (0, "x", cl.BAJO_MINIMO)),
+                 ('{"deadline_ms": -5, "justificacion": "x"}', (-5, "x", cl.BAJO_MINIMO)),
+                 ('{"deadline_ms": 20000, "justificacion": "x"}', (20000, "x", cl.SOBRE_TECHO)),
                  ('{"deadline_ms": 15001, "justificacion": "x"}', (15001, "x", cl.SOBRE_TECHO)),
                  ('{"deadline_ms": 6500.0}', (None, None, cl.NO_ENTERO)),
                  ('{"deadline_ms": "6500"}', (None, None, cl.NO_ENTERO)),
@@ -910,13 +915,13 @@ class Validacion(unittest.TestCase):
         self.assertNotIn("$", p)
         self.assertFalse([l for l in p.splitlines() if l.startswith("#")])
         self.assertIn(rl.serializar(RESUMEN), p)
-        self.assertIn("entre 2001 y 15000", p)
+        self.assertIn("entre 1 y 15000", p)
         self.assertIn("5000 ms", p)
         self.assertIn('"deadline_ms"', p)
         with open(cl.PLANTILLA, encoding="utf-8") as f:
             self.assertIn("BORRADOR v4", f.read())
         c2 = cl.LLMFalso(valor=6000, techo_ms=12000, **SIN_COSTO)
-        self.assertIn("entre 2001 y 12000", c2.armar_prompt(RESUMEN, 5000))
+        self.assertIn("entre 1 y 12000", c2.armar_prompt(RESUMEN, 5000))
 
     def test_plantilla_v4_objetivo_y_definiciones(self):
         p = cl.LLMFalso(valor=6000, **SIN_COSTO).armar_prompt(RESUMEN, 5000)
@@ -991,9 +996,18 @@ class Validacion(unittest.TestCase):
             with self.assertRaises(ValueError):
                 cl.LLMFalso(valor=6000, tolerancia_ms=malo)
 
+    def test_prompt_final_es_la_v4_sin_una_linea(self):
+        v4 = cl.leer_plantilla(cl.PLANTILLA).splitlines()
+        final = cl.leer_plantilla(cl.PLANTILLA_FINAL).splitlines()
+        quitadas = [l for l in v4 if l not in final]
+        self.assertEqual(len(quitadas), 1)
+        self.assertTrue(quitadas[0].startswith("- Cada camion revisa sus convocatorias una vez por segundo"))
+        self.assertEqual([l for l in v4 if l != quitadas[0]], final)
+        self.assertEqual(cl.leer_version_plantilla(cl.PLANTILLA_FINAL), "final_sin_pista")
+
     def test_parametros_invalidos(self):
         with self.assertRaises(ValueError):
-            cl.LLMFalso(valor=6000, techo_ms=2000)
+            cl.LLMFalso(valor=6000, techo_ms=0)
         with self.assertRaises(ValueError):
             cl.LLMFalso(valor=6000, intentos=0)
         with self.assertRaises(ValueError):
@@ -1043,10 +1057,29 @@ class LLMFalsoPruebas(Temporal):
                 self.assertEqual(r[contador], 3)
                 self.assertIn("los 3 intentos fallaron", r["llm_motivo_respaldo"])
                 self.assertEqual([i["valor"] for i in r["llm_intentos"]],
-                                 [2000] * 3 if falla == "bajo_minimo" else [15001] * 3)
+                                 [0] * 3 if falla == "bajo_minimo" else [15001] * 3)
         r = cl.LLMFalso(valor=6000, fallas=["sobre_techo", "bajo_minimo"], **SIN_COSTO).recomendar(RESUMEN, 5000)
         self.assertEqual((r["llm_recomendacion"], r["llm_rechazos_sobre_techo"], r["llm_rechazos_bajo_minimo"]),
                          (6000, 1, 1))
+
+    def test_x8a_respuesta_50_aceptada_y_0_y_20000_rechazadas(self):
+        r = cl.LLMFalso(valor=50, **SIN_COSTO).recomendar(RESUMEN, 5)
+        self.assertEqual((r["llm_recomendacion"], r["llm_deadline_aplicado_ms"], r["llm_uso_respaldo"],
+                          r["llm_origen_deadline"], r["llm_n_intentos"]), (50, 50, False, "LLM", 1))
+        self.assertEqual((r["llm_limites"]["minimo_ms"], r["llm_limites"]["techo_ms"]), (1, 15000))
+        for malo, contador in ((0, "llm_rechazos_bajo_minimo"), (20000, "llm_rechazos_sobre_techo")):
+            with self.subTest(malo=malo):
+                r = cl.LLMFalso(valor=malo, **SIN_COSTO).recomendar(RESUMEN, 5000)
+                self.assertEqual((r["llm_recomendacion"], r[contador], r["llm_n_intentos"]), (None, 3, 3))
+
+    def test_x8a_respaldo_a_5000_si_el_vigente_es_menor_que_2001(self):
+        for vigente, aplicado in ((5, 5000), (2000, 5000), (2001, 2001), (7000, 7000)):
+            with self.subTest(vigente=vigente):
+                r = cl.LLMFalso(valor=20000, **SIN_COSTO).recomendar(RESUMEN, vigente)
+                self.assertEqual((r["llm_deadline_actual_ms"], r["llm_deadline_aplicado_ms"]), (vigente, aplicado))
+                self.assertEqual((r["llm_uso_respaldo"], r["llm_origen_deadline"], r["llm_recomendacion"]),
+                                 (True, "respaldo, no LLM", None))
+        self.assertEqual(cl.deadline_de_respaldo(5, techo_ms=3000), 3000)        # nunca sobre el techo
 
     def test_tiempo_agotado_y_latencia(self):
         c = cl.LLMFalso(valor=6000, latencia_s=0.5, fallas=["tiempo_agotado"], timeout_s=0.1, **SIN_COSTO)
@@ -1177,7 +1210,7 @@ class ClienteOllamaPruebas(unittest.TestCase):
         self.assertEqual(r["llm_tokens_prompt_total"], 1400)
 
     def test_fuera_de_rango_activa_el_respaldo(self):
-        with ServidorOllamaFalso([ok(2000)]) as srv:
+        with ServidorOllamaFalso([ok(0)]) as srv:
             r = self.cliente(srv).recomendar(RESUMEN, 5000)
         self.assertEqual(len(srv.pedidos), 3)
         self.assertEqual((r["llm_uso_respaldo"], r["llm_deadline_aplicado_ms"], r["llm_recomendacion"]),
@@ -1551,7 +1584,7 @@ class ComparacionModelos(Temporal):
         self.assertEqual(p["sonda"]["deadlines_vigentes"], [3000, 5000, 8000])
         self.assertEqual((p["plantilla_version"], p["resumen_version"], p["registros"]), ("v4", 3, registros))
         # Validaciones: deadline fuera de rango, texto invalido, carpeta de registros con archivos.
-        for malo in (["--sonda-deadlines", "2000"], ["--sonda-deadlines", "abc"],
+        for malo in (["--sonda-deadlines", "0"], ["--sonda-deadlines", "abc"],
                      ["--registros", registros]):
             with self.subTest(args=malo), contextlib.redirect_stderr(io.StringIO()), \
                     self.assertRaises(SystemExit):
@@ -1820,6 +1853,7 @@ class AvisoArranque(Temporal):
         v4 = cl.LLMFalso(valor=5000, plantilla=pa.PLANTILLAS["v4"], **SIN_COSTO)
         v5 = cl.LLMFalso(valor=5000, plantilla=pa.PLANTILLAS["v5"], **SIN_COSTO)
         self.assertEqual((v4.version_plantilla, v5.version_plantilla), ("v4", "v5"))
+        self.assertEqual(os.path.basename(os.path.dirname(pa.PLANTILLAS["v5"])), "historico")     # solo E30
         p4, p5 = v4.armar_prompt(resumen, 5000), v5.armar_prompt(resumen, 5000)
         aviso = ("Si motivo_fin_negociacion es 'en_curso', el resumen cubre solo las primeras negociaciones de la "
                  "corrida. Al comienzo suelen concentrarse las negociaciones que llegan al deadline y los DISCONFIRM, "

@@ -23,15 +23,7 @@ from llm import pipeline_p3 as p3  # noqa: E402
 from llm import resumen_logs as rl  # noqa: E402
 from pruebas import test_pipelines as tp  # noqa: E402
 
-# El java falso de test_pipelines lee el archivo del deadline sin capturar errores; el real los captura y reintenta
-# (DeadlineEnVivo.java). En Windows la lectura puede chocar con el renombrar de P2 (la falla intermitente anotada en F2),
-# y aqui hay muchos cambios por corrida: se usa una copia que reintenta en la siguiente vuelta, como el real.
-_LEE = "            texto = open(archivo_dl).read().strip()\n"
-JAVA = tp.JAVA_VIVO.replace(_LEE, "            try:\n"
-                                  "                texto = open(archivo_dl).read().strip()\n"
-                                  "            except OSError:\n"
-                                  "                texto = visto\n")
-assert JAVA != tp.JAVA_VIVO
+JAVA = tp.JAVA_VIVO          # ya reintenta la lectura del archivo del deadline, como DeadlineEnVivo.java
 
 
 VARS = {"consultas_json": '{"maximo":10,"actual":2,"restantes":8}', "regla_cambio": ""}
@@ -50,9 +42,9 @@ class Validacion(unittest.TestCase):
     def test_siguiente(self):
         self.assertEqual(cll.validar_mirada(respuesta(8000, 25), cll.SIGUIENTE), (8000, 25, "porque si", None, None))
         self.assertEqual(cll.validar_mirada(respuesta(8000, None), cll.SIGUIENTE)[:2], (8000, None))
-        self.assertIsNone(self.codigo(respuesta(2001, 10)))
+        self.assertIsNone(self.codigo(respuesta(1, 10)))
         self.assertIsNone(self.codigo(respuesta(15000, 10)))
-        for texto, codigo in ((respuesta(2000, 25), cll.BAJO_MINIMO), (respuesta(15001, 25), cll.SOBRE_TECHO),
+        for texto, codigo in ((respuesta(0, 25), cll.BAJO_MINIMO), (respuesta(15001, 25), cll.SOBRE_TECHO),
                               (respuesta(8000, 9), cll.MIRADA_BAJO_MINIMO), (respuesta(8000, 0), cll.MIRADA_BAJO_MINIMO),
                               (respuesta(8000, -5), cll.MIRADA_BAJO_MINIMO), (respuesta(8000, 10.0), cll.MIRADA_INVALIDA),
                               (respuesta(8000, "20"), cll.MIRADA_INVALIDA), (respuesta(8000, True), cll.MIRADA_INVALIDA),

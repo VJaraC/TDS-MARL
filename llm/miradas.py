@@ -33,11 +33,11 @@ from llm import pipelines as pl
 from llm import resumen_logs as rl
 
 COLUMNAS_LLM = ["entrada_miradas", "ventana_csv", "primera_mirada_en", "consultas", "miradas", "max_consultas", "miradas_en", "fin_miradas", "llm_modelo",
-                "llm_plantilla_version", "llm_recomendacion", "llm_deadline_aplicado_ms", "llm_uso_respaldo",
+                "llm_plantilla_version", "llm_recomendacion", "llm_deadline_aplicado_ms", "llm_origen_deadline", "llm_uso_respaldo",
                 "n_respaldos", "llm_motivo_respaldo", "llm_n_intentos", "llm_latencia_ms", "llm_reintentos_api",
                 "llm_reintentos_api_espera_s"]
 COLUMNAS_MIRADAS = ["caso", "consulta", "tipo", "n_vistas", "negociaciones_leidas", "segundos_desde_lanzamiento",
-                    "deadline_vigente_ms", "llm_recomendacion", "llm_deadline_aplicado_ms", "accion",
+                    "deadline_vigente_ms", "llm_recomendacion", "llm_deadline_aplicado_ms", "llm_origen_deadline", "accion",
                     "llm_volver_a_mirar_en", "llm_volver_a_mirar_aplicado", "proxima_mirada_en", "fin_miradas",
                     "llm_uso_respaldo", "llm_motivo_respaldo", "llm_n_intentos", "llm_latencia_ms",
                     "entrada", "filas_csv", "entrada_caracteres", "llm_tokens_prompt_total",
@@ -218,6 +218,7 @@ def campos_llm(caso):
             "llm_plantilla_version": (caso.get("plantilla") or {}).get("version") if rs else None,
             "llm_recomendacion": ult.get("llm_recomendacion"),
             "llm_deadline_aplicado_ms": ult.get("llm_deadline_aplicado_ms"),
+            "llm_origen_deadline": ult.get("llm_origen_deadline"),
             "llm_uso_respaldo": bool(respaldos) if rs else None, "n_respaldos": len(respaldos) if rs else None,
             "llm_motivo_respaldo": " | ".join("consulta %d: %s" % x for x in respaldos) or None,
             "llm_n_intentos": _total(x.get("llm_n_intentos") for x in rs),

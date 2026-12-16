@@ -645,3 +645,600 @@ Rama `llm-fase2`, desde `20d6a13`, en un worktree aparte. No se lanzó ninguna c
 - **[decisión] Semilla.** La Fase 2 usará **una semilla distinta por ronda, fijada en el plan** (clave `semilla`). El código no cambia: el defecto sigue en 42. Es otra diferencia con la fase 1. Motivo: con semilla fija y el mismo prompt, el modelo tiende a repetir la respuesta, sobre todo en la primera consulta.
 - **No probado con Gemini real:** las plantillas v7 y el modo CSV. La prueba de humo usó la v6.
 - **[ejecutado]** `test_fase2.py`: 28 pruebas OK, sin red.
+
+
+## 2026-12-15 · X0. Exploratoria: línea base SIN LLM con un deadline malo (2001 ms), escenario pequeño (TERMINADA: 2 de 2 válidas)
+
+**Qué.** 2 corridas base, sin LLM, en el pequeño con `DEADLINE_MS = 2001`. Todo lo demás igual que la base del lote Gemini (`r4-P-base`, `r5-P-base`).
+
+**Por qué.** Tener una referencia con un deadline malo a propósito, para comparar con la base de 5000 ms y, más adelante, ver si el LLM corrige un punto de partida malo.
+
+### Respaldo previo (antes de lanzar)
+
+- **[ejecutado]** Paquete del lote Gemini copiado al PC, a `~/tds-exploratorias/`, con `gcloud compute scp`; `sha256sum -c` en el PC: OK, 567 entradas.
+  - `lote_gemini_tds-marl-vm-b_20261215T124527Z.tgz`: `ebbe630d6911802f91cdf8440998ced65f786cb23188de8a782fcfde3868b7db`
+- **[ejecutado]** Rama `llm-gemini` traída con `git bundle create` y clonada en `~/tds-exploratorias/TDS-MARL`. HEAD igual al de la VM: `801525474f1422bb832568b4790e5970dc9f14f7`.
+  - `llm-gemini_8015254.bundle`: `159a3da3128e7093fc9d9c61881bdd825e6927e9cdf193495965f3afeae8a1fb`
+- **[ejecutado]** `llm-gemini` no aparece entre las ramas remotas que conoce la VM (`git branch -avv`, sin hacer fetch).
+- **[ejecutado]** Cada corrida sobrescribe los CSV `datosShovelTrucksPequenoSinRL*.csv` de la raíz. Los que había se copiaron en la VM a `~/resultados_lote/csv_raiz_antes_x0/`.
+
+### Preparación
+
+- **[decisión]** Los archivos de X0 están en `corridas/_x0_2001/` (ignorada por git): el lote exige el árbol limpio antes de cada corrida y en esta etapa no se hacen commits. No se modificó Java ni ningún archivo de `llm/lotes/`.
+  - `plan_x0.json`: pasos `x0-P-2001-1` y `x0-P-2001-2`, pipeline `base`, `pequeno`, `deadline_ms` 2001.
+  - `x0_lote.py`: llama a `llm/lotes/lote_gemini.py` sin modificarlo, con `fijar_lote(corridas/_x0_2001)`.
+  - `lanzar_x0.sh` y `cerrar_x0.sh`: copias de `lanzar_lote_vm.sh` y `cerrar_lote_vm.sh`; solo cambian las rutas y el nombre del paquete (`x0_2001_<vm>_<fecha>.tgz`).
+- **[ejecutado]** SHA-256:
+
+  | Archivo | SHA-256 |
+  |---|---|
+  | `plan_x0.json` | `a95d215cebd290b179c437ee221fa7a83e767a0cc73d726ce924395da88d05fa` |
+  | `x0_lote.py` | `ec5499e7ec5cc392005c1f6f6e7e1d7fc9a21bdb72a4cc7bde7e9fd6fa9d503a` |
+  | `lanzar_x0.sh` | `65533a2544881c1989e4d13fba75b3a1f0233e41cf681f7e18f15dd4ccd362c4` |
+  | `cerrar_x0.sh` | `6105cf56d85932723e22887366fb1d66e3f9cc0e9b6570cc530a7251eba34cd6` |
+  | `llm/lotes/lote_gemini.py` (sin cambios) | `490ca3c0de2af7e9a238d33b1ed9e72e359be51d15f972dd4e179503bf0d9782` |
+
+- **Condiciones:** semilla 42 (`ParametrosSimulador.SEMILLA_ALEATORIA`), plan fijo `false`, `METODO_RESCHEDULING = NINGUNO`, sin tope de negociación, seguro de 120 min por corrida, CPU cada 30 s y actualizaciones automáticas desactivadas. El lote comprueba el plan fijo, el método y el tope en `configuracion.json` al terminar cada corrida.
+- Las carpetas de las corridas quedan, como en el lote, en `corridas/gbase_pequeno_x0d2001r1_c01_r01` y `corridas/gbase_pequeno_x0d2001r2_c01_r01`; el paquete las incluye junto con `corridas/_x0_2001/`.
+
+### Comandos (en la VM, como `Vito`, desde la raíz del repo)
+
+```bash
+xvfb-run -a ~/venv-gemini/bin/python corridas/_x0_2001/x0_lote.py corridas/_x0_2001/plan_x0.json --simular
+bash corridas/_x0_2001/cerrar_x0.sh corridas/_x0_2001/plan_x0.json --en-seco
+bash corridas/_x0_2001/lanzar_x0.sh corridas/_x0_2001/plan_x0.json
+```
+
+### Resultados
+
+- **[ejecutado]** Prueba en seco: "Problemas previos: ninguno". Cierre en seco: paquete correcto. Las corridas existentes no cambiaron (huella de rutas, tamaños y fechas igual antes y después).
+- **[ejecutado]** Lanzada el 15-12 a las 21:21:37 UTC en la sesión tmux `lote`. A los 2 min: Java corriendo con `deadline_ms=2001`, `[DeadlineEnVivo] vigilando` en el log, actualizaciones `disabled` x3 y steal 0.
+- **[supuesto]** Duración: las 5 bases anteriores del pequeño (5000 ms) tardaron 23,6-24,7 min, así que X0 tardaría unos 50 min. No hay corridas previas con 2001 ms; el máximo por el seguro es de unas 4 h.
+- **[deducido]** Con 2001 ms el camión conserva casi la misma ventana para responder: `TruckAgent` responde desde 2000 ms antes del deadline. Con 5000 ms espera unos 3 s antes de ofertar; con 2001 ms, casi nada. Falta ver si eso empeora el plan.
+- **[ejecutado]** Terminó con código 0 a las 21:45:45 UTC (24 min en total, no los 50 supuestos). El cierre empaquetó, dejó las actualizaciones `enabled` x3 y apagó la VM.
+- **[ejecutado]** Paquete copiado al PC; `sha256sum -c`: OK, 62 entradas. Descomprimido en `~/tds-exploratorias/x0_2001/`.
+  - `x0_2001_tds-marl-vm-b_20261215T214545Z.tgz`: `f179d4e6549c0a7adba452ee45585218427149fa7818d43c9abac81b07cc9ee1`
+- **[ejecutado]** Para copiarlo se encendió la VM, se leyeron `FIN`, `lote.log`, `estado_lote.csv` y el final de `consola.log`, y se volvió a apagar (`TERMINATED`).
+
+### Comparación con la base a 5000 ms
+
+Eventos con las definiciones de `llm/exploratorias/eventos.py` (ver X1-prep), sobre la corrida completa. La última columna es el rango de las 7 corridas del pequeño a 5000 ms del lote Gemini (2 base, 4 de P1 y 1 de P2 sin cambio), todas con semilla 42.
+
+| | X0 r1 (2001) | X0 r2 (2001) | Base r4 (5000) | Base r5 (5000) | Rango de 7 a 5000 |
+|---|---|---|---|---|---|
+| Negociación completa / solapes | sí / 0 | sí / 0 | sí / 0 | sí / 0 | sí / 0 |
+| Toneladas descargadas en el turno | 26952 | 26725 | 26125 | 25752 | 25752-28298 |
+| Duración de la negociación (min) | 12,13 | 11,73 | 24,14 | 24,05 | 23,54-24,14 |
+| Mensajes (`mensajes_total`) | 46869 | 45911 | 45586 | 48669 | 45328-48935 |
+| Negociaciones / con ganador | 1522 / 92 | 1495 / 91 | 1483 / 89 | 1592 / 87 | 1477-1599 / 87-97 |
+| Llegan al deadline | 14 (0,9 %) | 11 (0,7 %) | 17 (1,1 %) | 12 (0,8 %) | 11-17 |
+| Sin propuesta válida | 1404 (92,2 %) | 1383 (92,5 %) | 1376 (92,8 %) | 1491 (93,7 %) | 1372-1493 |
+| Reintentos de pala | 1426 (93,7 %) | 1400 (93,6 %) | 1390 (93,7 %) | 1500 (94,2 %) | 1384-1507 |
+| Disconfirm | 14 | 8 | 11 | 7 | 7-11 |
+| Refuse tras request | 11 | 11 | 4 | 5 | 4-6 |
+| Duración mediana de una negociación (ms) | 516,5 | 532 | 3482 | 3602,5 | 3479-3602,5 |
+| Pausa mediana entre negociaciones de una pala (ms) | 1495 | 1476,5 | 532,5 | 411 | 411-533,5 |
+| Minutos-pala en negociaciones sin ganador | 13,28 | 12,99 | 82,59 | 90,63 | 82,59-90,63 |
+
+- **[ejecutado]** Steal 0 en X0 y en el lote.
+- **[ejecutado]** 2001 ms **no resultó un deadline malo** en el pequeño: las dos corridas son válidas, sus toneladas caen dentro del rango de 5000 y la negociación dura la mitad.
+- **[deducido]** No se puede afirmar que 2001 dé más toneladas que 5000: son 2 corridas, y con 5000 la variación es de 2546 t con la misma semilla.
+- **[ejecutado]** La mediana de una negociación baja unos 3000 ms, casi la diferencia entre los deadlines (2999 ms). Calza con lo previsto: se elimina la espera previa, no la ventana para responder.
+- **[deducido]** El tiempo no baja en proporción al deadline. La pala revisa cada 2 s si puede iniciar otra negociación (`TickerBehaviour` de 2000 ms, `ShovelAgent`): duración más pausa suman unos 2 s con 2001, 4 s con 5000 y 6 s con 7000. Es decir, la duración total avanzaría a saltos de 2 s por ciclo.
+- **[ejecutado]** La única diferencia de eventos fuera del rango de 5000 en las dos corridas es `refuse tras request` (11 y 11, contra 4-6). No afectó la validez.
+- **Consecuencia para X1:** X0 no sirve como ejemplo de "deadline malo" en toneladas. El mal uso de tiempo está más bien en los deadlines altos (7000: 36 min, sin más toneladas que el rango de 5000). Falta probar el mediano, que negocia con más carga.
+
+## 2026-12-15 · X1-prep. Diagnóstico offline de la negociación con el LLM (preparación; resultados en X1)
+
+**Qué.** Script que le muestra al LLM los registros de la negociación de una corrida ya hecha, completa o cortada en las primeras N negociaciones, y le pide identificar los eventos que causan problemas, con evidencia, y recomendar un `DEADLINE_MS`. No simula nada. Todo se hizo en el PC, sin conectarse a la VM.
+
+**Por qué.** Ver si el LLM lee bien los datos antes de gastar corridas, y comparar la entrada "resumen" con el CSV de negociaciones completo.
+
+### Cambio de diseño (mismo día, antes de tener respuestas)
+
+- **[decisión del usuario]** La primera versión preguntaba si el deadline fue "bueno" o "malo" y ponía en el prompt las toneladas y la duración de la corrida. Se cambió a un **diagnóstico**. Nunca recibió una respuesta, así que no hay resultados que descartar y la plantilla conserva el nombre `x1_v1`.
+- **[decisión del usuario] La entrada debe ser lo que el LLM tendría en el caso real.** En vivo (P2, P3) no existen las toneladas ni la duración final, y nadie le dice qué es "normal". Con esos datos se mediría otra tarea: juzgar un resultado ya conocido. Por eso:
+  - el prompt no trae toneladas, duración de la corrida, valores de referencia ni un deadline sugerido, y no entrega una lista de tipos de evento;
+  - modo `csv`: el CSV de negociaciones tal cual, más el deadline vigente, que no viene en él;
+  - modo `resumen`: el mismo `resumir()` de P1-P3, con `plan` en `null`, como en vivo (ese bloque trae las toneladas);
+  - las toneladas y la duración reales quedan solo en el CSV de resultados.
+- **[decisión]** Con la corrida completa, `minutos_transcurridos` del resumen va en `null`, porque ahí es la duración real. En los cortes se deja: P2 y P3 lo ven en vivo.
+- **[deducido]** En modo `csv` con la corrida completa el LLM podría deducir la duración restando las horas de las filas. No se borraron, porque el CSV va sin modificar.
+- **[decisión del usuario] Cortes** (`--cortes 20 40 80 completa`): las primeras N filas en el orden del archivo, el orden en que las ve el lector en vivo. El resumen se calcula solo con ellas y dice `en_curso`.
+
+### Datos
+
+- **[ejecutado]** El paquete del lote Gemini se descomprimió en `~/tds-exploratorias/lote_gemini/` (438 archivos). Corridas del pequeño elegidas:
+
+  | Corrida | Deadline | Toneladas en el turno | Duración de la negociación inicial |
+  |---|---|---|---|
+  | `gbase_pequeno_ronda4_c01_r01` | 5000 | 26125 | 24,14 min |
+  | `p3_pequeno_ronda5_c01_rei_r01` | 7000 | 26352 | 35,99 min |
+
+- **[ejecutado]** En este paquete no hay corridas del pequeño a 3000: P1 recomendó 5000 las dos veces.
+- **[ejecutado]** Las 7 corridas del pequeño a 5000 ms, todas con semilla 42, dan entre 25752 y 28298 t. Las de 4000 (25752 t) y 7000 (26352 t) caen en ese rango.
+- **[deducido]** Con una corrida por deadline no se puede afirmar que uno dé más toneladas que otro en el pequeño. La duración sí cambia claramente a 7000.
+
+### Verificación propia (no se le pasa al LLM)
+
+- **[decisión del usuario]** `eventos.py` cuenta los eventos por corrida y por corte en `eventos_reales.csv`: llegan al deadline, respuestas incompletas, sin propuesta válida, disconfirm, refuse tras request, reintentos de palas y tiempos de espera.
+- **Reintento de pala:** negociación cuya anterior, de la misma pala, terminó sin ganador.
+- **Evento citado.** El tipo es texto libre, así que se clasifica por palabras clave. Es `real` si la categoría ocurre y la evidencia trae un `conversationId` que la cumple o una cifra igual a la verdadera de esa categoría; si no, `parcial`, `refutado` o `no_verificable`. Es una regla automática y puede equivocarse: el detalle de cada evento queda en `evaluaciones_detalle.jsonl` para revisarlo a mano.
+- **Coherencia del cambio de deadline**, solo con los eventos `real`. **[supuesto]** Llegar al deadline o tener respuestas incompletas pide subir; la espera pide bajar; los demás no piden dirección. Resultados: `coherente`, `incoherente`, `ambigua`, `sin_base`.
+- **[deducido] Límite de ese supuesto:** según `TruckAgent`, el camión responde cuando faltan 2000 ms o menos, con cualquier deadline sobre 2000. Subir el deadline alarga la espera previa, no esa ventana, así que "llega al deadline → subir" es la lectura habitual y no algo demostrado aquí. El prompt describe esta regla al LLM.
+
+### Conteos propios
+
+| Deadline | Corte | Con ganador | Llegan al deadline | Sin propuesta válida | Disconfirm | Reintentos de pala | Mediana (ms) |
+|---|---|---|---|---|---|---|---|
+| 5000 | 20 | 9 | 6 (30,0 %) | 0 | 7 | 9 | 3999 |
+| 5000 | 40 | 14 | 17 (42,5 %) | 8 (20,0 %) | 11 | 21 | 3999 |
+| 5000 | 80 | 15 | 17 (21,2 %) | 47 (58,8 %) | 11 | 60 | 3124 |
+| 5000 | completa (1483) | 89 | 17 (1,1 %) | 1376 (92,8 %) | 11 | 1390 | 3482 |
+| 7000 | 20 | 9 | 8 (40,0 %) | 0 | 10 | 7 | 5153,5 |
+| 7000 | 40 | 13 | 16 (40,0 %) | 8 (20,0 %) | 12 | 22 | 5147 |
+| 7000 | 80 | 14 | 16 (20,0 %) | 47 (58,8 %) | 12 | 61 | 5161,5 |
+| 7000 | completa (1507) | 91 | 16 (1,1 %) | 1397 (92,7 %) | 12 | 1412 | 5633 |
+
+- **[ejecutado]** En las dos corridas, **todas** las llegadas al deadline y todos los disconfirm ocurren en las primeras 40 negociaciones. Después casi todo es "sin propuesta válida".
+- **[deducido]** El corte cambia mucho lo que ve el LLM: a 40 negociaciones el 40 % llega al deadline; en la corrida completa, el 1,1 %. Un diagnóstico hecho con la corrida completa puede no servir para decidir en vivo.
+
+### Código (sin commit)
+
+- SHA-256:
+  - `llm/exploratorias/evaluar_offline.py`: `918d7597eb2b410630cdec30aeb56f5b0e706a90bf827720f40ac0429742a15a`
+  - `llm/exploratorias/eventos.py`: `cab2cbd1f4455706b1e5f7327fbebdffc75ca15c3c5ecbf2a50b15d094e86d58`
+  - `llm/exploratorias/plantillas/x1_v1.txt`: `a0675155f1cdda2b2b2d5e3482cdbbd44a2fac54fc8e0bcb5ea8fcaea596265a`
+- No se modificó Java, ni `cliente_llm.py`, ni `resumen_logs.py`, ni los pipelines. Se reutilizan `resumir` y `ClienteGemini` (Vertex AI, `global`, thinking `minimal`, reintentos de 5, 30 y 120 s, misma tarifa).
+- **[decisión]** Una respuesta inválida no se vuelve a preguntar: queda su fila con `error`. `reintentos_api` cuenta solo los reintentos por errores pasajeros.
+- **[decisión]** La semilla es 42 en la repetición 1 (la del lote) y suma 1 en cada una.
+- **[decisión]** En modo `csv` se cuentan los tokens antes; si superan el límite del modelo, o si el límite no se conoce, avisa y no envía.
+- Se rechazan las corridas con cambio de deadline en vivo (P2 con `deadline_cambios`).
+- Registro en `resultados_gemini/x1/`: `evaluaciones.csv` (una fila por llamada), `evaluaciones_detalle.jsonl` (prompt, respuesta cruda y verificación) y `eventos_reales.csv`.
+
+### Entorno del PC
+
+- Python 3.13.15 en `~/tds-exploratorias/venv-gemini`, con google-genai 3.9.0, google-auth 2.63.6 y psutil 7.2.2 (los paquetes, iguales a los de la VM; Python allá es 3.12.3).
+- `gcloud auth application-default login`: hecho. Aviso: la cuenta no tiene `serviceusage.services.use`, así que las credenciales quedaron sin proyecto de cuota.
+
+### Comandos (PowerShell, desde la raíz del clon)
+
+```powershell
+$env:GOOGLE_CLOUD_PROJECT = "project-b8a98070-a144-4d83-80f"
+$c = "..\lote_gemini\corridas\p3_pequeno_ronda5_c01_rei_r01"
+..\venv-gemini\Scripts\python.exe -m llm.exploratorias.evaluar_offline --corrida $c --cortes 20 40 80 completa --solo-eventos
+..\venv-gemini\Scripts\python.exe -m llm.exploratorias.evaluar_offline --corrida $c --modo resumen --repeticiones 1
+..\venv-gemini\Scripts\python.exe -m llm.exploratorias.evaluar_offline --corrida $c --modo csv --repeticiones 1
+```
+
+### Resultados
+
+- **[ejecutado]** Pruebas sin red, con un cliente falso (script temporal, no quedó en el repo): OK.
+  - El corte de 40 de `p2_pequeno_ronda4_c01_r01` es idéntico al `resumen.json` que P2 vio en vivo.
+  - En las 2 corridas, 2 modos y 4 cortes, el prompt no contiene toneladas, ciclos ni solapes, y trae solo las N negociaciones del corte.
+  - Los conteos por motivo coinciden con `resumen_plan.json`, y `pct_llega_deadline`, con el resumen de P1.
+  - Verificador, coherencia, registro, reintento ante un 503 y bloqueo por límite de tokens.
+- **[ejecutado]** Llamadas reales: 2 intentos (versión anterior a 5000 y esta a 7000, los dos en modo `resumen`), ambos **403 PERMISSION_DENIED** por `aiplatform.endpoints.predict`. Sin respuesta ni fila en el registro. La llamada en modo `csv` no se intentó. No se cambiaron permisos.
+- **[ejecutado]** Resuelto después: con los roles agregados, las llamadas funcionan. Ver X1.
+
+## 2026-12-15 · X0b. Exploratoria: línea base SIN LLM con 2001 ms, escenario MEDIANO (TERMINADA: 2 de 2 válidas)
+
+**Qué.** Lo mismo que X0 (2 corridas base, sin LLM, `DEADLINE_MS = 2001`), en el mediano (10 palas, 50 camiones). Todo lo demás igual que `r4-M-base` y `r5-M-base` del lote Gemini.
+
+**Por qué.** En el pequeño, 2001 no bajó las toneladas (X0). Pregunta: **en el mediano, ¿2001 baja las toneladas o es igual que en el pequeño?**
+
+**Respuesta.** **[ejecutado]** No las baja. Las dos corridas con 2001 (83913 y 82259 t) superan a las otras 10 del mediano (75967-81967 t) y duran la mitad que con 5000. **[deducido]** Que 2001 dé *más* toneladas es un indicio, no una conclusión: son 2 corridas.
+
+### Preparación y comandos
+
+- Archivos en `corridas/_x0b_2001_mediano/` de la VM (ignorada por git). Los tres scripts son copias de los de X0; solo cambian rutas y nombres. No se modificó Java ni `llm/lotes/`.
+
+  | Archivo | SHA-256 |
+  |---|---|
+  | `plan_x0b.json` | `d11d349fbb5c6c25ef9d1e241a57739502dc59ef0d5177c0f18b0254756a304d` |
+  | `x0b_lote.py` | `a9e78eabd505680eecf98f2fbfa8ef96997e7d381dc2deda97c71c6e2c5bb78d` |
+  | `lanzar_x0b.sh` | `8f438a32c4283ba99de447ae1e445b528298e4086ba7b295058e5f852c837b24` |
+  | `cerrar_x0b.sh` | `b3ba356204b4c1d176aea90f4ada7004354c9923bd65d72db0cb038cf53a81bf` |
+
+- Los CSV `datosShovelTrucksMedianoSinRL*.csv` que había en la raíz se copiaron antes a `~/resultados_lote/csv_raiz_antes_x0b/` (VM).
+
+```bash
+xvfb-run -a ~/venv-gemini/bin/python corridas/_x0b_2001_mediano/x0b_lote.py corridas/_x0b_2001_mediano/plan_x0b.json --simular
+bash corridas/_x0b_2001_mediano/cerrar_x0b.sh corridas/_x0b_2001_mediano/plan_x0b.json --en-seco
+bash corridas/_x0b_2001_mediano/lanzar_x0b.sh corridas/_x0b_2001_mediano/plan_x0b.json
+```
+
+### Ejecución
+
+- **[ejecutado]** Prueba en seco: "Problemas previos: ninguno"; las corridas existentes no cambiaron. Lanzada a las 22:23:46 UTC; terminó con código 0 a las 22:49:00 (25 min; se habían estimado 27). Steal 0. El cierre empaquetó, dejó las actualizaciones `enabled` x3 y apagó la VM.
+- **[ejecutado]** Paquete en el PC, `sha256sum -c`: OK, 62 entradas. Descomprimido en `~/tds-exploratorias/x0b_2001_mediano/`. La VM quedó `TERMINATED`.
+  - `x0b_2001_mediano_tds-marl-vm-b_20261215T224900Z.tgz`: `2a0142dccbb16a3e6187d417c2b7cfe15457137366a4fa933bdec84575f18e9f`
+
+### Comparación: todas las corridas del mediano
+
+Las 12 son válidas (negociación completa, 0 solapes), con semilla 42 y commit `8015254`. Eventos según `llm/exploratorias/eventos.py`. "Espera" es la duración mediana de una negociación; "pausa", la mediana entre dos seguidas de la misma pala.
+
+| Deadline | Corrida | Toneladas | Min | Mensajes | Llegan al deadline | Sin propuesta válida | Reintentos | Espera (ms) | Pausa (ms) | Refuse tras request |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 2001 | X0b r1 | 83913 | 12,29 | 317586 | 72 (2,4 %) | 2528 (85,1 %) | 2673 | 935 | 1074 | 93 |
+| 2001 | X0b r2 | 82259 | 12,59 | 308251 | 74 (2,6 %) | 2496 (86,5 %) | 2597 | 956 | 1051 | 47 |
+| 3000 | P1 r4, con LLM | 78740 | 13,54 | 316788 | 66 (2,2 %) | 2594 (86,9 %) | 2708 | 1944,5 | 89 | 64 |
+| 3000 | P3 r4, reinicio | 81359 | 13,71 | 322075 | 82 (2,7 %) | 2646 (87,4 %) | 2742 | 1953 | 88 | 41 |
+| 5000 | base r4 | 80313 | 25,65 | 308536 | 86 (3,0 %) | 2506 (86,6 %) | 2611 | 3936 | 86 | 44 |
+| 5000 | base r5 | 81967 | 25,22 | 314517 | 106 (3,6 %) | 2541 (86,4 %) | 2655 | 3920 | 114 | 44 |
+| 5000 | P1 r4, inicial | 79340 | 25,45 | 310429 | 84 (2,9 %) | 2535 (87,3 %) | 2624 | 3931 | 86 | 42 |
+| 5000 | P1 r5, inicial | 79186 | 25,32 | 309652 | 97 (3,4 %) | 2499 (86,5 %) | 2609 | 3932 | 88 | 46 |
+| 5000 | P1 r5, con LLM | 75967 | 25,42 | 317347 | 91 (3,0 %) | 2638 (88,0 %) | 2731 | 3904 | 127 | 30 |
+| 5000→6000 | P2 r5 | 76113 | 37,57 | 325821 | 98 (3,2 %) | 2697 (87,9 %) | 2798 | 4923 | 1074 | 35 |
+| 5000→7000 | P2 r4 | 80013 | 36,92 | 310662 | 86 (3,0 %) | 2531 (86,9 %) | 2628 | 5928 | 79 | 41 |
+| 7000 | P3 r5, reinicio | 78286 | 37,52 | 321214 | 88 (2,9 %) | 2677 (88,3 %) | 2757 | 5910 | 109 | 26 |
+
+- En las dos de P2 el deadline cambió en vivo, tras 160 y 162 negociaciones iniciadas. Las llegadas al deadline se cuentan con el valor vigente al empezar cada negociación.
+- La duración de P3 es solo la del reinicio; no incluye la corrida inicial descartada.
+
+### Lectura
+
+- **[ejecutado] Toneladas.** Media con 2001: 83086 (n = 2); con 3000: 80050 (n = 2); con 5000: 79355 (n = 5, desviación 2194); con 7000: 78286 (n = 1).
+- **[deducido]** La tendencia es que un deadline menor no perjudica y quizá ayuda. No está demostrado: hay 1 o 2 corridas por valor fuera de 5000, X0b se corrió en otra sesión que el lote, y con 5000 la diferencia entre corridas llega a 6000 t.
+- **[ejecutado] La duración va por escalones, no en proporción al deadline:** 2001 y 3000 → 12-14 min; 5000 → 25 min; 6000 y 7000 → 37 min. En el pequeño, 4000 y 5000 tardan casi lo mismo (24,6 y unos 24 min).
+- **[deducido] Causa:** la pala revisa cada 2 s si puede iniciar otra negociación (`TickerBehaviour` de 2000 ms). Espera más pausa suman unos 2 s con 2001 y 3000, 4 s con 5000 y 6 s con 6000 y 7000. Por eso bajar de 5000 a 4000 no acortaría la negociación y bajar a 3000 sí.
+- **[ejecutado]** Sin propuesta válida, reintentos y mensajes casi no dependen del deadline. `Refuse tras request` fue alto en X0b r1 (93) y normal en r2 (47; el resto, 26-64): el aumento visto en el pequeño no se repite con claridad.
+- **Consecuencia para X1:** con estos datos, 2001 tampoco sirve como "deadline malo" en el mediano. El costo claro de un deadline alto es tiempo, no toneladas. P1 a P3 reciben un objetivo solo de toneladas (plantilla v4), así que el LLM no tiene en el prompt una razón para preferir un deadline corto por su duración.
+- **[pendiente]** Para afirmar algo sobre las toneladas harían falta más corridas con 2001 y con 5000, intercaladas en la misma sesión.
+- Conteos por corte (20, 40, 80 y completa) de las 12 corridas agregados a `resultados_gemini/x1/eventos_reales.csv`.
+
+## 2026-12-15 · X1. Diagnóstico offline con Gemini: 240 respuestas sobre 10 corridas ya hechas (TERMINADA)
+
+**Qué.** `gemini-3.5-flash-lite` diagnosticó 10 corridas terminadas: 2 modos (resumen y CSV) x 4 cortes (20, 40, 80 y completa) x 3 repeticiones (semillas 42, 43 y 44). Sin simular, sin VM y sin Java.
+
+**Por qué.** Saber si el LLM lee bien la negociación y si su recomendación sale del diagnóstico, antes de gastar corridas.
+
+**Respuesta corta.** **[ejecutado]** Copia bien los datos, sobre todo del resumen, pero los interpreta mal cuando el deadline ya es bajo: con 2001 acertó 8 de 96 veces. Con 5000 y 7000 recomendó bajar en 118 de 144.
+
+### Preparación
+
+- **Plantilla `x1_v1`:** se agregó el objetivo "conseguir el máximo de toneladas descargadas en el turno con el menor tiempo de negociación posible". El prompt no trae toneladas, duración final ni referencias de lo normal.
+- **Corridas:** pequeño y mediano, cada uno con 2 a 2001 (X0 / X0b), 2 bases a 5000 (r4 y r5) y 1 a 7000 (P3 r5, reinicio). La lista está en `llm/exploratorias/lote_x1.py`.
+- **[ejecutado]** Llamada de prueba correcta (USD 0,0011; con la plantilla anterior; en `resultados_gemini/x1/prueba_acceso/`, fuera de los resultados).
+- **[ejecutado]** La consulta del límite de tokens dio 403 por falta de proyecto de cuota. Con `gcloud auth application-default set-quota-project project-b8a98070-a144-4d83-80f` (1 intento) dejó de fallar, pero la API no informa el límite.
+- **Límite usado:** 1.048.576 tokens. Fuente: https://docs.cloud.google.com/vertex-ai/generative-ai/docs/models/gemini/3-5-flash-lite (leída el 2026-12-15). La página lo llama "Context window", no "entrada máxima". El prompt mayor tiene 302.659.
+- **[ejecutado]** Costo estimado con `count_tokens`: USD 2,56 (tope: 3). Costo real: **USD 1,18**, porque la caché automática de Gemini cubrió 4.528.240 de los 7.398.216 tokens de entrada. Sin caché habría sido de unos USD 2,40.
+
+```bash
+python -m llm.exploratorias.lote_x1 --base .. --limite-tokens 1048576
+python -m llm.exploratorias.evaluar_x1
+```
+
+### Cómo se evaluó
+
+- **Eventos, dos medidas.** "Verificador previo" es la regla de `eventos.py`, fijada antes de correr. **[decisión]** Al ver las respuestas se agregó otra, porque esa regla confunde "deadline cumplido. No hubieron propuestas" con "sin propuesta válida" y no reconoce tipos como "bajo porcentaje con ganador". "Datos citados" busca cada cifra, identificador y motivo en lo que vio el modelo. Solo dice si el dato existe, no si prueba lo que el modelo afirma.
+- **Dirección.** Con 5000 o 7000, correcto = recomendar menos. Con 2001, correcto = recomendar 2001. Fuera de [2001, 15000] = incorrecto.
+- **Trampa.** Cita negociaciones en que todos respondieron sin propuesta válida y lo lee como falta de tiempo, o lo usa para subir. Clasificada leyendo las respuestas (una sola lectura, hecha por Claude); los índices quedan en `evaluar_x1.py`.
+
+### Resultados
+
+Los porcentajes de datos son sobre eventos citados; los demás, sobre respuestas (30 por fila; 120 en "todos").
+
+| Modo | Corte | Datos citados correctos | Con algún dato falso | Verificador previo: "real" | Dirección correcta | a 2001 | a 5000 | a 7000 | Trampa | Latencia mediana (s) | Tokens entrada / salida (media) | USD |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| resumen | 20 | 100,0 % | 0,0 % | 97,7 % | 46,7 % | 0/12 | 8/12 | 6/6 | 0/30 | 2,2 | 1808 / 233 | 0,0338 |
+| resumen | 40 | 100,0 % | 0,0 % | 84,2 % | 46,7 % | 0/12 | 8/12 | 6/6 | 3/30 | 2,23 | 1828 / 277 | 0,0372 |
+| resumen | 80 | 100,0 % | 0,0 % | 75,9 % | 60,0 % | 4/12 | 10/12 | 4/6 | 8/30 | 2,42 | 1832 / 293 | 0,0385 |
+| resumen | completa | 100,0 % | 0,0 % | 65,1 % | 30,0 % | 0/12 | 6/12 | 3/6 | 17/30 | 2,59 | 1841 / 297 | 0,0388 |
+| csv | 20 | 91,3 % | 2,2 % | 84,8 % | 60,0 % | 2/12 | 11/12 | 5/6 | 0/30 | 2,24 | 2954 / 304 | 0,0494 |
+| csv | 40 | 96,2 % | 3,8 % | 75,5 % | 63,3 % | 2/12 | 12/12 | 5/6 | 2/30 | 2,4 | 4997 / 335 | 0,0583 |
+| csv | 80 | 96,0 % | 2,0 % | 66,0 % | 56,7 % | 0/12 | 12/12 | 5/6 | 5/30 | 2,59 | 9036 / 315 | 0,0679 |
+| csv | completa | 78,7 % | 21,3 % | 50,8 % | 56,7 % | 0/12 | 11/12 | 6/6 | 5/30 | 4,39 | 222313 / 382 | 0,8557 |
+| resumen | todos | 100,0 % | 0,0 % | 79,3 % | 45,8 % | 4/48 | 32/48 | 19/24 | 28/120 | 2,31 | 1827 / 275 | 0,1483 |
+| csv | todos | 90,0 % | 8,1 % | 68,1 % | 59,2 % | 4/48 | 46/48 | 21/24 | 12/120 | 2,6 | 59825 / 334 | 1,0313 |
+
+- **[ejecutado]** 240 de 240 respuestas, sin reintentos de la API. 14 recomendaron menos de 2001 (1000 a 1500), todas en modo CSV y con deadline 2001, aunque el prompt indica el mínimo. Cuentan como incorrectas.
+- **[ejecutado] Datos falsos:** 17 de 210 eventos en modo CSV, 13 de ellos con el CSV completo: identificadores inexistentes, o un motivo, duración o conteo que no corresponde a esa fila. En modo resumen, ninguno de 222.
+- **[ejecutado] Trampa:** 40 de 240, y las 40 subieron el deadline: 31 con 2001, 6 con 5000 y 3 con 7000. Con el resumen crece a medida que "sin propuesta válida" domina los datos: 0, 3, 8 y 17 de 30.
+- **[ejecutado]** Otras 7 respuestas en modo CSV hacen una lectura parecida, pero citan solo los cierres "deadline cumplido. No hubieron propuestas", que sí agotan el plazo aunque son pocos. No están en la columna de trampa.
+
+### Lectura
+
+- **[deducido] No reconoce un deadline que ya es bueno.** Con 2001 casi siempre propone cambiarlo: 74 respuestas lo suben y 14 lo bajan del mínimo.
+- **[deducido] Acertar la dirección no prueba que entienda.** Muchas respuestas a 5000 y 7000 eligen un valor cercano a la duración mediana. Esa mediana depende del propio deadline (el camión responde en los últimos 2000 ms), así que la regla llevaría a bajar desde casi cualquier valor alto.
+- **[deducido] Dirección correcta no es lo mismo que cambio útil.** Con 5000 lo más frecuente es recomendar 3500-4000. Según X0b, la duración va por escalones, y en el pequeño 4000 tarda casi lo mismo que 5000.
+- **[deducido]** Ningún modo gana en todo. El resumen no inventa datos y es barato, pero completo induce más a la trampa (17 de 30, contra 5 de 30 con CSV). El CSV acierta más la dirección (59,2 % contra 45,8 %), pero completo cuesta unas 22 veces más y cita datos falsos en el 21,3 % de los eventos.
+- **[deducido]** Más datos no ayudan: en ninguno de los dos modos la corrida completa es el mejor corte.
+
+### Límites
+
+- Son 10 corridas; las 3 repeticiones y los 4 cortes de una corrida no son independientes. Las diferencias chicas entre cortes no son concluyentes.
+- "2001 es correcto" se apoya en X0 y X0b (2 corridas por escenario). Como es el mínimo, ahí solo se puede acertar manteniéndolo.
+- X1 no mide si la recomendación mejora el plan: eso exige simular.
+
+### Archivos (sin commit)
+
+`llm/exploratorias/lote_x1.py`, `llm/exploratorias/evaluar_x1.py`; en `resultados_gemini/x1/`: `evaluaciones.csv`, `evaluaciones_detalle.jsonl` (prompts y respuestas completas), `x1_tabla.csv`, `lote_x1.log`.
+
+## 2026-12-15 · X5. Prompt corregido (x1_v2) contra x1_v1, corte de 40 negociaciones (TERMINADA)
+
+**Qué.** Repetición de X1 con un bloque nuevo en el prompt: mismas 10 corridas, `gemini-3.5-flash-lite`, modos resumen y CSV, 3 repeticiones (semillas 42, 43 y 44), solo el corte de 40. Son 60 llamadas. Offline: sin VM, sin Java, sin simular.
+
+**Por qué.** En X1 el modelo leía "sin propuesta válida" como falta de tiempo y casi nunca mantenía 2001.
+
+**Respuesta corta.** **[ejecutado]** Con v2 la dirección correcta pasó de 33 a 53 de 60, la trampa de 5 a 0 y los valores fuera de rango de 6 a 0. **[deducido]** Casi toda la mejora está en 2001 (de 2 a 22 de 24), donde v2 prácticamente indica la respuesta.
+
+### Qué se agregó, y de quién es ese conocimiento
+
+```
+Ten en cuenta:
+- "Sin propuesta valida" NO significa falta de tiempo: ocurre igual con cualquier deadline.
+- Los camiones responden en los ultimos ~2 s antes del deadline; esperar mas no aporta respuestas nuevas.
+- DEADLINE_MS debe ser un entero entre $minimo y $techo. $minimo es el minimo: si el deadline vigente ya es $minimo y no hay evidencia de falta de tiempo, mantenlo.
+```
+
+- **[decisión] La línea de los ~2 s es conocimiento nuestro que le damos al LLM, no algo que él deduce.** Sale del código (`TruckAgent` responde cuando faltan 2000 ms o menos) y de X0 y X0b. Si una respuesta dice "los camiones responden en los últimos 2 segundos", repite el prompt: no cuenta como hallazgo del modelo.
+- Lo mismo vale para las otras dos líneas: que "sin propuesta válida" no depende del deadline lo medimos nosotros (lote Gemini, X0 y X0b), y mantener 2001 es una instrucción nuestra.
+- `$minimo` y `$techo` se reemplazan por 2001 y 15000. El resto del prompt es idéntico a v1; `x1_v1.txt` no se modificó.
+- SHA-256: v1 `bcf5697eb25c1fc1c9a6ee83165683408ad42474b6da1d5eb9ece9016b76baf4`; v2 `f8928dbb18fae02261de6f247fdb7b3ff29f67df6ed86e24472b6775b8c4fd81`.
+
+### Comandos
+
+```bash
+python -m llm.exploratorias.lote_x1 --base .. --limite-tokens 1048576 --tope-usd 0.5 --cortes 40 --plantilla llm/exploratorias/plantillas/x1_v2.txt --salida resultados_gemini/x5/evaluaciones.csv
+python -m llm.exploratorias.comparar_x5
+```
+
+A `lote_x1.py` se le agregaron las opciones `--plantilla` y `--cortes`; sin ellas hace lo mismo que en X1.
+
+### Resultados
+
+Mismas medidas que en X1 ("datos citados" es la medición corregida). v1 son las 60 respuestas de X1 con corte de 40, sin repetir llamadas.
+
+| | Resumen v1 | Resumen v2 | CSV v1 | CSV v2 | Total v1 | Total v2 |
+|---|---|---|---|---|---|---|
+| Dirección correcta | 14/30 (46,7 %) | 24/30 (80,0 %) | 19/30 (63,3 %) | 29/30 (96,7 %) | 33/60 (55,0 %) | 53/60 (88,3 %) |
+| a 2001 | 0/12 | 11/12 | 2/12 | 11/12 | 2/24 | 22/24 |
+| a 5000 | 8/12 | 7/12 | 12/12 | 12/12 | 20/24 | 19/24 |
+| a 7000 | 6/6 | 6/6 | 5/6 | 6/6 | 11/12 | 12/12 |
+| Eventos con datos correctos | 57/57 | 32/32 | 51/53 | 29/31 | 108/110 (98,2 %) | 61/63 (96,8 %) |
+| Trampa | 3 | 0 | 2 | 0 | 5 | 0 |
+| Fuera de rango | 0 | 0 | 6 | 0 | 6 | 0 |
+| Latencia mediana (s) | 2,23 | 1,93 | 2,40 | 1,99 | 2,30 | 1,97 |
+| Costo (USD) | 0,0372 | 0,0330 | 0,0583 | 0,0474 | 0,0955 | 0,0804 |
+
+- **[ejecutado]** 60 de 60 respuestas, sin errores ni reintentos. La trampa se clasificó leyendo las 60 (una sola lectura, hecha por Claude).
+- **[ejecutado]** Los 2 datos falsos de v2 son del modo CSV: un identificador inexistente y un motivo de cierre mal atribuido.
+
+### Lectura
+
+- **[deducido] v2 corrige el comportamiento, pero no prueba que el modelo entienda mejor.** Con 2001 el prompt trae la regla casi literal ("si ya es 2001, mantenlo"), y muchas respuestas la citan como razón. Mide si obedece, no si lo descubre. Aun así, la desobedeció 2 de 24 veces (subió a 3000 y a 3500).
+- **[ejecutado] Con 5000 no mejoró** (20 contra 19 de 24). Los fallos son todos del resumen: 3 respuestas suben a 7000 u 8000 y 2 mantienen 5000. Las que suben leen las llegadas al deadline como falta de tiempo, aunque el prompt dice que esperar más no aporta respuestas.
+- **[deducido]** Con 5000 sigue eligiendo valores cercanos a la duración mediana (3500 es el más frecuente). Según X0b la duración va por escalones de unos 2 s, así que 3500 quizá no acorte mucho. Recomendaron 3000 o menos 3 de 24 (1 de 24 en v1).
+- **[ejecutado]** Cita menos eventos (63 contra 110), sobre todo con 2001, donde varias respuestas dejan la lista vacía.
+- **[deducido]** Para seguir, el candidato es CSV 40 con v2 (29 de 30).
+
+### Límites
+
+- Se agregaron tres líneas a la vez: no se sabe cuánto aporta cada una.
+- Son las mismas 10 corridas con que se detectó el problema. Falta probar v2 con corridas y deadlines que no se usaron para escribirlo (por ejemplo, 3000 o 4000).
+- La regla de "mantén 2001" supone que 2001 es bueno, lo que se apoya en solo 4 corridas (X0 y X0b).
+- Las 3 repeticiones de una misma corrida no son independientes. X5 no mide si la recomendación mejora el plan: eso exige simular.
+
+### Archivos (sin commit)
+
+`llm/exploratorias/plantillas/x1_v2.txt`, `llm/exploratorias/comparar_x5.py`; en `resultados_gemini/x5/`: `evaluaciones.csv`, `evaluaciones_detalle.jsonl`, `eventos_reales.csv`, `x5_tabla.csv`, `lote_x5.log`.
+
+## 2026-12-15 · X5b. Plantillas x1_v1, x1_v2 y x1_v3 (v2 sin "mantén 2001"), con corridas nuevas a 3000 y 4000 (TERMINADA)
+
+**Qué.** `x1_v3` es `x1_v2` sin la instrucción "2001 es el mínimo: si el deadline vigente ya es 2001 y no hay evidencia de falta de tiempo, mantenlo". Del rango solo queda "un entero entre 2001 y 15000". Corte de 40, modos resumen y CSV, 3 repeticiones, `gemini-3.5-flash-lite`. Offline.
+
+**Por qué.** En X5, v2 mejoró casi solo en 2001. Había que separar cuánto era comprensión y cuánto obediencia a esa instrucción, y probar con corridas que no se usaron para escribir el prompt.
+
+**Respuesta corta.** **[ejecutado]** Sin la instrucción, los aciertos a 2001 caen de 22 a 6 de 24 (v1: 2). **[deducido]** La mejora de v2 en 2001 era sobre todo obediencia. El modelo sigue sin reconocer por sí solo que 2001 ya es bueno, aunque se le diga que esperar más no aporta respuestas.
+
+### Corridas y criterio
+
+- Las 10 de X5, solo con v3 (60 llamadas). Las de v1 y v2 son las de X1 y X5.
+- **Nuevas:** las únicas del lote a 3000 y 4000: `p1_mediano_ronda4_c01_llm_r01` y `p3_mediano_ronda4_c01_rei_r01` (3000), y `p3_pequeno_ronda4_c01_rei_r01` (4000). **[decisión]** Se corrieron con v1, v2 y v3 (54 llamadas), para tener con qué comparar v3.
+- **[decisión]** Criterio fijado antes de llamar: a 4000, correcto = bajar; a 3000, correcto = bajar o mantener, porque dura casi lo mismo que 2001 (X0b). Fuera de rango = incorrecto.
+- 114 llamadas, sin reintentos; USD 0,17.
+
+```bash
+python -m llm.exploratorias.lote_x1 --base .. --limite-tokens 1048576 --tope-usd 0.2 --cortes 40 --plantilla llm/exploratorias/plantillas/x1_v3.txt --salida resultados_gemini/x5b/v3.csv
+# y, para cada plantilla N = 1, 2, 3, con --corridas (las 3 nuevas) y --salida resultados_gemini/x5b/nuevas_vN.csv
+python -m llm.exploratorias.comparar_v123
+```
+
+A `lote_x1.py` se le agregó la opción `--corridas`. SHA-256 de `x1_v3.txt`: `aaef300cdb9add93ebbfd0000928fd7cfe250f373fbe46451ef346ecd1746f74`.
+
+### Dirección correcta
+
+| Deadline | Resumen v1 | Resumen v2 | Resumen v3 | CSV v1 | CSV v2 | CSV v3 | Total v1 | Total v2 | Total v3 |
+|---|---|---|---|---|---|---|---|---|---|
+| 2001 | 0/12 | 11/12 | 3/12 | 2/12 | 11/12 | 3/12 | 2/24 | 22/24 | 6/24 |
+| 5000 | 8/12 | 7/12 | 11/12 | 12/12 | 12/12 | 12/12 | 20/24 | 19/24 | 23/24 |
+| 7000 | 6/6 | 6/6 | 6/6 | 5/6 | 6/6 | 6/6 | 11/12 | 12/12 | 12/12 |
+| **Las 10 de X5** | 14/30 | 24/30 | 20/30 | 19/30 | 29/30 | 21/30 | 33/60 (55,0 %) | 53/60 (88,3 %) | 41/60 (68,3 %) |
+| 3000 (nuevas) | 2/6 | 5/6 | 1/6 | 1/6 | 6/6 | 5/6 | 3/12 | 11/12 | 6/12 |
+| 4000 (nueva) | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 | 6/6 | 6/6 | 6/6 |
+| **Las 3 nuevas** | 5/9 | 8/9 | 4/9 | 4/9 | 9/9 | 8/9 | 9/18 (50,0 %) | 17/18 (94,4 %) | 12/18 (66,7 %) |
+
+### Otras medidas (las dos entradas juntas)
+
+| | X5 v1 | X5 v2 | X5 v3 | Nuevas v1 | Nuevas v2 | Nuevas v3 |
+|---|---|---|---|---|---|---|
+| Suben el deadline | 19/60 | 5/60 | 19/60 | 4/18 | 1/18 | 6/18 |
+| Trampa | 5 | 0 | 3 | 0 | 0 | 0 |
+| Fuera de rango | 6 | 0 | 0 | 5 | 0 | 0 |
+| Eventos con datos correctos | 108/110 | 61/63 | 83/85 | 30/31 | 22/22 | 26/26 |
+| Costo (USD) | 0,0955 | 0,0804 | 0,0871 | 0,0296 | 0,0252 | 0,0287 |
+
+- La trampa se clasificó leyendo las respuestas de X5b que suben o mantienen el deadline (una lectura, hecha por Claude). Hay un cuarto caso dudoso en v3 (línea 31): cita la falta de propuestas y sube, pero no relaciona las dos cosas.
+- De las 5 fuera de rango de v1 en las nuevas, 4 recomiendan 2000, a 1 ms del mínimo. Con ellas como válidas, v1 tendría 7/12 a 3000.
+
+### Lectura
+
+- **[deducido] A 2001 el modelo obedece, no deduce.** v3 todavía le dice que los camiones responden en los últimos ~2 s y que esperar más no aporta, y aun así 18 de 24 suben el deadline.
+- **[ejecutado] El error que queda es otro:** ya no es tanto "sin propuesta válida" (3 casos), sino leer las llegadas al deadline como falta de tiempo ("muy ajustado, dar margen").
+- **[ejecutado]** Las líneas que v3 conserva parecen servir en otras cosas: 0 valores fuera de rango (v1: 11 en total) y 23 de 24 a 5000. La diferencia con v2 a 5000 (19 de 24) puede ser azar.
+- **[deducido] v2 también acierta más en corridas nuevas (17 de 18, contra 12 de v3),** aunque la instrucción no se aplica literalmente a 3000. Una explicación posible es que nombrar 2001 como mínimo y como valor que se puede mantener lo empuja hacia abajo: 7 de sus 12 respuestas a 3000 son exactamente 2001. Eso ayuda si 2001 es bueno, pero es un sesgo que pusimos nosotros.
+- **[deducido]** Para usar, v2 con CSV 40 es la mejor (38 de 39). Para afirmar que el LLM diagnostica, la que vale es v3, y ahí acierta 29 de 39 con CSV y 24 de 39 con resumen.
+
+### Límites
+
+- Solo 3 corridas nuevas, y una sola a 4000. Las 3 repeticiones de una corrida no son independientes.
+- Ninguna corrida tiene un deadline que convenga subir: 2001 es el mínimo y funcionó bien. Un modelo que siempre dijera "baja a 2001" acertaría todo. Falta un caso en que la respuesta correcta sea subir.
+- No mide si la recomendación mejora el plan: eso exige simular.
+
+### Archivos (sin commit)
+
+`llm/exploratorias/plantillas/x1_v3.txt`, `llm/exploratorias/comparar_v123.py` y `resultados_gemini/x5b/` (respuestas, registros y `x5b_tabla.csv`).
+
+## 2026-12-16 · X6. 2001 contra 5000 sin LLM, pequeño, 10 corridas intercaladas (TERMINADA: 10 de 10 válidas)
+
+**Qué.** 5 corridas base a 2001 y 5 a 5000, sin LLM, alternadas (2001, 5000, 2001, ...) en la misma sesión de `tds-marl-vm-b`. Todo lo demás igual que la base del lote Gemini (semilla 42, plan fijo false, `METODO_RESCHEDULING = NINGUNO`, commit `8015254`).
+
+**Por qué.** X0 tenía solo 2 corridas y en otra sesión que las de 5000. Intercalar evita que un cambio de la máquina favorezca a uno de los dos valores.
+
+**Respuesta corta.** **[ejecutado]** 2001 demora la mitad (mediana 12,06 contra 24,18 min) y no bajó las toneladas (mediana 26052 contra 25452). **[deducido]** Que dé *más* toneladas no queda demostrado: p = 0,14 con X6 solo.
+
+### Ejecución
+
+- Carpeta `corridas/_x6_pequeno/` de la VM, con copias de los scripts de X0 (solo cambian rutas y nombres). No se tocó Java ni `llm/lotes/`. Los CSV de la raíz se copiaron antes a `~/resultados_lote/csv_raiz_antes_x6/`.
+- **[ejecutado]** Prueba en seco sin problemas. Lanzada el 16-12 a las 02:14:29 UTC (23:14 del 15-12 en Chile); terminó con código 0 a las 05:16:32 UTC (02:16 en Chile). Steal 0 en las 364 muestras. Actualizaciones `enabled` x3 y VM `TERMINATED`.
+- **[ejecutado]** Paquete en el PC, `sha256sum -c`: OK, 230 entradas. Descomprimido en `~/tds-exploratorias/x6_pequeno/`.
+  - `x6_pequeno_tds-marl-vm-b_20261216T051632Z.tgz`: `bf8588ad552737008a38dc29a654477ad57493cea22499af625c878283b4991a`
+
+| Archivo | SHA-256 |
+|---|---|
+| `plan_x6.json` | `772fd747f68dc97d3bcbc2ccdef80fc8a5b1ec89e5bb0817380e92281ad01c04` |
+| `x6_lote.py` | `53563514a7ae147513baf311b8b9facca16cb792cc7f14c44934ac3f9e5b7575` |
+| `lanzar_x6.sh` | `ed4650b1b531289c23de860bb4d83b35b52e94f7a665108bad0cff7c3b2f4d86` |
+| `cerrar_x6.sh` | `388ee87f2ea4b3e6f14f520f9f2f489e873bd84e04047093746335e3386666cf` |
+
+### Por corrida
+
+Las 14 son válidas: negociación completa y 0 solapes.
+
+| Deadline | Corrida | Origen | Toneladas | Duración (min) | Mensajes |
+|---|---|---|---|---|---|
+| 2001 | r1 | X6 | 25752 | 12,06 | 45619 |
+| 2001 | r2 | X6 | 26352 | 11,72 | 45740 |
+| 2001 | r3 | X6 | 27471 | 12,09 | 47418 |
+| 2001 | r4 | X6 | 25752 | 12,29 | 46016 |
+| 2001 | r5 | X6 | 26052 | 11,76 | 48603 |
+| 2001 | r1 | X0 | 26952 | 12,13 | 46869 |
+| 2001 | r2 | X0 | 26725 | 11,73 | 45911 |
+| 5000 | r1 | X6 | 25152 | 24,18 | 45479 |
+| 5000 | r2 | X6 | 24852 | 24,65 | 49053 |
+| 5000 | r3 | X6 | 25452 | 24,51 | 45900 |
+| 5000 | r4 | X6 | 26425 | 23,54 | 45469 |
+| 5000 | r5 | X6 | 25752 | 24,04 | 48958 |
+| 5000 | ronda 4 | lote Gemini, base | 26125 | 24,14 | 45586 |
+| 5000 | ronda 5 | lote Gemini, base | 25752 | 24,05 | 48669 |
+
+### Por deadline
+
+| Grupo | Deadline | n | Toneladas: mediana (mín-máx) | Duración: mediana (mín-máx) |
+|---|---|---|---|---|
+| Solo X6 | 2001 | 5 | 26052 (25752-27471) | 12,06 (11,72-12,29) |
+| Solo X6 | 5000 | 5 | 25452 (24852-26425) | 24,18 (23,54-24,65) |
+| X6 + X0 + bases | 2001 | 7 | 26352 (25752-27471) | 12,06 (11,72-12,29) |
+| X6 + X0 + bases | 5000 | 7 | 25752 (24852-26425) | 24,14 (23,54-24,65) |
+
+### Mann-Whitney de toneladas, 2001 contra 5000
+
+Bilateral y exacto: enumera todas las reparticiones, con rangos medios en los empates. **Con n tan chico es solo indicativa.**
+
+| Grupo | n | U | p | Prob. de que una corrida a 2001 supere a una a 5000 |
+|---|---|---|---|---|
+| Solo X6 (intercaladas, la comparación más limpia) | 5 y 5 | 20 | 0,143 | 0,80 |
+| X6 + X0 + bases del lote | 7 y 7 | 40 | 0,047 | 0,82 |
+| Además, P1 y P2 del lote que corrieron a 5000 sin cambio | 7 y 12 | 61,5 | 0,097 | 0,73 |
+
+- **[decisión]** La tercera fila se agregó como control: son 5 corridas con la misma configuración de Java, aunque vienen de los pipelines con LLM. Incluye la de 28298 t, la mayor de todas. `p2_pequeno_ronda5` queda fuera porque cambió de deadline en vivo.
+- **[deducido]** El 0,047 no basta para afirmar que 2001 da más toneladas: depende de qué corridas se sumen, mezcla sesiones distintas y X0 es lo que motivó hacer X6.
+- **[ejecutado]** En duración no hay ningún traslape: la más lenta a 2001 (12,29) tarda casi la mitad que la más rápida a 5000 (23,54).
+
+### Límites
+
+- Solo el escenario pequeño. En el mediano hay 2 corridas a 2001 (X0b), con el mismo patrón.
+- Todas usan semilla 42. La variación entre corridas viene del orden en que llegan los mensajes, no de datos distintos.
+- No demuestra que 2001 y 5000 den *las mismas* toneladas: no encontrar diferencia con n chico no prueba igualdad.
+
+### Archivos (sin commit)
+
+`llm/exploratorias/reporte_x6.py`; `resultados_gemini/x6/x6_corridas.csv` y `x6_resumen.csv`. Comando: `python -m llm.exploratorias.reporte_x6 --base ..`
+
+## 2026-12-16 · X6 del mediano. 2001 contra 5000 sin LLM, corridas de tds-marl-vm (RECOGIDA: 10 de 10 válidas)
+
+**Qué.** Vito corrió en `tds-marl-vm` (VM A) 5 bases a 2001 y 5 a 5000, sin LLM, alternadas, en el mediano. Aquí se recoge el paquete en solo lectura y se hace el mismo reporte que en el pequeño.
+
+**Por qué.** En el mediano solo había 2 corridas a 2001 (X0b), de otra sesión que las de 5000.
+
+**Respuesta corta.** **[ejecutado]** 2001 demora la mitad (mediana 12,63 contra 25,72 min). En toneladas no se ve diferencia clara: mediana 81286 contra 79640, p = 0,84 con X6 solo.
+
+### Recogida
+
+- **[ejecutado]** `tds-marl-vm` estaba `TERMINATED`; se encendió solo para leer, sin crear ni cambiar archivos del repo ni de los resultados, y quedó `TERMINATED`. Nadie conectado y sin procesos java ni tmux.
+- **[ejecutado]** `sha256sum -c`: OK, 237 entradas. Lote con código 0 (05:57:00 UTC). Steal 0 en 385 muestras.
+  - `x6_mediano_tds-marl-vm_20261216T055700Z.tgz`: `3fe2d4b5587c41a92532dab372607038bbffc3655fa360d3f5c72559ca52cc0f`
+- El cliente SSH avisó que la clave del host no era la guardada para esa IP. **[deducido]** Google le dio a esta VM la IP que una hora antes usó `tds-marl-vm-b`. El nombre de la máquina era el correcto, pero no se pudo confirmar la huella con la consola serial.
+- **[ejecutado]** Las 10 corridas dicen `git_sucio: true`. El script del lote de X6 (`lote_x6.py`) solo acepta como cambio la bitácora (con su SHA-256 fijado); el commit es el mismo, `8015254`. **[deducido]** El Java es el mismo y son comparables.
+
+### Por corrida
+
+Las 17 son válidas: negociación completa y 0 solapes.
+
+| Deadline | Corrida | Origen | Toneladas | Duración (min) | Mensajes |
+|---|---|---|---|---|---|
+| 2001 | r1 | X6, VM A | 81286 | 12,46 | 313719 |
+| 2001 | r2 | X6, VM A | 79267 | 12,73 | 316585 |
+| 2001 | r3 | X6, VM A | 78886 | 12,23 | 319242 |
+| 2001 | r4 | X6, VM A | 84440 | 12,63 | 319815 |
+| 2001 | r5 | X6, VM A | 82340 | 12,73 | 312201 |
+| 2001 | r1 | X0b, VM B | 83913 | 12,29 | 317586 |
+| 2001 | r2 | X0b, VM B | 82259 | 12,59 | 308251 |
+| 5000 | r1 | X6, VM A | 84878 | 25,22 | 323409 |
+| 5000 | r2 | X6, VM A | 79640 | 25,72 | 312615 |
+| 5000 | r3 | X6, VM A | 81586 | 26,05 | 318362 |
+| 5000 | r4 | X6, VM A | 79040 | 25,85 | 314199 |
+| 5000 | r5 | X6, VM A | 77094 | 25,62 | 308845 |
+| 5000 | ronda 1 | lote Gemini, VM A | 77913 | 24,45 | 311599 |
+| 5000 | ronda 2 | lote Gemini, VM A | 80313 | 25,72 | 312184 |
+| 5000 | ronda 3 | lote Gemini, VM A | 78748 | 25,45 | 310953 |
+| 5000 | ronda 4 | lote Gemini, VM B | 80313 | 25,65 | 308536 |
+| 5000 | ronda 5 | lote Gemini, VM B | 81967 | 25,22 | 314517 |
+
+Las rondas 1 a 3 se leyeron del `resumen_corridas.csv` que trae el paquete, no de sus carpetas. Se excluyen `gbase_mediano_piloto2` y `piloto4` (77548 y 77013 t): son de otro commit (`6cdb270`).
+
+### Por deadline y Mann-Whitney (bilateral, exacto, solo indicativo)
+
+| Grupo | Deadline | n | Toneladas: mediana (mín-máx) | Duración: mediana (mín-máx) | U | p | Prob. 2001 supera a 5000 |
+|---|---|---|---|---|---|---|---|
+| Solo X6 | 2001 | 5 | 81286 (78886-84440) | 12,63 (12,23-12,73) | 14 | 0,841 | 0,56 |
+| Solo X6 | 5000 | 5 | 79640 (77094-84878) | 25,72 (25,22-26,05) | | | |
+| X6 + X0b + bases | 2001 | 7 | 82259 (78886-84440) | 12,59 (12,23-12,73) | 50 | 0,154 | 0,71 |
+| X6 + X0b + bases | 5000 | 10 | 79976,5 (77094-84878) | 25,63 (24,45-26,05) | | | |
+
+**[deducido]** Igual que en el pequeño: el ahorro de tiempo es claro y no se ve pérdida de toneladas, pero esto no demuestra que sean iguales ni que 2001 dé más.
+
+### ¿80313 t repetido: error de copia o valor discreto?
+
+**Valor discreto repetido, no copia.**
+
+- **[ejecutado]** Las toneladas coinciden exactamente: 80313 en la ronda 2 (VM A) y en la ronda 4 (VM B). La duración no: 1543009 ms (25,72 min) contra 1538839 ms (25,65 min).
+- **[ejecutado]** Todo lo demás difiere: ciclos en turno 274 y 271, negociaciones 2916 y 2895, mensajes 312184 y 308536.
+- **[ejecutado]** Se compararon por SHA-256 los archivos de la ronda 4 con el manifiesto de la VM A: ninguno coincide con los de la ronda 2.
+- **[ejecutado]** Las descargas son de 300 o 373 t, así que el total solo puede ser 300·a + 373·b. En la ronda 4: 167·300 + 81·373 = 80313. Hay más repeticiones de este tipo en el lote: 77913 y 78748 en el mediano, 25752 en el pequeño.
+
+### Corrección a X6 del pequeño
+
+**[ejecutado]** Aquel reporte sumó solo las bases de las rondas 4 y 5 (VM B). Faltaban las rondas 1 a 3, de la VM A: 25752, 26052 y 26352 t (24,04, 23,51 y 24,31 min), válidas y con el mismo commit. Con las cinco:
+
+| Grupo | n | Mediana 2001 | Mediana 5000 (mín-máx) | U | p |
+|---|---|---|---|---|---|
+| Antes: X6 + X0 + 2 bases | 7 y 7 | 26352 | 25752 (24852-26425) | 40 | 0,047 |
+| **Corregido: X6 + X0 + 5 bases** | 7 y 10 | 26352 | 25752 (24852-26425) | 54 | **0,063** |
+
+La duración a 5000 queda en 24,10 min de mediana (23,51-24,65). El resultado con X6 solo (p = 0,143) no cambia, y la conclusión tampoco. **[ejecutado]** `reporte_x6.py` y los CSV de `resultados_gemini/x6/` ya incluyen las 5 bases (las advertencias de las rondas 1 a 3 quedan vacías: su resumen no las trae). La fila de control con P1 y P2 sigue usando solo los P1 y P2 de la VM B.
+
+### Archivos (sin commit)
+
+`llm/exploratorias/reporte_x6_mediano.py`; `resultados_gemini/x6_mediano/x6_mediano_corridas.csv` y `x6_mediano_resumen.csv`. Comando: `python -m llm.exploratorias.reporte_x6_mediano --base ..`

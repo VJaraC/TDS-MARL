@@ -32,7 +32,8 @@ from pruebas.test_llm import ServidorOllamaFalso, armar_corrida, negociaciones_e
 
 # Java falso: escribe configuracion.json y resumen_plan.json como los escribe Java, segun los -D.
 # Por la etiqueta o el deadline: _falla / 2222 sale con codigo 3 sin resumen; _novalida / 4444 ->
-# corrida_valida false; _solape / 3333 -> 2 solapes en PA02. Las toneladas son 20000 + deadline.
+# corrida_valida false; _solape / 3333 -> 2 solapes en PA02; 1111 -> plan vacio (0 t, corrida_valida true, como
+# Java en X7). Las toneladas son 20000 + deadline.
 # Con JAVA_FALSO_PLANTILLA (carpeta armada con armar_corrida) copia sus registros_negociacion y la
 # captura, para que resumen_logs pueda resumir la corrida.
 JAVA_FALSO = r'''
@@ -60,7 +61,7 @@ json.dump(cfg, open(os.path.join(d, "configuracion.json"), "w"))
 sol = 2 if ("_solape" in et or dl == 3333) else 0
 palas = [{"pala": "PA0%d" % i, "solapes": sol if i == 2 else 0} for i in (1, 2, 3)]
 plan = {"etiqueta": et, "motivo_fin_negociacion": "negociacion_completa", "corrida_valida": "_novalida" not in et and dl != 4444,
-        "toneladas_descargadas_en_turno": 20000 + dl, "toneladas_planificadas_en_turno": 21000 + dl,
+        "toneladas_descargadas_en_turno": 0 if dl == 1111 else 20000 + dl, "toneladas_planificadas_en_turno": 21000 + dl,
         "ciclos_planificados_en_turno": 80, "plan_vacio": False, "palas": palas, "solapes_total": sol,
         "duracion_negociacion_inicial_ms": 1000, "negociaciones_total": 12}
 pla = os.environ.get("JAVA_FALSO_PLANTILLA")
@@ -186,6 +187,16 @@ class Comparacion(RepoFalso):
         self.assertEqual((c["toneladas_inicial"], c["toneladas_llm"], c["diferencia_toneladas"]), (25000, 24000, -1000))
         self.assertEqual(c["diferencia_pct"], -4.0)
 
+    def test_x8a_plan_vacio_no_es_valido(self):
+        v = pl.datos_plan(self.corrida("v", 1111))
+        self.assertEqual((v["corrida_valida"], v["solapes_total"], v["toneladas_descargadas_en_turno"]), (True, 0, 0))
+        self.assertFalse(v["valida_p1"])
+        self.assertEqual(v["motivo_no_valida"], "no valida: plan vacio")
+        c = pl.comparar_planes(v, pl.datos_plan(self.corrida("w", 5000)))
+        self.assertFalse(c["comparable"])
+        self.assertEqual((c["diferencia_toneladas"], c["diferencia_pct"]), (25000, None))
+        self.assertIsNone(pl.datos_plan(self.corrida("x", 5000))["motivo_no_valida"])
+
     def test_solapes_y_no_validas_no_son_comparables(self):
         a = pl.datos_plan(self.corrida("a", 5000))
         s = pl.datos_plan(self.corrida("b_solape", 4000))
@@ -226,7 +237,7 @@ class P1(RepoFalso):
                     prueba.llamadas_llm += 1
                     return super().recomendar(*a, **k)
             return Contado(valor=valor, fallas=fallas, medir_costo=False, linea_base_s=0,
-                           ruta_registro=cfg["_ruta_registro"], tope_negociacion_min=None)
+                           ruta_registro=cfg["_ruta_registro"], plantilla=cfg["plantilla_ruta"], tope_negociacion_min=None)
         return crear
 
     def config(self, **kw):
@@ -265,7 +276,7 @@ class P1(RepoFalso):
         # lo que pide el encargo para cada caso
         res = caso["llm"]["resultado"]
         self.assertEqual(res["llm_modelo"], "falso:valor=6500")
-        self.assertEqual(res["llm_plantilla_version"], cll.leer_version_plantilla(cll.PLANTILLA))
+        self.assertEqual(res["llm_plantilla_version"], cll.leer_version_plantilla(cll.PLANTILLA_P1))
         self.assertIn("deadline", res["llm_prompt"])
         self.assertIn('"deadline_ms": 6500', res["llm_intentos"][0]["respuesta_cruda"])
         self.assertEqual((res["llm_recomendacion"], res["llm_deadline_aplicado_ms"], res["llm_uso_respaldo"]),
@@ -304,6 +315,54 @@ class P1(RepoFalso):
         tabla = (Path(r["carpeta"]) / "p1_tabla.md").read_text(encoding="utf-8")
         self.assertIn("1 de 1 llamadas usaron el respaldo", tabla)
         self.assertIn("- caso 1: los 3 intentos fallaron", tabla)
+
+    def test_x8a_5_ms_inicial_y_respuesta_50(self):
+        r = self.correr(self.config(deadline_inicial=5), valor=50)
+        self.assertEqual(self.deadlines_lanzados(), [5, 50])
+        self.assertEqual(r["casos"][0]["categoria"], "principal")
+        f = p1.fila_caso(r["casos"][0])
+        self.assertEqual((f["llm_origen_deadline"], f["llm_recomendacion"]), ("LLM", 50))
+
+    def test_x8a_respaldo_a_5000_no_cuenta_como_acierto(self):
+        r = self.correr(self.config(deadline_inicial=5), valor=20000)
+        self.assertEqual(self.deadlines_lanzados(), [5, 5000])
+        caso = r["casos"][0]
+        self.assertEqual((caso["categoria"], caso["excluido_de_principal"]), ("respaldo_no_llm", True))
+        f = p1.fila_caso(caso)
+        self.assertEqual((f["llm_origen_deadline"], f["llm_recomendacion"], f["llm_deadline_aplicado_ms"]),
+                         ("respaldo, no LLM", None, 5000))
+        tabla = (Path(r["carpeta"]) / "p1_tabla.md").read_text(encoding="utf-8")
+        self.assertIn("Ningun caso en la comparacion principal.", tabla)
+        self.assertIn("### respaldo_no_llm:", tabla)
+
+    def test_x8a_plan_vacio(self):
+        caso = self.correr(self.config(), valor=1111)["casos"][0]
+        self.assertEqual((caso["categoria"], caso["motivo_exclusion"]), ("llm_no_valida", "no valida: plan vacio"))
+        caso = self.correr(self.config(deadline_inicial=1111, nombre="vi"))["casos"][0]
+        self.assertEqual((caso["categoria"], caso["motivo_exclusion"]), ("inicial_no_valida", "no valida: plan vacio"))
+        self.assertTrue(caso["con_llm"]["plan"]["valida_p1"])              # se sigue igual: hay segunda corrida
+
+    def test_plantilla_final_en_p1(self):
+        ruta = "llm/plantillas/prompt_final_sin_pista.txt"
+        r = self.correr(self.config(plantilla=ruta, deadline_inicial=5), valor=50)
+        res = r["casos"][0]["llm"]["resultado"]
+        self.assertEqual(res["llm_plantilla_version"], "final_sin_pista")
+        self.assertIn("entre 1 y 15000", res["llm_prompt"])
+        for pista in ("2000 ms", "una vez por segundo", "2001"):
+            self.assertNotIn(pista, res["llm_prompt"])
+        guardado = json.loads((Path(r["carpeta"]) / "p1_config.json").read_text(encoding="utf-8"))["config"]
+        self.assertEqual(guardado["plantilla"], ruta)
+        cfg = p1.validar_config_p1({"escenario": "pequeno"})               # defecto: la constante, ya resuelta
+        self.assertEqual(os.path.normpath(cfg["plantilla_ruta"]), os.path.normpath(cll.PLANTILLA_P1))
+        self.assertEqual(p1.cliente_ollama(dict(cfg, plantilla_ruta=cll.PLANTILLA_FINAL)).version_plantilla,
+                         "final_sin_pista")
+        with self.assertRaises(ValueError) as e:
+            p1.validar_config_p1({"escenario": "pequeno", "plantilla": "no/existe.txt"})
+        self.assertIn("no existe la plantilla", str(e.exception))
+        # una ejecucion guardada antes de esta clave se retoma con la v4
+        del guardado["plantilla"]
+        (Path(r["carpeta"]) / "p1_config.json").write_text(json.dumps({"config": guardado}), encoding="utf-8")
+        self.assertTrue(p1.preparar(retomar=r["carpeta"])[0]["plantilla_ruta"].endswith("prompt_deadline.txt"))
 
     def test_omitir_si_igual(self):
         r = self.correr(self.config(omitir_si_igual=True), valor=5000)
@@ -391,7 +450,7 @@ class P1(RepoFalso):
         self.assertIn("ya existen corridas", str(e.exception))
         with self.assertRaises(ValueError) as e:
             p1.validar_config_p1({"escenario": "chico", "deadline_inicial": 0, "repeticiones": 100, "nombre": "a b",
-                                  "precalentar": "si", "techo_ms": 2000, "otra": 1, "tiempo_maximo_por_corrida_min": 0})
+                                  "precalentar": "si", "techo_ms": 0, "otra": 1, "tiempo_maximo_por_corrida_min": 0})
         for texto in ("claves desconocidas", "chico", "deadline_inicial", "repeticiones", "nombre", "precalentar",
                       "techo_ms", "tiempo_maximo"):
             self.assertIn(texto, str(e.exception))
@@ -432,7 +491,7 @@ class P1(RepoFalso):
 # Variables: JAVA_VIVO_FILAS (defecto 30), JAVA_VIVO_PAUSA (s entre filas, defecto 0.03), JAVA_VIVO_PUERTO
 # (escucha en ese puerto mientras corre), JAVA_VIVO_NO_BORRA (no borra el CSV previo).
 # Por la etiqueta o el deadline: _falla / 2222 sale con codigo 3 despues de 3 filas, sin resumen;
-# 4444 -> corrida_valida false. Toneladas = 20000 + deadline.
+# 4444 -> corrida_valida false. 1111 -> plan vacio (0 t). Toneladas = 20000 + deadline.
 # P2: con -Dtds.archivoDeadline vigila ese archivo entre filas como DeadlineEnVivo (mismas lineas en el log) y
 # el deadline nuevo vale para las filas siguientes; escribe tambien <prefijo>messages.csv con las filas
 # "Iniciando negociacion" de ShovelAgent. JAVA_VIVO_NO_VIGILA: no vigila (Java no confirma);
@@ -490,7 +549,10 @@ with open(csv_vivo, "a", encoding="utf-8", newline="") as f:
             sys.exit(3)
         dl_fecha = None
         if archivo_dl and os.path.exists(archivo_dl):
-            texto = open(archivo_dl).read().strip()
+            try:
+                texto = open(archivo_dl).read().strip()
+            except OSError:                   # archivo justo reemplazado (Windows): como DeadlineEnVivo.java, reintenta
+                texto = visto
             if texto != visto:
                 visto = texto
                 ahora = int(time.time() * 1000)
@@ -538,7 +600,7 @@ if os.environ.get("JAVA_VIVO_SOBRESCRIBE_CFG"):          # P2: configuracion.jso
 json.dump(cfg, open(os.path.join(d, "configuracion.json"), "w"))
 palas = [{"pala": "PA0%d" % i, "solapes": 0} for i in (1, 2, 3)]
 plan = {"etiqueta": et, "motivo_fin_negociacion": "negociacion_completa", "corrida_valida": dl != 4444,
-        "toneladas_descargadas_en_turno": 20000 + dl, "toneladas_planificadas_en_turno": 21000 + dl,
+        "toneladas_descargadas_en_turno": 0 if dl == 1111 else 20000 + dl, "toneladas_planificadas_en_turno": 21000 + dl,
         "ciclos_planificados_en_turno": 80, "plan_vacio": False, "palas": palas, "solapes_total": 0,
         "duracion_negociacion_inicial_ms": 1000, "negociaciones_total": filas}
 json.dump(plan, open(os.path.join(d, "resumen_plan.json"), "w"))
@@ -873,6 +935,21 @@ class P3(RepoVivo):
         self.assertEqual((fila["categoria"], fila["hubo_reinicio"], fila["puertos_libres"], fila["configuracion_ok"]),
                          ("reinicio", "True", "True", "True"))
 
+    def test_x8a_5_ms_inicial_reinicia_con_50(self):
+        caso = self.correr(self.config(deadline_inicial=5), valor=50)["casos"][0]
+        self.assertEqual((caso["categoria"], caso["deadline_final_ms"]), ("reinicio", 50))
+        self.assertEqual(self.lanzados(), [(5, "null"), (50, "null")])
+
+    def test_x8a_respaldo_a_5000_no_cuenta_como_acierto(self):
+        caso = self.correr(self.config(deadline_inicial=5), valor=20000)["casos"][0]
+        self.assertEqual((caso["categoria"], caso["deadline_final_ms"]), ("reinicio_respaldo", 5000))
+        self.assertIn("los 3 intentos fallaron", caso["motivo"])
+        self.assertEqual(p3.fila_caso(caso)["llm_origen_deadline"], "respaldo, no LLM")
+
+    def test_x8a_plan_vacio(self):
+        caso = self.correr(valor=1111)["casos"][0]
+        self.assertEqual((caso["categoria"], caso["motivo"]), ("no_valida", "no valida: plan vacio"))
+
     def test_respaldo_no_reinicia(self):
         caso = self.correr(fallas=("json_invalido",) * 3, valor=9000)["casos"][0]
         self.assertEqual(caso["categoria"], "sin_reinicio_respaldo")
@@ -948,6 +1025,11 @@ class P3(RepoVivo):
         texto = str(e.exception)
         for parte in ("claves desconocidas", "'primera_mirada_respaldo' es obligatorio", "max_reinicios", "no existe la plantilla"):
             self.assertIn(parte, texto)
+        for validar in (p3.validar_config_p3, p2.validar_config_p2):       # X8a: deadline inicial de 1 o mas
+            for v in (1, 5, 2000):
+                self.assertEqual(validar({"escenario": "pequeno", "deadline_inicial": v})["deadline_inicial"], v)
+            with self.assertRaises(ValueError):
+                validar({"escenario": "pequeno", "deadline_inicial": 0})
         cfg = p3.validar_config_p3({"escenario": "grande"})
         self.assertEqual((cfg["primera_mirada_respaldo"], cfg["deadline_inicial"], cfg["max_reinicios"],
                           cfg["max_consultas"], cfg["temperatura"],
@@ -1081,6 +1163,21 @@ class P2(RepoVivo):
         self.assertEqual(caso["analisis_cambio"]["cambios"], [])
         self.assertEqual((caso["hubo_cambio"], caso["deadline_final_ms"]), (False, 5000))
         self.assertFalse(caso["disparos"][0]["llm"]["llm_costo_pendiente"])
+
+    def test_x8a_5_ms_inicial_cambia_en_vivo_a_50(self):
+        caso = self.correr(self.config(deadline_inicial=5), valor=50)["casos"][0]
+        self.assertEqual((caso["categoria"], caso["deadline_final_ms"]), ("cambio", 50), caso.get("motivo"))
+        self.assertEqual(self.lanzados(), [(5, "null")])
+
+    def test_x8a_respaldo_a_5000_no_cuenta_como_acierto(self):
+        caso = self.correr(self.config(deadline_inicial=5), valor=20000)["casos"][0]
+        self.assertEqual((caso["categoria"], caso["deadline_final_ms"]), ("cambio_respaldo", 5000), caso.get("motivo"))
+        self.assertIn("los 3 intentos fallaron", caso["motivo"])
+        self.assertEqual(p2.fila_caso(caso)["llm_origen_deadline"], "respaldo, no LLM")
+
+    def test_x8a_plan_vacio(self):
+        caso = self.correr(valor=1111)["casos"][0]
+        self.assertEqual((caso["categoria"], caso["motivo"]), ("no_valida", "no valida: plan vacio"))
 
     def test_respaldo_no_cambia(self):
         caso = self.correr(fallas=("json_invalido",) * 3, valor=9000)["casos"][0]
