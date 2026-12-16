@@ -63,6 +63,14 @@ MENSAJES (opcional, apagado por defecto)
   comparan los textos de fecha (mismo formato, mismo reloj): no depende de la
   zona horaria.
 
+RESPUESTAS DE LOS CAMIONES (version 4 del resumen; bloque "respuestas_camiones", ver leer_respuestas)
+  Salen de <prefijo>messages.csv: negotiations.csv no guarda las respuestas que llegan despues del cierre.
+  tiempo = hora en que la pala recibe la primera respuesta de cada camion (fila RECEIVE, PROPOSE o REFUSE) menos
+  hora en que la pala envio la convocatoria (fila SEND, CFP). Despues del cierre = recibida despues de
+  finNegociacion. Se cuentan solo negociaciones vistas y, si la negociacion sigue en curso, solo lo recibido
+  hasta la marca de la ultima vista: en ese caso las respuestas que todavia no llegan no se conocen.
+  Sin messages.csv el bloque vale null.
+
 Uso:
   python3 -m llm.resumen_logs corridas/<etiqueta>            (en Windows: python)
   python3 -m llm.resumen_logs <prefijo>negotiations.csv --deadline 5000
@@ -79,9 +87,10 @@ import statistics
 import sys
 from datetime import datetime
 
-VERSION_RESUMEN = 3   # 2 (2026-12-07): agrega el bloque "plan" (ver bloque_plan)
+VERSION_RESUMEN = 4   # 2 (2026-12-07): agrega el bloque "plan" (ver bloque_plan)
                       # 3 (2026-12-07): pct_sin_propuestas pasa a llamarse
                       #   pct_todos_responden_sin_propuesta_valida (mismo calculo; BITACORA E24)
+                      # 4 (2026-12-16): agrega el bloque "respuestas_camiones" (BITACORA_DANI, X8b)
 
 MOTIVO_GANADOR = "recibi inform. ganador acepto"
 MOTIVO_SIN_PROPUESTAS = "No hubieron propuestas"
@@ -323,6 +332,64 @@ class LectorMensajes:
                 "envios_total": sum(self.conteo.values())}
 
 
+DESCRIPCION_RESPUESTAS = (
+    "Respuestas (propuestas o rechazos) de los camiones a las convocatorias de las negociaciones vistas. "
+    "tiempo_mediana_ms, tiempo_p90_ms y tiempo_maximo_ms: milisegundos entre el envio de la convocatoria y la "
+    "recepcion de cada respuesta por la pala. pct_despues_del_cierre: porcentaje de las respuestas que la pala "
+    "recibio despues del cierre de su negociacion.")
+CUARTO_HORA_MS = 900000
+
+
+def leer_respuestas(ruta_mensajes, negs, hasta_marca=None):
+    """Bloque "respuestas_camiones" (ver RESPUESTAS DE LOS CAMIONES), o None si no se puede leer messages.csv.
+
+    hasta_marca: si se da, ignora las filas con timestamp posterior. Las horas de messages.csv son texto local y
+    las de negs, epoch: el desfase se obtiene por negociacion (convocatoria menos inicio, al cuarto de hora).
+    """
+    vistas = {n.conversacion: n for n in negs}
+    envio, respuestas = {}, {}
+    try:
+        with open(ruta_mensajes, encoding="utf-8", errors="replace", newline="") as f:
+            next(f, None)
+            for linea in f:
+                if not linea.endswith("\n"):
+                    break                                   # ultima linea a medio escribir
+                c = linea.rstrip("\r\n").split(",")
+                if len(c) < 9 or c[-1].strip() != "-1" or c[6].strip() not in vistas:
+                    continue
+                marca, conv = c[0].strip(), c[6].strip()
+                if hasta_marca is not None and marca > hasta_marca:
+                    continue
+                if c[2] == "SEND" and c[5] == "CFP":
+                    envio.setdefault(conv, _epoch_ingenuo(marca))
+                elif c[2] == "RECEIVE" and c[5] in ("PROPOSE", "REFUSE") and c[1].strip() == vistas[conv].pala:
+                    respuestas.setdefault((conv, c[3].strip()), _epoch_ingenuo(marca))
+    except OSError:
+        return None
+    tiempos, tarde = [], 0
+    for (conv, _), t in respuestas.items():
+        if conv not in envio:
+            continue
+        n = vistas[conv]
+        desfase = int(round((envio[conv] - n.inicio_ms) / float(CUARTO_HORA_MS))) * CUARTO_HORA_MS
+        tiempos.append(t - envio[conv])
+        tarde += t - desfase > n.fin_ms
+    tiempos.sort()
+    k = len(tiempos)
+    return {"descripcion": DESCRIPCION_RESPUESTAS, "respuestas": k,
+            "tiempo_mediana_ms": _num(statistics.median(tiempos)) if k else None,
+            "tiempo_p90_ms": tiempos[int(math.ceil(0.9 * k)) - 1] if k else None,
+            "tiempo_maximo_ms": tiempos[-1] if k else None,
+            "pct_despues_del_cierre": _pct(tarde, k)}
+
+
+def respuestas_en_curso(ruta_mensajes, negs):
+    """leer_respuestas con la negociacion en curso (P2, P3 y cortes): hasta la marca de la ultima vista."""
+    if ruta_mensajes is None or not negs or not negs[-1].marca:
+        return None
+    return leer_respuestas(ruta_mensajes, negs, negs[-1].marca)
+
+
 # ── Configuracion y corrida ─────────────────────────────────────────────────
 
 def leer_configuracion(ruta):
@@ -430,6 +497,11 @@ def resumir_corrida(dir_corrida, fraccion=None, formato=FORMATO_CRUDO, mensajes=
         negs = negs[:int(round(fraccion * len(negs)))]
         motivo = "en_curso"
         bloque = None                  # la negociacion "sigue": el plan todavia no existe
+    ruta_r = _archivo_registro(dir_corrida, "messages.csv")
+    if motivo == "en_curso":
+        respuestas = respuestas_en_curso(ruta_r, negs)
+    else:
+        respuestas = leer_respuestas(ruta_r, negs, plan.get("captura_plan")) if ruta_r else None
     conteo = None
     if mensajes:
         ruta_m = _archivo_registro(dir_corrida, "messages.csv")
@@ -442,7 +514,8 @@ def resumir_corrida(dir_corrida, fraccion=None, formato=FORMATO_CRUDO, mensajes=
             hasta = plan.get("captura_plan")
         conteo = LectorMensajes(ruta_m).contar(hasta)
     return resumir(negs, cfg["deadline_ms"], escenario=cfg["escenario"], parametros=cfg["parametros"],
-                   motivo_fin=motivo, fuente=formato, mensajes=conteo, plan=bloque, **opciones)
+                   motivo_fin=motivo, fuente=formato, mensajes=conteo, plan=bloque,
+                   respuestas=respuestas, **opciones)
 
 
 # ── Resumen ─────────────────────────────────────────────────────────────────
@@ -485,7 +558,7 @@ CLAVES_TRAMOS = ("pct_con_ganador", "pct_todos_responden_sin_propuesta_valida", 
 
 def resumir(negs, deadline_ms, escenario=None, parametros=None, motivo_fin="en_curso",
             fuente=FORMATO_CRUDO, tramos=TRAMOS, tolerancia_ms=TOLERANCIA_MS, ultimas_k=0, mensajes=None,
-            plan=None):
+            plan=None, respuestas=None):
     """Resumen de las negociaciones vistas (en el orden del archivo) -> dict serializable a JSON.
 
     negs        lista de Negociacion (ya filtradas a la fase inicial)
@@ -498,6 +571,7 @@ def resumir(negs, deadline_ms, escenario=None, parametros=None, motivo_fin="en_c
     tramos      T tramos por orden del archivo: tramo i = filas [floor(i*n/T), floor((i+1)*n/T))
     ultimas_k   las ultimas K negociaciones (normalizadas); 0 = ninguna. Usar el mismo K en P1, P2 y P3
     mensajes    resultado de LectorMensajes.contar(), o None (apagado)
+    respuestas  resultado de leer_respuestas() o respuestas_en_curso(), o None (sin messages.csv)
     """
     if tramos < 1:
         raise ValueError("tramos debe ser >= 1")
@@ -544,6 +618,7 @@ def resumir(negs, deadline_ms, escenario=None, parametros=None, motivo_fin="en_c
         "plan": plan,
         "cobertura": {"negociaciones_vistas": n, "minutos_transcurridos": minutos},
         "totales": totales,
+        "respuestas_camiones": respuestas,
         "tramos": lista_tramos,
         "por_pala": por_pala,
         "mensajes": mensajes,

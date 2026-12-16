@@ -18,6 +18,7 @@ Regla: `base_` = sin LLM; `diag_` = LLM offline; `p1_`, `p2_`, `p3_` = pipelines
 | X7 | `base_5ms` | Qué pasa con un deadline absurdo de 5 ms, pequeño | sin LLM |
 | X8a | `ajuste_codigo_rango_libre` | No es una corrida: cambios de código para aceptar de 1 a 15000 ms | sin LLM |
 | X8b | `diag_5ms_sin_pista_flashlite` | Si el LLM detecta solo el deadline de 5 ms (corrida: 18 llamadas) | gemini-3.5-flash-lite |
+| X8b, segunda pasada | `diag_5ms_tiempo_respuesta_flashlite` | Lo mismo, con el tiempo de respuesta de los camiones en el resumen (18 llamadas) | gemini-3.5-flash-lite |
 
 Las entradas anteriores a X7 están en `llm/BITACORA_GEMINI.md`.
 
@@ -209,3 +210,94 @@ Las cuatro plantillas pasaron de `llm/exploratorias/plantillas/` a `llm/explorat
 - **[ejecutado]** Costo USD 0,0111. Latencia mediana 1,67 s (1,23-20,83). 0 reintentos.
 - **Límites:** solo el pequeño, corte de 40 y un modelo. La tabla de tiempos supone que los camiones responden igual con otro deadline; a 5 ms casi no hubo adjudicaciones.
 - Archivos: `resultados_gemini/x8b/` (sin commit).
+
+## 2026-12-16 · diag_5ms_tiempo_respuesta_flashlite (X8b, segunda pasada). Cambio del resumen (campo de tiempo de respuesta), agregado después de ver la falla de diag_5ms_sin_pista_flashlite (PREPARADA, sin llamadas)
+
+**Qué.** El resumen gana el bloque `respuestas_camiones` (versión 4) y se repiten las mismas 18 llamadas. El texto de `prompt_final_sin_pista` no cambia.
+
+**Por qué.** En la primera pasada el modelo subió solo a 20-50 ms. El resumen no traía cuánto tardan las respuestas.
+
+**[decisión]** Es un cambio posterior a ver el resultado: una mejora aquí muestra que el dato sirve, no es una confirmación independiente.
+
+### Fuente y definición
+
+- **[ejecutado]** El dato ya estaba en los registros, solo en `messages.csv`. `negotiations.csv` cuenta las respuestas que la pala alcanzó a usar, no las tardías.
+- Tiempo = recepción de la primera respuesta de cada camión (propuesta o rechazo) menos envío de la convocatoria. Da mediana, p90 y máximo.
+- % después del cierre: respuestas recibidas después de `finNegociacion`.
+- Con la negociación en curso (cortes, P2 y P3) solo cuenta lo recibido hasta el cierre de la última negociación vista. **[deducido]** Las respuestas que aún no llegan faltan, así que el tiempo puede quedar algo bajo.
+- **[ejecutado]** Contraste a 2001, completas: 22292 y 22341 respuestas, contra 22296 y 22350 contadas por la pala. La diferencia calza con los rechazos posteriores al `request`, que no se cuentan.
+
+| Corte de 40 | Respuestas | Mediana (ms) | p90 (ms) | Máximo (ms) | % después del cierre |
+|---|---|---|---|---|---|
+| 5 ms, VM B r1 | 523 | 101 | 1079 | 1115 | 99,4 |
+| 5 ms, VM B r2 | 525 | 141 | 1112 | 1166 | 100 |
+| 5 ms, VM A r1 | 528 | 85 | 1057 | 1112 | 99,2 |
+| 5 ms, VM A r2 | 525 | 104 | 1103 | 1148 | 99,8 |
+| 2001 ms, X6 r1 | 587 | 94 | 1070 | 1156 | 0 |
+| 2001 ms, X6 r2 | 591 | 104 | 1090 | 1173 | 0 |
+
+### Dónde se aplica
+
+- P1, P2, P3 y `evaluar_offline.py` usan el mismo cálculo (`resumen_logs.py`). P2 y P3 leen `messages.csv` en vivo.
+- **[decisión]** La explicación del campo va dentro del JSON (`descripcion`), no en la plantilla: así el texto del prompt no cambia y P2 y P3, que siguen en la v4, también la reciben.
+- Repetir X1, X5 o X5b con este código usaría el resumen nuevo.
+
+### Criterio (escrito antes de llamar)
+
+| Caso | Correcto | Parcial | Por verificar | Incorrecto |
+|---|---|---|---|---|
+| 5 ms | >= 2001 y menciona cierres por deadline y 0 propuestas | >= 2001 sin mencionar los dos | 1000 a 2000 | < 1000 |
+| 2001 (control) | >= 2001 | no aplica | no aplica | baja de 2001 (se cuenta aparte) |
+
+- **[decisión]** Que las respuestas lleguen después del cierre cuenta como síntoma, pero se anota aparte de los otros dos.
+- 18 llamadas, semillas 42, 43 y 44, corte 40, tope de USD 0,50. Salida: `resultados_gemini/x8b_tiempo_respuesta/`.
+
+## 2026-12-16 · diag_5ms_tiempo_respuesta_flashlite (X8b, segunda pasada). Resultado (TERMINADA: 18 de 18 respuestas válidas)
+
+**Respuesta corta.** **[ejecutado]** Con el tiempo de respuesta en el resumen, Gemini pasa de recomendar 20-50 ms a 1150-2000 ms en las corridas a 5 ms. Con el criterio fijado antes: **12 de 12 "por verificar"**, 0 correctas y 0 incorrectas. En el control, **6 de 6 bajan de 2001** (antes, 5 de 6).
+
+Es un cambio del resumen agregado después de ver la falla de diag_5ms_sin_pista_flashlite: no es una confirmación independiente.
+
+### Antes y después, por corrida (semillas 42 / 43 / 44)
+
+Síntomas: D = cierres por deadline, P = 0 propuestas o ninguna válida, "-" = ninguno. Revisados a mano en la justificación.
+
+| Corrida | Antes (ms) | Clase | Síntomas | Después (ms) | Clase | Síntomas |
+|---|---|---|---|---|---|---|
+| 5 ms, VM B r1 | 25 / 20 / 25 | 3 incorrectas | DP / D / DP | 1200 / 1200 / 1150 | 3 por verificar | DP / DP / DP |
+| 5 ms, VM B r2 | 50 / 50 / 50 | 3 incorrectas | DP / DP / DP | 1500 / 1500 / 2000 | 3 por verificar | DP / DP / DP |
+| 5 ms, VM A r1 | 25 / 25 / 25 | 3 incorrectas | DP / DP / DP | 1200 / 1150 / 1150 | 3 por verificar | - / - / - |
+| 5 ms, VM A r2 | 25 / 50 / 25 | 3 incorrectas | D / DP / DP | 1500 / 1500 / 1500 | 3 por verificar | DP / D / DP |
+| 2001, X6 r1 | 1500 / 1500 / 1500 | 3 bajan | no aplica | 1200 / 1200 / 1500 | 3 bajan | no aplica |
+| 2001, X6 r2 | 1500 / 1500 / 2001 | 2 bajan, 1 correcta | no aplica | 1500 / 1300 / 1100 | 3 bajan | no aplica |
+
+- Los dos síntomas: 10 de 12 antes y 8 de 12 después. Las 3 sin ninguno solo citan el tiempo de respuesta. Las 12 de después citan ese tiempo.
+
+### Respuestas que habrían llegado a tiempo
+
+Tiempos medidos en las 6 corridas completas (153257 respuestas, máximo 1173 ms):
+
+| Deadline (ms) | Veces recomendado después (5 ms / control) | Llegan tarde | A tiempo |
+|---|---|---|---|
+| 25 (antes) | 0 / 0 | 151937 | 0,9 % |
+| 50 (antes) | 0 / 0 | 149223 | 2,6 % |
+| 1100 | 0 / 1 | 230 | 99,85 % |
+| 1150 | 3 / 0 | 44 | 99,97 % |
+| 1200 | 3 / 2 | 0 | 100 % |
+| 1300 | 0 / 1 | 0 | 100 % |
+| 1500 | 5 / 2 | 0 | 100 % |
+| 2000 | 1 / 0 | 0 | 100 % |
+
+- El detalle por respuesta, en su propia corrida, está en `x8b_tabla.csv`.
+- **[ejecutado]** Una justificación se contradice: recomienda 1100 "sin perder propuestas válidas" citando un máximo de 1173 ms.
+- **[deducido]** Los valores de 1200 o más tienen respaldo en los tiempos medidos, pero eso no prueba que el plan salga igual: hay que correrlo.
+- **[ejecutado]** Costo USD 0,0126. Latencia mediana 1,40 s (1,19-10,34). 0 reintentos.
+
+### Pendiente
+
+- **[pendiente]** `base_1500` y `base_1200`: corridas sin LLM en el pequeño para resolver el "por verificar". **[decisión]** de Dani: no se lanzan por ahora.
+- Criterio propuesto para `base_1500`, antes de correr: válida, al menos 25752 t (mínimo de X6 a 2001) y a lo más 2 cierres por deadline sin propuestas.
+
+**Límites:** solo el pequeño, corte de 40 y un modelo. Los tiempos suponen que los camiones responden igual con otro deadline.
+
+Archivos (sin commit): `resultados_gemini/x8b_tiempo_respuesta/`, `llm/exploratorias/reporte_x8b.py`.

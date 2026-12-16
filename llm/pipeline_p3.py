@@ -317,7 +317,8 @@ def ejecutar_caso(cfg, n, dir_caso, lanzador, cliente, avisar=print):
             ts = time.time()
             resumen = rl.resumir(negs, vigente, escenario={x: caso["escenario_resumen"][x]
                                                            for x in ("archivo", "palas", "camiones")},
-                                 parametros=cfg_log["parametros"] if cfg_log else None, motivo_fin="en_curso")
+                                 parametros=cfg_log["parametros"] if cfg_log else None, motivo_fin="en_curso",
+                                 respuestas=rl.respuestas_en_curso(ctx.get("ruta_mensajes"), negs))
             archivo = "resumen.json" if k == 1 else "resumen_%d.json" % k
             pl.escribir_json(dir_caso / archivo, resumen)
             disparo = {"numero": k, "corrida": i + 1, "deadline_vigente_ms": vigente,
