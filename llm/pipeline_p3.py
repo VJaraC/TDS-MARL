@@ -27,6 +27,7 @@ Salida: corridas/_p3/<nombre>_<fecha_hora>/
   caso_cNN/caso.json      todo el caso: corridas (con verificacion de la configuracion: configuracion.json
                           si la corrida termino, la linea [ConfiguracionCorrida] del log si se detuvo),
                           disparos, resumen, precalentamiento, resultado del LLM, lo descartado y categoria
+  caso_cNN/negociaciones.csv   (solo con entrada_miradas = "csv") el CSV enviado en cada mirada (_2, _3, ...)
   caso_cNN/resumen.json   el resumen de la primera mirada (resumen_2.json, ... las siguientes)
   caso_cNN/jade_ini/, jade_rei/   lote de cada corrida: log de Java, corrida.json y, si se detuvo,
                           crudos_detenida/ (CSV crudos al momento de detenerla)
@@ -72,6 +73,7 @@ from llm import cliente_llm as cl  # noqa: E402
 from llm import comparar_modelos as cm  # noqa: E402
 from llm import miradas as mi  # noqa: E402
 from llm import pipelines as pl  # noqa: E402
+from llm import resumen_logs as rl  # noqa: E402
 
 VERSION_P3 = 2                            # 2 = Fase 2: sin disparador fijo (bitacora Gemini, F2)
 MODELO_POR_DEFECTO = "qwen3:4b-instruct-2507-q4_K_M"
@@ -89,8 +91,11 @@ DEFECTOS = {
     "repeticiones": 1,
     "nombre": "prueba",
     "salida": None,                       # None = corridas/_p3
-    "plantilla": None,                    # None = llm/plantillas/prompt_deadline_fase2.txt; o una ruta
+    "plantilla": None,                    # None = prompt_deadline_fase2.txt (o ..._csv.txt con "csv"); o una ruta
     "plantilla_primera": None,            # None = llm/plantillas/prompt_primera_mirada.txt; o una ruta
+    "entrada_miradas": "resumen",         # "resumen" o "csv" (el CSV crudo parcial; ver llm/miradas.py)
+    "ventana_csv": "todo",                # con "csv": "todo" o K = solo las ultimas K negociaciones cerradas
+    "columnas_csv": None,                 # con "csv": None = las del archivo; o una lista de columnas
     "modelo": MODELO_POR_DEFECTO,
     "url": "http://127.0.0.1:11434",
     "semilla": 42,
@@ -108,6 +113,8 @@ DEFECTOS = {
     "compilar": True,
     **cl.DEFECTOS_PROVEEDOR,             # "proveedor": "ollama" | "gemini" (linea llm-gemini)
 }
+# Regla del sistema que se le dice al LLM en las miradas de P3 ($regla_cambio); en P2 la variable queda vacia.
+REGLA_REINICIO = (" Si cambias el deadline, la corrida se reinicia con ese valor fijo y no habra mas miradas.")
 CATEGORIAS = ("reinicio", "sin_reinicio", "sin_reinicio_respaldo", "sin_disparo", "inicial_fallida",
               "reinicio_fallida", "no_valida", "configuracion_no_verificada", "puertos_ocupados", "interrumpido")
 DESCRIPCION = {
@@ -141,8 +148,24 @@ def ruta_plantilla(valor, defecto=cl.PLANTILLA_FASE2):
     return str(p if p.is_absolute() else Path(pl.REPO) / p)
 
 
-def validar_config_p3(datos):
-    """Configuracion completa (con defectos) o ValueError con TODOS los errores."""
+def validar_entrada(c, errores):
+    """entrada_miradas, ventana_csv y columnas_csv."""
+    if c["entrada_miradas"] not in ("resumen", "csv"):
+        errores.append("'entrada_miradas' debe ser \"resumen\" o \"csv\"")
+    v = c["ventana_csv"]
+    if v != "todo" and (not pl.es_entero(v) or v < 1):
+        errores.append("'ventana_csv' debe ser \"todo\" o un entero >= 1 (se recibio %r)" % (v,))
+    cols = c["columnas_csv"]
+    validas = rl.COLUMNAS_CRUDO + (rl.COLUMNA_DEADLINE,)
+    if cols is not None and (not isinstance(cols, list) or not cols or any(x not in validas for x in cols)
+                             or len(set(cols)) != len(cols)):
+        errores.append("'columnas_csv' debe ser null o una lista sin repetidas de: %s" % ", ".join(validas))
+    if c["entrada_miradas"] == "resumen" and (v != "todo" or cols is not None):
+        errores.append("'ventana_csv' y 'columnas_csv' solo valen con entrada_miradas = \"csv\"")
+
+
+def validar_config_p3(datos, reinicia=True):
+    """Configuracion completa (con defectos) o ValueError con TODOS los errores. reinicia=False: la usa P2."""
     if not isinstance(datos, dict):
         raise ValueError("la configuracion de P3 debe ser un objeto JSON")
     errores = []
@@ -170,15 +193,21 @@ def validar_config_p3(datos):
     pl.validar_nombre(c, "nombre", errores)
     if c["salida"] is not None and (not isinstance(c["salida"], str) or not c["salida"].strip()):
         errores.append("'salida' debe ser una carpeta o null")
-    for k, defecto in (("plantilla", cl.PLANTILLA_FASE2), ("plantilla_primera", cl.PLANTILLA_PRIMERA)):
+    validar_entrada(c, errores)
+    es_csv = c["entrada_miradas"] == "csv"
+    plantilla_defecto = cl.PLANTILLA_FASE2_CSV if es_csv else cl.PLANTILLA_FASE2
+    obligatorias = {"plantilla": ("consultas_json", "registros_csv" if es_csv else "resumen_json")
+                    + (("regla_cambio",) if reinicia else ()), "plantilla_primera": ("consultas_json",)}
+    opcionales = {"plantilla": ("regla_cambio",) + (("datos_json",) if es_csv else ()), "plantilla_primera": ()}
+    for k, defecto in (("plantilla", plantilla_defecto), ("plantilla_primera", cl.PLANTILLA_PRIMERA)):
         if c[k] is not None and (not isinstance(c[k], str) or not c[k].strip()):
             errores.append("'%s' debe ser una ruta o null (la de la Fase 2)" % k)
             continue
         ruta = ruta_plantilla(c[k], defecto)
         if not os.path.isfile(ruta):
             errores.append("no existe la plantilla %s" % ruta)
-        elif "volver_a_mirar_en" not in cl.leer_plantilla(ruta):
-            errores.append("'%s': %s no pide volver_a_mirar_en (todas las respuestas serian invalidas)" % (k, ruta))
+        else:
+            errores.extend("'%s': %s" % (k, x) for x in cl.problemas_plantilla(ruta, obligatorias[k], opcionales[k]))
     for k in ("modelo", "url"):
         if not isinstance(c[k], str) or not c[k].strip():
             errores.append("'%s' debe ser un texto no vacio" % k)
@@ -205,7 +234,8 @@ def validar_config_p3(datos):
         raise ValueError("la configuracion de P3 tiene errores:\n  - " + "\n  - ".join(errores))
     if c["primera_mirada_respaldo"] is None:
         c["primera_mirada_respaldo"] = N_POR_ESCENARIO[c["escenario_corto"]]
-    c["plantilla_ruta"] = ruta_plantilla(c["plantilla"])
+    c["plantilla_ruta"] = ruta_plantilla(c["plantilla"], plantilla_defecto)
+    c["regla_cambio"] = REGLA_REINICIO if reinicia else ""
     c["plantilla_version"] = cl.leer_version_plantilla(c["plantilla_ruta"])
     c["plantilla_primera_ruta"] = ruta_plantilla(c["plantilla_primera"], cl.PLANTILLA_PRIMERA)
     return cl.ajustar_config_proveedor(c)
@@ -244,6 +274,19 @@ def cliente_ollama(cfg):
                             tope_negociacion_min=None, intentos=cfg["intentos"], timeout_s=cfg["timeout_s"],
                             ruta_registro=cfg.get("_ruta_registro"), medir_costo=cfg["medir_costo"],
                             plantilla=cfg["plantilla_ruta"], plantilla_primera=cfg["plantilla_primera_ruta"])
+
+
+def avisar_entrada(cfg, avisar=print):
+    """Que recibe el LLM en cada mirada."""
+    if cfg["entrada_miradas"] == "resumen":
+        avisar("Entrada de las miradas: el resumen")
+        return
+    avisar("Entrada de las miradas: CSV de negociaciones, %s; columnas: %s" % (
+        "desde la primera" if cfg["ventana_csv"] == "todo" else "solo las ultimas %d cerradas" % cfg["ventana_csv"],
+        "las del archivo" if cfg["columnas_csv"] is None else ", ".join(cfg["columnas_csv"])))
+    if cfg["proveedor"] == "ollama":
+        avisar("AVISO: el CSV puede no caber en la ventana del modelo (num_ctx = %s) y Ollama recorta el prompt sin "
+               "avisar." % cfg["num_ctx"])
 
 
 # ───────────────────────── un caso ─────────────────────────
@@ -327,12 +370,12 @@ def ejecutar_caso(cfg, n, dir_caso, lanzador, cliente, avisar=print):
         estado_disparo = {}
 
         def al_disparar(negs, d, ctx, vigente=vigente, i=i, estado_disparo=estado_disparo):
-            resumen, disparo = mi.armar_disparo(caso, dir_caso, negs, d, ctx, vigente, pre)
+            resumen, disparo, variables = mi.armar_disparo(cfg, caso, dir_caso, negs, d, ctx, vigente, pre)
             disparo["corrida"] = i + 1
             avisar("Caso %d: mirada %d, %d negociaciones cerradas (%.0f s): pidiendo la recomendacion al LLM ..." % (
                 n, disparo["numero"], d["n_vistas"], d["segundos_desde_lanzamiento"]))
             cliente.pid_java = ctx.get("pid")
-            r = mi.consultar(cfg, caso, cliente, resumen, disparo, nombre + "_r01")
+            r = mi.consultar(cfg, caso, cliente, resumen, disparo, variables, nombre + "_r01")
             aplicado = r["llm_deadline_aplicado_ms"]
             disparo["reinicia"] = aplicado != vigente
             disparo["accion"] = "reinicio" if aplicado != vigente else "sin_cambio"
@@ -562,6 +605,7 @@ def ejecutar_p3(config=None, *, lanzador=None, fabrica_cliente=None, avisar=prin
            "plantilla %s. Carpeta: %s" % (cfg["nombre"], cfg["repeticiones"], cfg["escenario_corto"],
                                           cfg["deadline_inicial"], cfg["max_consultas"],
                                           cfg["modelo"], cfg["plantilla_version"], dir_p3))
+    avisar_entrada(cfg, avisar)
     casos, detenido = [], False
     try:
         for n in range(1, cfg["repeticiones"] + 1):
@@ -601,6 +645,7 @@ def simular(config=None, avisar=print):
     avisar("Miradas: el LLM decide cuando (minimo %d negociaciones cerradas; si falla la primera consulta, en %d); "
            "maximo %d consultas por caso, contada la primera; un solo reinicio; puertos %s"
            % (cl.MINIMO_MIRADA, cfg["primera_mirada_respaldo"], cfg["max_consultas"], ", ".join(str(p) for p in pl.PUERTOS_JADE)))
+    avisar_entrada(cfg, avisar)
     avisar("LLM: %s en %s (temperatura %s, semilla %s, keep_alive %s, num_ctx %s); plantilla %s (%s); techo %d ms; "
            "%d intentos; precalentar %s" % (cfg["modelo"], cfg["url"], cfg["temperatura"], cfg["semilla"],
                                             cfg["keep_alive"], cfg["num_ctx"], cfg["plantilla_version"],
@@ -617,6 +662,10 @@ def simular(config=None, avisar=print):
     return plan
 
 
+def ventana_de_texto(texto):
+    return texto if texto == "todo" else int(texto)
+
+
 def main(argv=None):
     for flujo in (sys.stdout, sys.stderr):
         try:
@@ -630,6 +679,10 @@ def main(argv=None):
     p.add_argument("--deadline", type=int, dest="deadline_inicial", help="deadline inicial en ms (defecto 5000)")
     p.add_argument("--max-consultas", type=int, dest="max_consultas",
                    help="tope de llamadas al LLM por caso, contada la primera (defecto 10)")
+    p.add_argument("--entrada-miradas", dest="entrada_miradas", choices=("resumen", "csv"),
+                   help="que recibe el LLM en cada mirada (defecto resumen)")
+    p.add_argument("--ventana-csv", dest="ventana_csv", type=ventana_de_texto,
+                   help="con csv: todo, o K = solo las ultimas K negociaciones cerradas (defecto todo)")
     p.add_argument("--repeticiones", type=int)
     p.add_argument("--nombre")
     p.add_argument("--modelo", help="modelo de Ollama (defecto %s)" % MODELO_POR_DEFECTO)
@@ -637,7 +690,7 @@ def main(argv=None):
     p.add_argument("--salida", help="carpeta de salida (defecto corridas/_p3)")
     p.add_argument("--simular", action="store_true", help="muestra que haria, sin ejecutar nada")
     a = p.parse_args(argv)
-    claves = ("escenario", "deadline_inicial", "max_consultas", "repeticiones", "nombre", "modelo",
+    claves = ("escenario", "deadline_inicial", "max_consultas", "entrada_miradas", "ventana_csv", "repeticiones", "nombre", "modelo",
               "plantilla", "salida")
     try:
         datos = {}

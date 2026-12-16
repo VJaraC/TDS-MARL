@@ -1,7 +1,8 @@
-# BORRADOR v6 (2026-12-15, Fase 2): la v4 (prompt_deadline.txt) mas la instruccion de cuando volver a mirar. Para P2 y P3.
+# BORRADOR v7 (2026-12-15, Fase 2): la v4 (prompt_deadline.txt) mas la instruccion de cuando volver a mirar. Para P2 y P3.
 # Las lineas que empiezan con '#' son comentarios y NO se envian al modelo.
-# Variables (string.Template): las de la v4 mas $minimo_mirada.
-# Unicas diferencias con la v4: el parrafo "Cuando volver a mirar" y la clave "volver_a_mirar_en" del formato de
+# Variables (string.Template): las de la v4 mas $minimo_mirada, $consultas_json (obligatoria) y $regla_cambio (obligatoria en
+# P3: la regla del reinicio; en P2 queda vacia). Con entrada_miradas = "csv" se usa prompt_deadline_fase2_csv.txt.
+# Unicas diferencias con la v4: los parrafos "Cuando volver a mirar" y "Consultas de esta corrida" y la clave "volver_a_mirar_en" del formato de
 # respuesta (lo comprueba pruebas/test_fase2.py). Si en la corrida ya hubo cambios de deadline (P2), el JSON del
 # resumen trae ademas "historial_deadline". Se reemplazara por el prompt afinado (llm/BITACORA_GEMINI.md, F2).
 Debes recomendar un valor para el parametro DEADLINE_MS de un sistema multiagente que genera el plan inicial de una mina a cielo abierto. Palas y camiones negocian las cargas con el protocolo Contract Net.
@@ -19,7 +20,10 @@ $resumen_json
 
 Intervalo permitido: un numero entero de milisegundos entre $minimo y $techo, ambos incluidos.
 
-Cuando volver a mirar: ademas del deadline, decide en que momento quieres volver a ver el resumen de esta misma corrida para decidir otra vez. "volver_a_mirar_en" es la cantidad de negociaciones cerradas, contadas desde las que cubre este resumen, despues de las cuales recibiras un resumen actualizado: un numero entero mayor o igual a $minimo_mirada, o null si no quieres volver a mirar.
+Cuando volver a mirar: ademas del deadline, decide en que momento quieres volver a ver el resumen de esta misma corrida para decidir otra vez. "volver_a_mirar_en" es la cantidad de negociaciones cerradas, contadas desde las que cubre este resumen, despues de las cuales recibiras un resumen actualizado: un numero entero mayor o igual a $minimo_mirada, o null si no quieres volver a mirar.$regla_cambio
+
+Consultas de esta corrida (JSON). "maximo" es el tope de consultas, "actual" es el numero de esta y "restantes" es cuantas mas puedes hacer como maximo despues de esta. Si "restantes" es 0, no habra otra mirada: responde null en "volver_a_mirar_en".
+$consultas_json
 
 Responde solo con un objeto JSON con esta forma, sin texto adicional:
 {"deadline_ms": <entero>, "volver_a_mirar_en": <entero o null>, "justificacion": "<texto breve>"}

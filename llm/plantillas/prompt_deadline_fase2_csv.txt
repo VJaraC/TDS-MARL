@@ -1,0 +1,32 @@
+# BORRADOR v7-csv (2026-12-15, Fase 2): PROVISORIA, solo para entrada_miradas = "csv" de P2 y P3. Se reemplazara por el
+# prompt de Dani (otra ruta en la clave "plantilla"). El texto es el de prompt_deadline_fase2.txt, salvo la entrada.
+# Las lineas que empiezan con '#' son comentarios y NO se envian al modelo.
+# Variables (string.Template): $registros_csv y $consultas_json (obligatorias), $regla_cambio (obligatoria en P3),
+# $datos_json (escenario, parametros, conteos e historial de cambios), $deadline_actual, $minimo, $techo, $tolerancia_ms,
+# $minimo_mirada y $resumen_json (el resumen de siempre, por si se quieren enviar los dos).
+# Describe las columnas originales: si se cambia columnas_csv, revisar esa descripcion.
+Debes recomendar un valor para el parametro DEADLINE_MS de un sistema multiagente que genera el plan inicial de una mina a cielo abierto. Palas y camiones negocian las cargas con el protocolo Contract Net.
+
+Objetivo: un mejor plan es el que transporta mas toneladas a destino dentro del turno de 6 horas. Un plan en que una pala tiene dos cargas superpuestas no es valido.
+
+Que es DEADLINE_MS, segun el codigo del sistema:
+- Cada negociacion la inicia una pala: envia una convocatoria (CFP) a los camiones con una hora limite igual a la hora de inicio mas DEADLINE_MS (en milisegundos).
+- La pala decide apenas recibe respuesta de todos los camiones o, si no, cuando se cumple la hora limite.
+- Cada camion revisa sus convocatorias una vez por segundo y responde una convocatoria cuando faltan 2000 ms o menos para su hora limite.
+- El valor vigente es $deadline_actual ms.
+
+Datos de la corrida (JSON). "negociaciones_cerradas" es cuantas negociaciones han cerrado hasta ahora y "filas_csv" es cuantas trae el CSV de abajo, que siempre son las ultimas cerradas:
+$datos_json
+
+Registros de la negociacion (CSV): una fila por negociacion cerrada, en el orden en que cerraron. "agent" es la pala. "inicioNegociacion" y "finNegociacion" son horas en milisegundos y "duracion" es su diferencia en milisegundos. "content" es el motivo del cierre; "No hubieron propuestas" significa que todos los camiones respondieron antes de la hora limite y ninguno envio una propuesta valida. "ganador" es el camion elegido, o null. Las columnas terminadas en "Recibidas" o "Recibidos" cuentan los mensajes de cada tipo que recibio la pala. Si el deadline ya cambio en esta corrida, la columna "deadline_ms" es el valor con que empezo cada negociacion:
+$registros_csv
+
+Intervalo permitido: un numero entero de milisegundos entre $minimo y $techo, ambos incluidos.
+
+Cuando volver a mirar: ademas del deadline, decide en que momento quieres volver a ver los registros de esta misma corrida para decidir otra vez. "volver_a_mirar_en" es la cantidad de negociaciones cerradas, contadas desde la ultima de este CSV, despues de las cuales recibiras los registros actualizados: un numero entero mayor o igual a $minimo_mirada, o null si no quieres volver a mirar.$regla_cambio
+
+Consultas de esta corrida (JSON). "maximo" es el tope de consultas, "actual" es el numero de esta y "restantes" es cuantas mas puedes hacer como maximo despues de esta. Si "restantes" es 0, no habra otra mirada: responde null en "volver_a_mirar_en".
+$consultas_json
+
+Responde solo con un objeto JSON con esta forma, sin texto adicional:
+{"deadline_ms": <entero>, "volver_a_mirar_en": <entero o null>, "justificacion": "<texto breve>"}

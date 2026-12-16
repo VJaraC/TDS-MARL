@@ -260,6 +260,43 @@ def leer_negociaciones(ruta, captura_ms=None, solo_fase_inicial=True):
     return LectorIncremental(ruta, captura_ms, solo_fase_inicial).leer_nuevas()
 
 
+
+# Columnas de <prefijo>negotiations.csv (CsvNegotiationsLogger.HEADER, sin espacios)
+COLUMNAS_CRUDO = ("timestamp", "agent", "inicioNegociacion", "finNegociacion", "conversationId", "content", "duracion",
+                  "ganador", "proposesRecibidas", "refusesRecibidas", "informRecibidos", "cancelRecibidos", "t_sim_ms")
+COLUMNA_DEADLINE = "deadline_ms"          # agregada por recortar_csv: el deadline con que empezo cada negociacion
+
+
+def recortar_csv(ruta, negociaciones, deadline_ms, columnas=None, cambios=None):
+    """Texto CSV con las filas de `negociaciones` (leidas antes de ese mismo archivo crudo), en su orden.
+
+    columnas: None = el encabezado y las filas tal como estan en el archivo; o una lista de COLUMNAS_CRUDO y
+    COLUMNA_DEADLINE, en el orden pedido. Si hubo cambios de deadline se agrega COLUMNA_DEADLINE al final aunque no se
+    haya pedido: el crudo no dice con que deadline empezo cada negociacion. ValueError si el archivo ya no trae esas
+    filas."""
+    with open(ruta, "rb") as f:
+        datos = f.read()
+    lineas = [x.rstrip("\r") for x in datos.decode("utf-8", errors="replace").split("\n")[:-1] if x.strip()]
+    if not lineas or detectar_formato(lineas[0]) != FORMATO_CRUDO:
+        raise ValueError("%s no es un CSV crudo de negociaciones" % ruta)
+    con_deadline = bool(cambios) and COLUMNA_DEADLINE not in (columnas or ())
+    cols = list(columnas) if columnas is not None else None
+    salida = [(lineas[0] if cols is None else ",".join(cols)) + ("," + COLUMNA_DEADLINE if con_deadline else "")]
+    for n in negociaciones:
+        if n.fila >= len(lineas) or parsear_linea(lineas[n.fila], FORMATO_CRUDO, n.fila) != n:
+            raise ValueError("la fila %d de %s no es la negociacion leida antes (%s)" % (n.fila, ruta, n.conversacion))
+        deadline = str(deadline_al_iniciar(n, deadline_ms, cambios))
+        if cols is None:
+            texto = lineas[n.fila]
+        else:
+            c = lineas[n.fila].split(",")
+            valores = dict(zip(COLUMNAS_CRUDO, c[:5] + [",".join(c[5:len(c) - 7])] + c[-7:]))
+            valores[COLUMNA_DEADLINE] = deadline
+            texto = ",".join(valores[k] for k in cols)
+        salida.append(texto + ("," + deadline if con_deadline else ""))
+    return "\n".join(salida)
+
+
 class LectorMensajes:
     """Cuenta filas SEND por performative de <prefijo>messages.csv, de forma incremental.
 

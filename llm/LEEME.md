@@ -390,9 +390,10 @@ se hizo con la v1 de la plantilla, que no tenía objetivo.
   Variables: `$deadline_actual`, `$minimo`, `$techo`, `$tolerancia_ms` y
   `$resumen_json`. `$tolerancia_ms` debe coincidir con la del resumen
   (`ClienteLLM(tolerancia_ms=...)`, por defecto 10).
-- **`prompt_deadline_fase2.txt`** (v6): la v4 más la instrucción de cuándo
-  volver a mirar. La usan P2 y P3.
-- **`prompt_primera_mirada.txt`** (v6): la primera consulta de P2 y P3, antes
+- **`prompt_deadline_fase2.txt`** (v7): la v4 más la instrucción de cuándo
+  volver a mirar y las consultas que quedan. Con `entrada_miradas` = `csv` se
+  usa `prompt_deadline_fase2_csv.txt` (provisoria). La usan P2 y P3.
+- **`prompt_primera_mirada.txt`** (v7): la primera consulta de P2 y P3, antes
   de lanzar la corrida. Solo pide cuándo mirar.
 - **`reintento_deadline.txt`**: el texto que se agrega en cada reintento.
 - **Objetivo** (definido por el usuario el 2026-12-07). Va en un párrafo
@@ -624,6 +625,9 @@ python -m llm.pipeline_p3 --config p3.json
   | `primera_mirada_respaldo` | null | solo si falla la primera consulta: null = 40 / 150 / 400 según el escenario; entero ≥ 10; obligatorio con un `.owl` propio |
   | `max_consultas` | 10 | tope de consultas por caso, contada la primera; mínimo 2 |
   | `max_reinicios` | 1 | fijo en 1 |
+  | `entrada_miradas` | `"resumen"` | qué recibe el LLM en cada mirada: `"resumen"` o `"csv"` (CSV crudo parcial más un JSON corto) |
+  | `ventana_csv` | `"todo"` | solo con `"csv"`: desde la primera negociación, o un entero K = las últimas K cerradas |
+  | `columnas_csv` | null | solo con `"csv"`: null = las del archivo; o una lista (se puede agregar `deadline_ms`) |
   | `repeticiones`, `nombre`, `salida` | 1, `prueba`, `corridas/_p3` | |
   | `plantilla`, `plantilla_primera` | null | null = `prompt_deadline_fase2.txt` y `prompt_primera_mirada.txt`; o una ruta. Deben pedir `volver_a_mirar_en` |
   | `modelo`, `url`, `semilla`, `temperatura`, `keep_alive`, `num_ctx` | qwen3, Ollama local, 42, 0, `"5m"`, 4096 | |

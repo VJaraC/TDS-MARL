@@ -1,7 +1,7 @@
-# BORRADOR v6 (2026-12-15, Fase 2): primera consulta de P2 y P3, antes de lanzar la corrida. Todavia no hay registros:
+# BORRADOR v7 (2026-12-15, Fase 2): primera consulta de P2 y P3, antes de lanzar la corrida. Todavia no hay registros:
 # el modelo solo decide cuando mirar por primera vez, no recomienda un deadline.
 # Las lineas que empiezan con '#' son comentarios y NO se envian al modelo.
-# Variables (string.Template): $deadline_actual, $minimo_mirada, $resumen_json (escenario y deadline vigente).
+# Variables (string.Template): $deadline_actual, $minimo_mirada, $consultas_json, $resumen_json (escenario y deadline vigente).
 # El objetivo y la descripcion de DEADLINE_MS son los de la v4, sin cambios.
 Vas a supervisar el parametro DEADLINE_MS de un sistema multiagente que genera el plan inicial de una mina a cielo abierto. Palas y camiones negocian las cargas con el protocolo Contract Net.
 
@@ -17,6 +17,9 @@ La corrida esta por empezar y todavia no hay negociaciones cerradas. Datos de la
 $resumen_json
 
 Decide cuando quieres mirar por primera vez. "volver_a_mirar_en" es la cantidad de negociaciones cerradas despues de las cuales recibiras un resumen de los registros; con ese resumen recomendaras un valor de DEADLINE_MS. Debe ser un numero entero mayor o igual a $minimo_mirada.
+
+Consultas de esta corrida (JSON). "maximo" es el tope de consultas, "actual" es el numero de esta y "restantes" es cuantas mas puedes hacer como maximo despues de esta.
+$consultas_json
 
 Responde solo con un objeto JSON con esta forma, sin texto adicional:
 {"volver_a_mirar_en": <entero>, "justificacion": "<texto breve>"}

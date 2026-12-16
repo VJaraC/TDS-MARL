@@ -6,7 +6,9 @@ real: LLMFalso y el java falso en vivo de test_pipelines.
 import csv
 import json
 import os
+import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -30,6 +32,9 @@ JAVA = tp.JAVA_VIVO.replace(_LEE, "            try:\n"
                                   "            except OSError:\n"
                                   "                texto = visto\n")
 assert JAVA != tp.JAVA_VIVO
+
+
+VARS = {"consultas_json": '{"maximo":10,"actual":2,"restantes":8}', "regla_cambio": ""}
 
 
 def respuesta(deadline, volver, just="porque si"):
@@ -87,26 +92,28 @@ class Cliente(unittest.TestCase):
     def test_reintenta_y_respalda(self):
         c = self.cliente(valor=8000, volver=30, fallas=(cll.MIRADA_BAJO_MINIMO, cll.MIRADA_INVALIDA),
                          plantilla=cll.PLANTILLA_FASE2)
-        r = c.recomendar({"a": 1}, 5000, mirada=cll.SIGUIENTE, respaldo_mirada=40)
+        r = c.recomendar({"a": 1}, 5000, mirada=cll.SIGUIENTE, respaldo_mirada=40, variables=VARS)
         self.assertEqual([x["error"] for x in r["llm_intentos"]], [cll.MIRADA_BAJO_MINIMO, cll.MIRADA_INVALIDA, None])
         self.assertEqual((r["llm_deadline_aplicado_ms"], r["llm_volver_a_mirar_en"], r["llm_volver_a_mirar_aplicado"],
                           r["llm_uso_respaldo"]), (8000, 30, 30, False))
         # tres fallas de la mirada: se rechaza tambien el deadline, que era valido
         c = self.cliente(valor=8000, fallas=(cll.MIRADA_BAJO_MINIMO,) * 3, plantilla=cll.PLANTILLA_FASE2)
-        r = c.recomendar({"a": 1}, 5000, mirada=cll.SIGUIENTE, respaldo_mirada=40)
+        r = c.recomendar({"a": 1}, 5000, mirada=cll.SIGUIENTE, respaldo_mirada=40, variables=VARS)
         self.assertEqual((r["llm_recomendacion"], r["llm_deadline_aplicado_ms"], r["llm_volver_a_mirar_en"],
                           r["llm_volver_a_mirar_aplicado"], r["llm_uso_respaldo"]), (None, 5000, None, 40, True))
 
     def test_null_no_es_respaldo(self):
         r = self.cliente(valor=5000, plantilla=cll.PLANTILLA_FASE2).recomendar(
-            {}, 5000, mirada=cll.SIGUIENTE, respaldo_mirada=40)
+            {}, 5000, mirada=cll.SIGUIENTE, respaldo_mirada=40, variables=VARS)
         self.assertEqual((r["llm_uso_respaldo"], r["llm_volver_a_mirar_aplicado"]), (False, None))
 
     def test_primera(self):
-        r = self.cliente(volver=70).recomendar({"deadline_ms": 5000}, 5000, mirada=cll.PRIMERA, respaldo_mirada=40)
+        r = self.cliente(volver=70).recomendar({"deadline_ms": 5000}, 5000, mirada=cll.PRIMERA, respaldo_mirada=40,
+                                                                  variables=VARS)
         self.assertEqual((r["llm_mirada"], r["llm_recomendacion"], r["llm_deadline_aplicado_ms"],
                           r["llm_volver_a_mirar_aplicado"], r["llm_uso_respaldo"]), ("primera", None, 5000, 70, False))
-        r = self.cliente(fallas=(cll.MIRADA_INVALIDA,) * 3).recomendar({}, 5000, mirada=cll.PRIMERA, respaldo_mirada=40)
+        r = self.cliente(fallas=(cll.MIRADA_INVALIDA,) * 3).recomendar({}, 5000, mirada=cll.PRIMERA, respaldo_mirada=40,
+                                                                  variables=VARS)
         self.assertEqual((r["llm_volver_a_mirar_aplicado"], r["llm_uso_respaldo"]), (40, True))
         for malo in (None, 9, True, 10.0):
             with self.assertRaises(ValueError):
@@ -133,8 +140,10 @@ class Plantillas(unittest.TestCase):
         for x in quitadas:
             self.assertTrue("deadline_ms" in x or "clave" in x, x)
         self.assertIn("volver_a_mirar_en", agregadas)
-        for p in (cll.PLANTILLA_FASE2, cll.PLANTILLA_PRIMERA):
+        self.assertIn("$consultas_json", agregadas)
+        for p in (cll.PLANTILLA_FASE2, cll.PLANTILLA_FASE2_CSV, cll.PLANTILLA_PRIMERA):
             self.assertIn("volver_a_mirar_en", cll.leer_plantilla(p))
+            self.assertEqual(cll.leer_version_plantilla(p), "v7")
         self.assertNotIn("volver_a_mirar_en", cll.leer_plantilla(cll.PLANTILLA))
 
 
@@ -167,6 +176,7 @@ class Vivo(tp.RepoVivo):
         (self.d / "java_vivo.py").write_text(JAVA)
         self.mensajes = []
         self.resumenes = []
+        self.prompts = []
 
     def config(self, **kw):
         c = {"escenario": "pequeno", "nombre": "t", "compilar": False, "intervalo_lectura_s": 0.02,
@@ -185,7 +195,9 @@ class Vivo(tp.RepoVivo):
                     it["n"] += 1
                     prueba.resumenes.append(json.loads(json.dumps(resumen)))
                 yo.fallas = (fallas or {}).get(it["n"], ())           # 0 = la primera consulta
-                return super().recomendar(resumen, actual, *a, **k)
+                res = super().recomendar(resumen, actual, *a, **k)
+                prueba.prompts.append(res["llm_prompt"])
+                return res
 
         def pedir(resumen, actual):
             i = it["n"] - 1
@@ -327,9 +339,61 @@ class P2Miradas(Vivo):
         self.assertFalse(Path(caso["archivo_deadline"]).exists())
 
 
+    def test_consultas_restantes_sin_regla_de_p3(self):
+        self.correr(volver=(10, 10, 10), max_consultas=4)
+        self.assertEqual(len(self.prompts), 4)
+        for i, p in enumerate(self.prompts, 1):
+            self.assertIn('\n{"maximo":4,"actual":%d,"restantes":%d}\n' % (i, 4 - i), p)
+            self.assertNotIn("se reinicia", p)
+            self.assertNotIn("$", p)
+        self.assertFalse(any("restantes" in json.dumps(r) for r in self.resumenes))      # fuera del resumen
+
+    def test_csv_todo_con_cambio(self):
+        caso = self.correr(deadlines=(5000, 8000, 8000), volver=(10, 15, None), entrada_miradas="csv")
+        self.assertEqual((caso["categoria"], self.vistas(caso)), ("cambio", [10, 20, 35]), caso.get("motivo"))
+        carpeta = self.carpeta / "caso_c01"
+        textos = [(carpeta / n).read_text(encoding="utf-8").splitlines()
+                  for n in ("negociaciones.csv", "negociaciones_2.csv", "negociaciones_3.csv")]
+        self.assertEqual([len(t) for t in textos], [11, 21, 36])
+        crudo = next((self.d / "corridas" / "p2_pequeno_t_c01_r01" / "registros_negociacion").glob("*negotiations.csv"))
+        crudo = crudo.read_text(encoding="utf-8").splitlines()
+        self.assertEqual(textos[1], crudo[:21])                      # tal cual el archivo, hasta la ultima de la mirada
+        # tras el cambio: la columna con el deadline con que empezo cada una, y el historial en el JSON corto
+        self.assertEqual([x.rsplit(",", 1)[0] for x in textos[2]], crudo[:36])
+        col = [x.rsplit(",", 1)[1] for x in textos[2]]
+        self.assertEqual((col[0], col[1], set(col[1:])), ("deadline_ms", "5000", {"5000", "8000"}))
+        self.assertNotIn("historial_deadline", self.prompts[2])
+        self.assertIn('"historial_deadline":[{"de_ms":5000,"a_ms":8000', self.prompts[3])
+        for p, t in zip(self.prompts[1:], textos):
+            self.assertIn("\n" + "\n".join(t) + "\n", p)
+            self.assertNotIn("pct_llega_deadline", p)                 # no va el resumen
+            self.assertNotIn("$", p)
+        self.assertTrue((carpeta / "resumen_3.json").is_file())       # igual se guarda, para comparar
+        filas = self.csv("p2_miradas.csv")
+        self.assertEqual([(f["entrada"], f["filas_csv"]) for f in filas],
+                         [("", ""), ("csv", "10"), ("csv", "20"), ("csv", "35")])
+        self.assertEqual(self.csv("p2_casos.csv")[0]["ventana_csv"], "todo")
+
+
 class P3Miradas(Vivo):
     SALIDA = "_p3"
     EJECUTAR = staticmethod(p3.ejecutar_p3)
+
+    def test_regla_del_reinicio(self):
+        self.correr(volver=(10,))
+        regla = "Si cambias el deadline, la corrida se reinicia con ese valor fijo y no habra mas miradas."
+        self.assertEqual([regla in p for p in self.prompts], [False, True, True])
+
+    def test_csv_con_ventana_y_columnas(self):
+        cols = ["finNegociacion", "agent", "content", "deadline_ms"]
+        caso = self.correr(deadlines=(5000, 8000), volver=(20,), entrada_miradas="csv", ventana_csv=12,
+                           columnas_csv=cols)
+        self.assertEqual((caso["categoria"], self.vistas(caso)), ("reinicio", [10, 30]), caso.get("motivo"))
+        t = (self.carpeta / "caso_c01" / "negociaciones_2.csv").read_text(encoding="utf-8").splitlines()
+        self.assertEqual((t[0], len(t)), (",".join(cols), 13))
+        self.assertTrue(all(len(x.split(",")) == 4 and x.endswith(",5000") for x in t[1:]), t)
+        self.assertEqual([d["entrada"]["filas"] for d in caso["disparos"]], [10, 12])     # hay menos que K: todas
+        self.assertIn('"negociaciones_cerradas":30,"filas_csv":12}', self.prompts[2])
 
     def test_una_bala(self):
         """Mira las veces que quiera; al primer cambio reinicia y no se consulta nunca mas."""
@@ -368,11 +432,58 @@ class Configuracion(unittest.TestCase):
             c = val({"escenario": "mediano"})
             self.assertEqual((c["primera_mirada_respaldo"], c["max_consultas"]), (150, 10))
             for malo in ({"max_consultas": 1}, {"primera_mirada_respaldo": 9}, {"n_disparo": 40},
-                         {"plantilla": cll.PLANTILLA}):                # la v4 no pide volver_a_mirar_en
+                         {"plantilla": cll.PLANTILLA},                 # la v4 no pide volver_a_mirar_en
+                         {"plantilla": cll.PLANTILLA_FASE2_CSV},       # usa $registros_csv, que no hay en "resumen"
+                         {"entrada_miradas": "csv", "plantilla": cll.PLANTILLA_FASE2},
+                         {"entrada_miradas": "json"}, {"ventana_csv": 40}, {"columnas_csv": ["agent"]},
+                         {"entrada_miradas": "csv", "ventana_csv": 0}, {"entrada_miradas": "csv", "ventana_csv": True},
+                         {"entrada_miradas": "csv", "columnas_csv": ["pala"]},
+                         {"entrada_miradas": "csv", "columnas_csv": ["agent", "agent"]},
+                         {"entrada_miradas": "csv", "columnas_csv": []}):
                 with self.assertRaises(ValueError, msg=malo):
                     val(dict({"escenario": "mediano"}, **malo))
+            self.assertEqual((c["entrada_miradas"], c["plantilla_ruta"]), ("resumen", cll.PLANTILLA_FASE2))
+            c = val({"escenario": "mediano", "entrada_miradas": "csv", "ventana_csv": 40})
+            self.assertEqual((c["ventana_csv"], c["plantilla_ruta"]), (40, cll.PLANTILLA_FASE2_CSV))
         with self.assertRaises(ValueError):
             p3.validar_config_p3({"escenario": "mediano", "max_reinicios": 2})
+
+    def test_plantilla_propia(self):
+        """El prompt de Dani: P3 exige la regla del reinicio; las variables desconocidas se detectan antes de lanzar."""
+        d = Path(tempfile.mkdtemp(prefix="test_fase2_"))
+        self.addCleanup(shutil.rmtree, d, True)
+        ruta = d / "dani.txt"
+        base = "volver_a_mirar_en $registros_csv $consultas_json"
+        cfg = {"escenario": "pequeno", "entrada_miradas": "csv", "plantilla": str(ruta)}
+        ruta.write_text(base, encoding="utf-8")
+        self.assertEqual(p2.validar_config_p2(cfg)["plantilla_ruta"], str(ruta))
+        with self.assertRaisesRegex(ValueError, "regla_cambio"):
+            p3.validar_config_p3(cfg)
+        for malo, texto in ((base + " $otra", "otra"), (base + " $ 5", "suelto"), ("volver_a_mirar_en $registros_csv",
+                                                                                 "consultas_json")):
+            ruta.write_text(malo, encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, texto):
+                p2.validar_config_p2(cfg)
+
+
+class RecorteCSV(unittest.TestCase):
+
+    def test_filas_exactas(self):
+        d = Path(tempfile.mkdtemp(prefix="test_fase2_"))
+        self.addCleanup(shutil.rmtree, d, True)
+        ruta = d / "n.csv"
+        filas = ["m,PA01,%d,%d,PA01 C-%d,%s,10,null,1,2,0,0,-1" % (i, i + 10, i, "motivo, con coma" if i == 2 else "x")
+                 for i in range(1, 6)]
+        cab = "timestamp,agent,inicioNegociacion,finNegociacion,conversationId,content, duracion, ganador, " \
+              "proposesRecibidas, refusesRecibidas, informRecibidos, cancelRecibidos, t_sim_ms"
+        ruta.write_bytes(("\r\n".join([cab] + filas) + "\r\nincompleta,PA").encode())
+        negs = rl.leer_negociaciones(str(ruta))
+        self.assertEqual(rl.recortar_csv(ruta, negs[:3], 5000).split("\n"), [cab] + filas[:3])
+        self.assertEqual(rl.recortar_csv(ruta, negs[1:3], 5000, ["content", "duracion"]),
+                         "content,duracion\nmotivo, con coma,10\nx,10")
+        ruta.write_text(cab + "\n" + filas[4] + "\n")               # el archivo se reemplazo: no se envia otra cosa
+        with self.assertRaises(ValueError):
+            rl.recortar_csv(ruta, negs[:1], 5000)
 
 
 if __name__ == "__main__":

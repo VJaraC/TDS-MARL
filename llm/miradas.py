@@ -7,6 +7,13 @@ Reemplaza al disparador fijo (N = 40 / 150 / 400). Por caso:
 Tope: max_consultas llamadas por caso, contada la primera. Los reintentos por respuesta invalida son parte de una
 misma consulta. En la ultima consulta el deadline se aplica igual; solo se deja de mirar.
 
+Entrada de cada mirada (entrada_miradas, la misma en toda la corrida):
+  "resumen"  (defecto) el resumen JSON de todas las cerradas;
+  "csv"      el CSV crudo hasta la ultima cerrada de la mirada, mas un JSON corto con lo que el CSV no trae.
+             ventana_csv: "todo" (desde la primera) o K (las ultimas K). columnas_csv: None = las del archivo, o una
+             lista (resumen_logs.recortar_csv). El CSV enviado queda en negociaciones.csv (negociaciones_2.csv, ...).
+En los dos modos se escribe resumen.json, para poder compararlos. La primera consulta no cambia.
+
 caso.json: "consulta_inicial", "disparos" (una entrada por mirada) y "fin_miradas": {"motivo", "consulta", "n_vistas",
 "pedido" (volver_a_mirar_en que no se uso), "mirada_pendiente_en"}. Motivos:
   llm_null               el LLM respondio null
@@ -25,7 +32,7 @@ from llm import cliente_llm as cl
 from llm import pipelines as pl
 from llm import resumen_logs as rl
 
-COLUMNAS_LLM = ["primera_mirada_en", "consultas", "miradas", "max_consultas", "miradas_en", "fin_miradas", "llm_modelo",
+COLUMNAS_LLM = ["entrada_miradas", "ventana_csv", "primera_mirada_en", "consultas", "miradas", "max_consultas", "miradas_en", "fin_miradas", "llm_modelo",
                 "llm_plantilla_version", "llm_recomendacion", "llm_deadline_aplicado_ms", "llm_uso_respaldo",
                 "n_respaldos", "llm_motivo_respaldo", "llm_n_intentos", "llm_latencia_ms", "llm_reintentos_api",
                 "llm_reintentos_api_espera_s"]
@@ -33,6 +40,7 @@ COLUMNAS_MIRADAS = ["caso", "consulta", "tipo", "n_vistas", "negociaciones_leida
                     "deadline_vigente_ms", "llm_recomendacion", "llm_deadline_aplicado_ms", "accion",
                     "llm_volver_a_mirar_en", "llm_volver_a_mirar_aplicado", "proxima_mirada_en", "fin_miradas",
                     "llm_uso_respaldo", "llm_motivo_respaldo", "llm_n_intentos", "llm_latencia_ms",
+                    "entrada", "filas_csv", "entrada_caracteres", "llm_tokens_prompt_total",
                     "llm_reintentos_api", "llm_costo_usd_estimado", "llm_plantilla_version", "llm_justificacion"]
 
 
@@ -45,8 +53,14 @@ def datos_comunes_caso(cfg):
         return {"archivo": os.path.relpath(ruta, str(pl.REPO)).replace("\\", "/"),
                 "version": cl.leer_version_plantilla(ruta)}
     return {"max_consultas": cfg["max_consultas"], "primera_mirada_respaldo": cfg["primera_mirada_respaldo"],
-            "plantilla": plantilla("plantilla"), "plantilla_primera": plantilla("plantilla_primera"),
+            "entrada_miradas": cfg["entrada_miradas"], "ventana_csv": cfg["ventana_csv"],
+            "columnas_csv": cfg["columnas_csv"], "plantilla": plantilla("plantilla"), "plantilla_primera": plantilla("plantilla_primera"),
             "consulta_inicial": None, "fin_miradas": None}
+
+
+def consultas_json(cfg, actual):
+    """Lo que se le informa al LLM del tope. restantes = las que puede hacer despues de esta; sin los reintentos."""
+    return rl.serializar({"maximo": cfg["max_consultas"], "actual": actual, "restantes": cfg["max_consultas"] - actual})
 
 
 def primera_consulta(cfg, caso, cliente, avisar=print):
@@ -58,7 +72,8 @@ def primera_consulta(cfg, caso, cliente, avisar=print):
              "deadline_ms": vigente}
     r = cliente.recomendar(datos, vigente, contexto={"pipeline": caso["pipeline"], "caso": n, "disparo": 0,
                                                      "consulta": 1, "nombre": cfg["nombre"]},
-                           mirada=cl.PRIMERA, respaldo_mirada=cfg["primera_mirada_respaldo"])
+                           mirada=cl.PRIMERA, respaldo_mirada=cfg["primera_mirada_respaldo"],
+                           variables={"consultas_json": consultas_json(cfg, 1)})
     en = r["llm_volver_a_mirar_aplicado"]
     caso["consulta_inicial"] = {"consulta": 1, "llm": r, "primera_mirada_en": en}
     avisar("Caso %d: primera consulta: se mira al cerrar %d negociaciones%s" % (
@@ -66,8 +81,27 @@ def primera_consulta(cfg, caso, cliente, avisar=print):
     return en
 
 
-def armar_disparo(caso, dir_caso, negs, d, ctx, vigente, pre, cambios=None):
-    """(resumen, disparo) de una mirada: escribe resumen.json (resumen_2.json, ...) y arma su registro."""
+def entrada_csv(cfg, dir_caso, k, negs, resumen, ruta, vigente, cambios):
+    """({registros_csv, datos_json}, registro) de la mirada k en modo "csv"; escribe negociaciones.csv (o _k)."""
+    ventana = cfg["ventana_csv"]
+    enviadas = negs if ventana == "todo" else negs[-ventana:]
+    texto = rl.recortar_csv(ruta, enviadas, vigente, cfg["columnas_csv"], cambios)
+    datos = {"escenario": resumen["escenario"], "deadline_ms": vigente,
+             "parametros_negociacion": resumen["parametros_negociacion"],
+             "negociaciones_cerradas": len(negs), "filas_csv": len(enviadas)}
+    if "historial_deadline" in resumen:
+        datos["historial_deadline"] = resumen["historial_deadline"]
+    archivo = "negociaciones.csv" if k == 1 else "negociaciones_%d.csv" % k
+    with open(Path(dir_caso) / archivo, "w", encoding="utf-8", newline="") as f:
+        f.write(texto + "\n")
+    return ({"registros_csv": texto, "datos_json": rl.serializar(datos)},
+            {"modo": "csv", "archivo": archivo, "filas": len(enviadas), "caracteres": len(texto),
+             "columnas": texto.split("\n", 1)[0]})
+
+
+def armar_disparo(cfg, caso, dir_caso, negs, d, ctx, vigente, pre, cambios=None):
+    """(resumen, disparo, variables) de una mirada: escribe resumen.json (resumen_2.json, ...) y, en modo "csv", el
+    CSV enviado; arma su registro y las variables de la plantilla."""
     k = len(caso["disparos"]) + 1
     cfg_log = ctx.get("config_log")
     ts = time.time()
@@ -77,7 +111,13 @@ def armar_disparo(caso, dir_caso, negs, d, ctx, vigente, pre, cambios=None):
                          cambios=cambios)
     archivo = "resumen.json" if k == 1 else "resumen_%d.json" % k
     pl.escribir_json(Path(dir_caso) / archivo, resumen)
-    disparo = {"numero": k, "consulta": k + 1, "deadline_vigente_ms": vigente,
+    variables = {"consultas_json": consultas_json(cfg, k + 1), "regla_cambio": cfg["regla_cambio"]}
+    entrada = {"modo": "resumen", "archivo": archivo, "filas": None,
+               "caracteres": len(rl.serializar(resumen))}
+    if cfg["entrada_miradas"] == "csv":
+        del_csv, entrada = entrada_csv(cfg, dir_caso, k, negs, resumen, ctx["csv"], vigente, cambios)
+        variables.update(del_csv)
+    disparo = {"numero": k, "consulta": k + 1, "entrada": entrada, "deadline_vigente_ms": vigente,
                "n_vistas": d["n_vistas"], "negociaciones_leidas": d["negociaciones_leidas"],
                "segundos_desde_lanzamiento": d["segundos_desde_lanzamiento"],
                "fin_ultima_ms": d["fin_ultima_ms"], "hora_deteccion_ms": d["hora_deteccion_ms"],
@@ -89,10 +129,10 @@ def armar_disparo(caso, dir_caso, negs, d, ctx, vigente, pre, cambios=None):
                # con keep_alive el modelo sigue cargado solo un rato despues de precalentar
                "segundos_desde_precalentamiento": round((time.time() * 1000 - pre["inicio_epoch_ms"]) / 1000.0, 1)
                if pre and pre.get("inicio_epoch_ms") else None}
-    return resumen, disparo
+    return resumen, disparo, variables
 
 
-def consultar(cfg, caso, cliente, resumen, disparo, etiqueta_corrida):
+def consultar(cfg, caso, cliente, resumen, disparo, variables, etiqueta_corrida):
     """Llama al LLM en una mirada (medicion diferida) y agrega el disparo al caso. Respaldo: el deadline vigente y
     el ultimo intervalo usado."""
     previa = caso["disparos"][-1]["llm"] if caso["disparos"] else caso["consulta_inicial"]["llm"]
@@ -101,7 +141,7 @@ def consultar(cfg, caso, cliente, resumen, disparo, etiqueta_corrida):
                                      "consulta": disparo["consulta"], "corrida": etiqueta_corrida,
                                      "nombre": cfg["nombre"]},
                            diferir_cierre=True, mirada=cl.SIGUIENTE,
-                           respaldo_mirada=previa["llm_volver_a_mirar_aplicado"])
+                           respaldo_mirada=previa["llm_volver_a_mirar_aplicado"], variables=variables)
     disparo["llm"] = r
     caso["disparos"].append(disparo)
     return r
@@ -168,7 +208,9 @@ def campos_llm(caso):
     ds = caso.get("disparos") or []
     ult = ds[-1]["llm"] if ds else {}
     respaldos = [(i, x["llm_motivo_respaldo"]) for i, x in enumerate(rs, 1) if x["llm_uso_respaldo"]]
-    return {"primera_mirada_en": (caso.get("consulta_inicial") or {}).get("primera_mirada_en"),
+    csv_ = caso.get("entrada_miradas") == "csv"
+    return {"entrada_miradas": caso.get("entrada_miradas"), "ventana_csv": caso.get("ventana_csv") if csv_ else None,
+            "primera_mirada_en": (caso.get("consulta_inicial") or {}).get("primera_mirada_en"),
             "consultas": len(rs), "miradas": len(ds), "max_consultas": caso.get("max_consultas"),
             "miradas_en": ">".join(str(d["n_vistas"]) for d in ds) or None,
             "fin_miradas": (caso.get("fin_miradas") or {}).get("motivo"),
@@ -197,6 +239,8 @@ def filas_miradas(caso):
     filas = []
     for c in consultas:
         f = {k: c[k] if k in c else c["llm"].get(k) for k in COLUMNAS_MIRADAS}
+        e = c.get("entrada") or {}                        # la primera consulta no lleva registros
+        f.update(entrada=e.get("modo"), filas_csv=e.get("filas"), entrada_caracteres=e.get("caracteres"))
         f.update(caso=caso["caso"], fin_miradas=fin.get("motivo") if c["consulta"] == fin.get("consulta") else None)
         filas.append(f)
     return filas

@@ -415,8 +415,8 @@ class LanzadorJadeVivo(LanzadorJade):
     n_disparo. Si devuelve un entero k >= 1, lo vuelve a llamar al cerrar k mas, contadas desde las que ya vio
     (no desde las que cerraron mientras respondia), con todas las primeras n_disparo + k; y asi hasta que
     devuelva None (no llamar mas) o DETENER. Cada llamada queda en disparos ("disparo" = la primera).
-    contexto = {"pid", "config_log", "t0_epoch_ms", "log", "viva" (funcion: la JVM sigue corriendo)}. Si
-    devuelve DETENER, termina
+    contexto = {"pid", "config_log", "t0_epoch_ms", "log", "viva" (funcion: la JVM sigue corriendo),
+    "csv" (ruta del CSV crudo en vivo)}. Si devuelve DETENER, termina
     la JVM, espera los puertos y copia los CSV crudos a <dir_lote>/crudos_detenida/ (la corrida
     siguiente los borra al arrancar). Si no, la corrida sigue (P2 cambia el deadline en vivo).
     propiedades_extra: opciones -D que correr_lote no conoce (P2: -Dtds.archivoDeadline=<ruta>); se
@@ -542,7 +542,7 @@ class LanzadorJadeVivo(LanzadorJade):
                                 decision = None
                                 if al_disparar is not None:
                                     contexto = {"pid": proc.pid, "t0_epoch_ms": t0_ms, "log": str(log),
-                                                "viva": lambda: proc.poll() is None,
+                                                "viva": lambda: proc.poll() is None, "csv": str(ruta_csv),
                                                 "config_log": leer_linea_configuracion(_leer_texto(log))}
                                     decision = al_disparar(list(negs[:d["n_vistas"]]), d, contexto)
                                 d["decision"] = decision

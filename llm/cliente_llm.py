@@ -99,6 +99,7 @@ PRIMERA, SIGUIENTE = "primera", "siguiente"          # recomendar(mirada=...)
 DIR_PLANTILLAS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "plantillas")
 PLANTILLA = os.path.join(DIR_PLANTILLAS, "prompt_deadline.txt")
 PLANTILLA_FASE2 = os.path.join(DIR_PLANTILLAS, "prompt_deadline_fase2.txt")         # v4 + cuando volver a mirar
+PLANTILLA_FASE2_CSV = os.path.join(DIR_PLANTILLAS, "prompt_deadline_fase2_csv.txt")  # igual, con el CSV parcial
 PLANTILLA_PRIMERA = os.path.join(DIR_PLANTILLAS, "prompt_primera_mirada.txt")       # antes de lanzar, sin resumen
 PLANTILLA_REINTENTO = os.path.join(DIR_PLANTILLAS, "reintento_deadline.txt")
 
@@ -210,6 +211,25 @@ def validar(texto, techo_ms=TECHO_MS, minimo_ms=MINIMO_MS):
     if v > techo_ms:
         return v, just, SOBRE_TECHO, "deadline_ms = %d esta sobre el maximo permitido (%d ms)" % (v, techo_ms)
     return v, just, None, None
+
+
+VARIABLES_PLANTILLA = ("deadline_actual", "minimo", "techo", "tolerancia_ms", "minimo_mirada", "resumen_json")
+
+
+def problemas_plantilla(ruta, obligatorias=(), opcionales=()):
+    """Errores de una plantilla de la Fase 2: variables desconocidas u obligatorias que faltan, o que no pida
+    volver_a_mirar_en. Se revisa antes de lanzar, para no fallar a mitad de una corrida."""
+    texto = leer_plantilla(ruta)
+    t = string.Template(texto)
+    if not t.is_valid():
+        return ["%s tiene un '$' suelto (para un signo literal se escribe $$)" % ruta]
+    ids = set(t.get_identifiers())
+    errores = ["a %s le falta la variable $%s" % (ruta, v) for v in obligatorias if v not in ids]
+    for v in sorted(ids - set(VARIABLES_PLANTILLA) - set(obligatorias) - set(opcionales)):
+        errores.append("%s usa la variable $%s, que no existe en este modo" % (ruta, v))
+    if "volver_a_mirar_en" not in texto:
+        errores.append("%s no pide volver_a_mirar_en (todas las respuestas serian invalidas)" % ruta)
+    return errores
 
 
 def validar_mirada(texto, mirada, techo_ms=TECHO_MS):
@@ -348,6 +368,7 @@ class ClienteLLM:
         self.version_plantilla = leer_version_plantilla(plantilla)
         self.texto_primera = leer_plantilla(plantilla_primera)
         self.version_primera = leer_version_plantilla(plantilla_primera)
+        self.variables = {}            # las propias de la llamada en curso (recomendar(variables=...))
         self.mirada = None             # la de la llamada en curso (elige plantilla, esquema y validacion)
         self.texto_reintento = leer_plantilla(plantilla_reintento)
         self._info = None
@@ -421,7 +442,8 @@ class ClienteLLM:
         texto = self.texto_primera if self.mirada == PRIMERA else self.texto_plantilla
         return string.Template(texto).substitute(
             deadline_actual=deadline_actual, minimo=MINIMO_MS, techo=self.techo_ms,
-            tolerancia_ms=self.tolerancia_ms, minimo_mirada=MINIMO_MIRADA, resumen_json=rl.serializar(resumen))
+            tolerancia_ms=self.tolerancia_ms, minimo_mirada=MINIMO_MIRADA, resumen_json=rl.serializar(resumen),
+            **self.variables)
 
     def avisos_de_configuracion(self):
         if self.techo_ms >= TECHO_AVISO_TOPE_MS and self.tope_negociacion_min is not None:
@@ -431,7 +453,7 @@ class ClienteLLM:
         return []
 
     def recomendar(self, resumen, deadline_actual, contexto=None, diferir_cierre=False, mirada=None,
-                   respaldo_mirada=None):
+                   respaldo_mirada=None, variables=None):
         """Recomienda DEADLINE_MS a partir del resumen (llm/resumen_logs.py). Devuelve el resultado (dict).
 
         diferir_cierre (P3): los muestreadores se detienen igual al terminar la latencia (la ventana medida
@@ -439,13 +461,16 @@ class ClienteLLM:
         dejan para cerrar_medicion(). Mientras tanto llm_costo = None y llm_costo_pendiente = True.
 
         mirada, respaldo_mirada (Fase 2): ver CUANDO VOLVER A MIRAR en el docstring del modulo. Con mirada=PRIMERA,
-        resumen es un dict con los datos de la corrida (todavia no hay registros)."""
+        resumen es un dict con los datos de la corrida (todavia no hay registros).
+
+        variables: {nombre: texto} de las demas variables de la plantilla (consultas_json, regla_cambio,
+        registros_csv, datos_json; las arma llm/miradas.py)."""
         if mirada not in ESQUEMAS:
             raise ValueError("mirada debe ser None, %r o %r" % (PRIMERA, SIGUIENTE))
         if mirada is not None and (isinstance(respaldo_mirada, bool) or not isinstance(respaldo_mirada, int)
                                    or respaldo_mirada < MINIMO_MIRADA):
             raise ValueError("respaldo_mirada debe ser un entero >= %d" % MINIMO_MIRADA)
-        self.mirada = mirada
+        self.mirada, self.variables = mirada, dict(variables or {})
         marcas = {"llamada_inicio_epoch_ms": _ahora_ms()}
         info = self.info_modelo()
         medicion = mc.Medicion(self.medir_costo, self.intervalo_muestreo_s, self.linea_base_s, self.pid_java,

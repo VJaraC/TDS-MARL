@@ -608,6 +608,40 @@ Rama `llm-fase2`, desde `20d6a13`, en un worktree aparte. No se lanzó ninguna c
 
 ### Falta antes de lanzar
 
-- **Esquema con Gemini real: no probado.** `volver_a_mirar_en` se declara como `["integer", "null"]`. No se comprobó que Vertex ni Ollama acepten esa forma.
+- **Esquema con Gemini real:** probado el 15-12 (ver "Prueba de humo", abajo). Con Ollama sigue sin probarse.
 - **`lote_gemini.py` no sirve aún para la Fase 2.** Exige la rama `llm-gemini` y la plantilla v4. **Ojo si esta rama se une a `llm-gemini`:** esa comprobación mira la plantilla de P1, así que el lote lanzaría P2 y P3 de Fase 2 anotándolos como v4.
 - `noche.py` (fase 1) pasa `n_disparo` a P2, que ya no existe: da error de configuración.
+
+### Prueba de humo del formato con Gemini real (15-12, 21:49–21:50 hora de Chile)
+
+- **[ejecutado]** Seis llamadas desde el PC, sin JADE ni VMs, con `ClienteGemini` y los parámetros del lote: `gemini-3.5-flash-lite`, `global`, thinking `minimal`, semilla 42. Se usó 1 intento y cero reintentos de la API, para que cada llamada fuera un solo envío.
+  - Entorno: venv aparte (`C:\Users\Vito\venv-gemini`), Python 3.12.10, google-genai 3.9.0, google-auth 2.63.6, psutil 7.2.2. ADC del usuario, no la cuenta de servicio de la VM.
+  - Datos: `gbase_pequeno_piloto1_c01_r01` (piloto G1, sin LLM, 5000 ms). La mirada usa el resumen de las primeras 40 negociaciones.
+- **[ejecutado] Las 6 respuestas pasan la validación al primer intento.** Vertex acepta los dos esquemas, incluido `["integer", "null"]`.
+
+  | Consulta | `deadline_ms` | `volver_a_mirar_en` | Latencia (ms) | Tokens entrada + salida | USD |
+  |---|---:|---:|---:|---:|---:|
+  | primera 1 | — | 25 | 1783 | 465 + 89 | 0,000362 |
+  | primera 2 | — | 15 | 1274 | 465 + 73 | 0,000322 |
+  | primera 3 | — | 15 | 1401 | 465 + 73 | 0,000322 |
+  | mirada 1 | 6000 | 20 | 1442 | 1620 + 100 | 0,000736 |
+  | mirada 2 | 6000 | 20 | 1419 | 1620 + 107 | 0,000754 |
+  | mirada 3 | 6000 | 20 | 1275 | 1620 + 107 | 0,000754 |
+
+  Costo total estimado: USD 0,0032. Respuestas crudas y prompts en `corridas/_humo_f2/` (ignorada por git).
+- **No cubre:** el modelo nunca respondió `null`, así que solo se sabe que el esquema lo admite. Tampoco se probó un resumen con `historial_deadline`, ni el ciclo completo con JADE.
+- **[ejecutado]** Las primeras 2 y 3 son idénticas entre sí, y las miradas 2 y 3 también, palabra por palabra. La semilla es fija (42) y el prompt es el mismo. Son pocas llamadas para medir la variabilidad del modelo.
+- **[deducido] El tope puede dejar casi toda la corrida sin mirar.** Con estos valores (primera en 25 y luego cada 20), la mirada 9 cae en la negociación 185, de 1490 que tiene esa corrida (12 %). El LLM no sabe cuántas negociaciones habrá ni que existe el tope. En la primera consulta supuso que 25 eran "aproximadamente la mitad del volumen inicial".
+
+### Consultas restantes, regla de P3 y modo CSV (15-12, después de la prueba de humo)
+
+- **[decisión] Plantillas v7.** Reemplazan a la v6 y a lo dicho arriba sobre que el LLM no conoce el tope. Las dos informan, en un JSON fuera del resumen, `{"maximo", "actual", "restantes"}`. `restantes` no cuenta la consulta actual ni los reintentos. No se informa el total de negociaciones, que en vivo no se conoce.
+- **[decisión] Regla del sistema en las miradas de P3:** "Si cambias el deadline, la corrida se reinicia con ese valor fijo y no habra mas miradas." Va en la variable `$regla_cambio`, vacía en P2. La primera consulta no la lleva.
+- **[decisión] `entrada_miradas`** = `"resumen"` (defecto) o `"csv"`. Con `"csv"` se envían las filas originales hasta la última negociación que cubre la mirada, más un JSON corto (escenario, parámetros, conteos e historial).
+  - `ventana_csv`: `"todo"` o K, las últimas K cerradas. `columnas_csv`: las del archivo o una lista.
+  - Tras un cambio en P2 se agrega la columna `deadline_ms`, con el deadline con que empezó cada negociación.
+  - El CSV enviado queda en `negociaciones.csv`, `negociaciones_2.csv`, etc. El resumen se guarda igual, para comparar.
+- **Prompt del modo CSV provisorio** (`prompt_deadline_fase2_csv.txt`). Dani pasará el texto y las columnas exactos. Antes de lanzar se revisa que la plantilla traiga las variables obligatorias: `$consultas_json`, `$registros_csv` (o `$resumen_json`) y, en P3, `$regla_cambio`.
+- **[decisión] Semilla.** La Fase 2 usará **una semilla distinta por ronda, fijada en el plan** (clave `semilla`). El código no cambia: el defecto sigue en 42. Es otra diferencia con la fase 1. Motivo: con semilla fija y el mismo prompt, el modelo tiende a repetir la respuesta, sobre todo en la primera consulta.
+- **No probado con Gemini real:** las plantillas v7 y el modo CSV. La prueba de humo usó la v6.
+- **[ejecutado]** `test_fase2.py`: 28 pruebas OK, sin red.

@@ -26,6 +26,7 @@ Salida: corridas/_p2/<nombre>_<fecha_hora>/
   p2_config.json          configuracion completa (con defectos) e inicio
   caso_cNN/caso.json      todo el caso: corrida (con verificacion de configuracion.json: deadline_ms inicial
                           y deadline_cambios), miradas, LLM, los cambios y su analisis, categoria
+  caso_cNN/negociaciones.csv   (solo con entrada_miradas = "csv") el CSV enviado en cada mirada (_2, _3, ...)
   caso_cNN/resumen.json   el resumen de la primera mirada (resumen_2.json, ... las siguientes)
   caso_cNN/deadline_en_vivo.txt   el archivo que vigila Java (solo si hubo cambio)
   caso_cNN/jade/          lote de la corrida: log de Java y corrida.json
@@ -121,7 +122,7 @@ def validar_config_p2(datos):
     comunes = {k: v for k, v in datos.items() if k in p3.DEFECTOS and k != "max_reinicios"}
     c = None
     try:
-        c = p3.validar_config_p3(comunes)
+        c = p3.validar_config_p3(comunes, reinicia=False)
     except ValueError as e:
         errores.extend(l[4:] for l in str(e).splitlines()[1:])
     propios = dict(DEFECTOS)
@@ -418,11 +419,11 @@ def ejecutar_caso(cfg, n, dir_caso, lanzador, cliente, avisar=print):
 
     def al_disparar(negs, d, ctx):
         vigente = cambios[-1]["a"] if cambios else cfg["deadline_inicial"]
-        resumen, disparo = mi.armar_disparo(caso, dir_caso, negs, d, ctx, vigente, pre, cambios)
+        resumen, disparo, variables = mi.armar_disparo(cfg, caso, dir_caso, negs, d, ctx, vigente, pre, cambios)
         avisar("Caso %d: mirada %d, %d negociaciones cerradas (%.0f s): pidiendo la recomendacion al LLM ..." % (
             n, disparo["numero"], d["n_vistas"], d["segundos_desde_lanzamiento"]))
         cliente.pid_java = ctx.get("pid")
-        r = mi.consultar(cfg, caso, cliente, resumen, disparo, nombre + "_r01")
+        r = mi.consultar(cfg, caso, cliente, resumen, disparo, variables, nombre + "_r01")
         aplicado = r["llm_deadline_aplicado_ms"]
         disparo["cambia"] = aplicado != vigente
         if aplicado == vigente:
@@ -703,6 +704,7 @@ def ejecutar_p2(config=None, *, lanzador=None, fabrica_cliente=None, avisar=prin
            "plantilla %s. Carpeta: %s" % (cfg["nombre"], cfg["repeticiones"], cfg["escenario_corto"],
                                           cfg["deadline_inicial"], cfg["max_consultas"],
                                           cfg["modelo"], cfg["plantilla_version"], dir_p2))
+    p3.avisar_entrada(cfg, avisar)
     casos, detenido = [], False
     try:
         for n in range(1, cfg["repeticiones"] + 1):
@@ -743,6 +745,7 @@ def simular(config=None, avisar=print):
            "maximo %d consultas por caso, contada la primera. Cambios en vivo sin tope, por el archivo %s (-D%s); espera "
            "de la confirmacion de Java: %g s" % (cl.MINIMO_MIRADA, cfg["primera_mirada_respaldo"], cfg["max_consultas"],
                                                  ARCHIVO_DEADLINE, PROPIEDAD_ARCHIVO, cfg["espera_confirmacion_s"]))
+    p3.avisar_entrada(cfg, avisar)
     avisar("LLM: %s en %s (temperatura %s, semilla %s, keep_alive %s, num_ctx %s); plantilla %s (%s); techo %d ms; "
            "%d intentos; precalentar %s" % (cfg["modelo"], cfg["url"], cfg["temperatura"], cfg["semilla"],
                                             cfg["keep_alive"], cfg["num_ctx"], cfg["plantilla_version"],
@@ -773,6 +776,10 @@ def main(argv=None):
     p.add_argument("--deadline", type=int, dest="deadline_inicial", help="deadline inicial en ms (defecto 5000)")
     p.add_argument("--max-consultas", type=int, dest="max_consultas",
                    help="tope de llamadas al LLM por caso, contada la primera (defecto 10)")
+    p.add_argument("--entrada-miradas", dest="entrada_miradas", choices=("resumen", "csv"),
+                   help="que recibe el LLM en cada mirada (defecto resumen)")
+    p.add_argument("--ventana-csv", dest="ventana_csv", type=p3.ventana_de_texto,
+                   help="con csv: todo, o K = solo las ultimas K negociaciones cerradas (defecto todo)")
     p.add_argument("--repeticiones", type=int)
     p.add_argument("--nombre")
     p.add_argument("--modelo", help="modelo de Ollama (defecto %s)" % MODELO_POR_DEFECTO)
@@ -780,7 +787,7 @@ def main(argv=None):
     p.add_argument("--salida", help="carpeta de salida (defecto corridas/_p2)")
     p.add_argument("--simular", action="store_true", help="muestra que haria, sin ejecutar nada")
     a = p.parse_args(argv)
-    claves = ("escenario", "deadline_inicial", "max_consultas", "repeticiones", "nombre", "modelo", "plantilla", "salida")
+    claves = ("escenario", "deadline_inicial", "max_consultas", "entrada_miradas", "ventana_csv", "repeticiones", "nombre", "modelo", "plantilla", "salida")
     try:
         datos = {}
         if a.config:
