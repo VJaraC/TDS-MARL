@@ -274,9 +274,9 @@ class Resumen(unittest.TestCase):
     def test_formato_y_tamano(self):
         r = self.r
         self.assertEqual(list(r), ["version_resumen", "fuente", "deadline_ms", "escenario", "parametros_negociacion",
-                                   "motivo_fin_negociacion", "plan", "cobertura", "totales", "tramos", "por_pala",
-                                   "mensajes", "ultimas_filas"])
-        self.assertEqual(r["version_resumen"], 3)
+                                   "motivo_fin_negociacion", "plan", "cobertura", "totales", "respuestas_camiones",
+                                   "tramos", "por_pala", "mensajes", "ultimas_filas"])
+        self.assertEqual(r["version_resumen"], 4)
         self.assertEqual(r["motivo_fin_negociacion"], "en_curso")
         self.assertIsNone(r["plan"])                       # en vivo (sin plan) vale null
         self.assertIsNone(r["mensajes"])
@@ -396,6 +396,34 @@ class Corrida(Temporal):
                          {"toneladas_descargadas_en_turno": None, "ciclos_planificados_en_turno": None,
                           "solapes_total": None, "corrida_valida": False})
         self.assertEqual(rl.resumir([], 5000, plan={"x": 1})["plan"], {"x": 1})
+
+    def test_tiempo_de_respuesta_de_los_camiones(self):
+        base = neg("PA01", 0, 5, CD, i=1)
+        n = base._replace(fin_ms=base.inicio_ms + 5, duracion_ms=5)
+        self.armar([n])
+        ruta = os.path.join(self.dir, "registros_negociacion", "PequenoSinRLmessages.csv")
+
+        def fila(ms, agente, accion, emisor, perf, horas=0, conv=n.conversacion):
+            return ",".join([fecha_local(n.inicio_ms + ms + horas * 3600000), agente, accion, emisor, "", perf, conv,
+                             "x", "-1"])
+        for horas in (0, 3):                                  # messages.csv escrito en otra zona horaria
+            filas = [fila(1, "PA01", "SEND", "PA01", "CFP", horas),
+                     fila(4, "PA01", "RECEIVE", "Truck1", "PROPOSE", horas),        # a tiempo: 3 ms
+                     fila(50, "Truck2", "SEND", "Truck2", "REFUSE", horas),         # no cuenta: es el envio
+                     fila(101, "PA01", "RECEIVE", "Truck2", "REFUSE", horas),       # tarde: 100 ms
+                     fila(201, "PA01", "RECEIVE", "Truck1", "REFUSE", horas),       # segunda respuesta: no cuenta
+                     fila(301, "PA01", "RECEIVE", "Truck3", "PROPOSE", horas),      # tarde: 300 ms
+                     fila(9, "PA01", "RECEIVE", "Truck4", "PROPOSE", horas, "otra")]
+            escribir(ruta, ENCABEZADO_MENSAJES, filas)
+            r = rl.leer_respuestas(ruta, [n])
+            self.assertEqual(r, {"descripcion": rl.DESCRIPCION_RESPUESTAS, "respuestas": 3, "tiempo_mediana_ms": 100,
+                                 "tiempo_p90_ms": 300, "tiempo_maximo_ms": 300, "pct_despues_del_cierre": 66.7})
+            hasta = rl.leer_respuestas(ruta, [n], fecha_local(n.inicio_ms + 101 + horas * 3600000))
+            self.assertEqual((hasta["respuestas"], hasta["tiempo_maximo_ms"]), (2, 100))
+        self.assertIsNone(rl.leer_respuestas(ruta + ".no", [n]))
+        self.assertIsNone(rl.respuestas_en_curso(None, [n]))
+        self.assertIsNone(rl.respuestas_en_curso(ruta, []))
+        self.assertEqual(rl.resumir_corrida(self.dir)["respuestas_camiones"]["respuestas"], 0)
 
     def test_linea_de_comandos(self):
         self.armar(negociaciones_ejemplo())
@@ -1582,7 +1610,7 @@ class ComparacionModelos(Temporal):
         self.assertEqual(tabla.count("| fija |"), 4)                                 # valor fijo: siempre 6000
         p = leer_json(self.ruta("out", "parametros.json"))
         self.assertEqual(p["sonda"]["deadlines_vigentes"], [3000, 5000, 8000])
-        self.assertEqual((p["plantilla_version"], p["resumen_version"], p["registros"]), ("v4", 3, registros))
+        self.assertEqual((p["plantilla_version"], p["resumen_version"], p["registros"]), ("v4", 4, registros))
         # Validaciones: deadline fuera de rango, texto invalido, carpeta de registros con archivos.
         for malo in (["--sonda-deadlines", "0"], ["--sonda-deadlines", "abc"],
                      ["--registros", registros]):
@@ -1954,7 +1982,7 @@ class CorridasReales(unittest.TestCase):
             with self.subTest(corrida=os.path.basename(d)):
                 plan = leer_json(os.path.join(d, "resumen_plan.json"))
                 r = rl.resumir_corrida(d)
-                self.assertEqual(r["version_resumen"], 3)
+                self.assertEqual(r["version_resumen"], 4)
                 self.assertEqual(r["plan"], {k: plan[k] for k in rl.CAMPOS_PLAN})
                 self.assertIsNone(rl.resumir_corrida(d, fraccion=0.05)["plan"])
 

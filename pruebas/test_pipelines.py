@@ -283,7 +283,7 @@ class P1(RepoFalso):
                          (6500, 6500, False))
         self.assertIsInstance(res["llm_latencia_ms"], float)
         self.assertIsNone(caso["llm"]["precalentamiento"]["precalentado"])    # LLM falso: no aplica
-        self.assertEqual(caso["resumen"]["version_resumen"], 3)
+        self.assertEqual(caso["resumen"]["version_resumen"], 4)
         self.assertTrue((carpeta / "caso_c01" / "resumen.json").is_file())
         self.assertEqual(len(json.loads((carpeta / "llm_registro.json").read_text(encoding="utf-8"))["llamadas"]), 1)
         self.assertEqual((caso["comparacion"]["diferencia_toneladas"], caso["comparacion"]["comparable"]), (1500, True))
@@ -579,6 +579,12 @@ with open(csv_vivo, "a", encoding="utf-8", newline="") as f:
         fm.write("%s.%03d,PA0%d, Iniciando negociacion,sin sender,sin receptores,sin performative,PA0%d CNP-%d, "
                  "deadline: %s (%d ms),-1\n" % (time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(ini / 1000.0)),
                                                 ini % 1000, i % 3 + 1, i % 3 + 1, i, fecha, dl))
+        for ms, agente, accion, emisor, perf in ((0, "PA0%d" % (i % 3 + 1), "SEND", "PA0%d" % (i % 3 + 1), "CFP"),
+                                                 (2, "PA0%d" % (i % 3 + 1), "RECEIVE", "Truck1", "PROPOSE")):
+            t = ini + ms
+            fm.write("%s.%03d,%s,%s,%s,,%s,PA0%d CNP-%d,x,-1\n" % (
+                time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(t / 1000.0)), t % 1000, agente, accion, emisor, perf,
+                i % 3 + 1, i))
         fm.flush()
         marca = time.strftime("%Y-%m-%d %H:%M:%S.000", time.localtime((ini + dur) / 1000.0))
         f.write(",".join([marca, "PA0%d" % (i % 3 + 1), str(ini), str(ini + dur), "PA0%d CNP-%d" % (i % 3 + 1, i), m,
@@ -869,6 +875,7 @@ class P3(RepoVivo):
         res = json.loads((carpeta / "caso_c01" / "resumen.json").read_text(encoding="utf-8"))
         self.assertEqual(res["cobertura"]["negociaciones_vistas"], 10)
         self.assertEqual(res["motivo_fin_negociacion"], "en_curso")
+        self.assertEqual((res["respuestas_camiones"]["respuestas"], res["respuestas_camiones"]["tiempo_mediana_ms"]), (10, 2))
         self.assertTrue(caso["disparos"][0]["resumen"]["parametros_desde_log"])
         self.assertEqual(caso["escenario_resumen"]["fuente"], "tabla")     # los .owl de la prueba estan vacios
         self.assertEqual((caso["escenario_resumen"]["palas"], caso["escenario_resumen"]["camiones"]), (5, 15))
@@ -1119,6 +1126,8 @@ class P2(RepoVivo):
         v = cor["verificacion"]
         self.assertTrue(v["ok"], v)
         self.assertEqual((v["deadline_ms"], [(x["de"], x["a"]) for x in v["deadline_cambios"]]), (5000, [(5000, 8000)]))
+        res = json.loads((carpeta / "caso_c01" / "resumen.json").read_text(encoding="utf-8"))["respuestas_camiones"]
+        self.assertEqual((res["respuestas"], res["tiempo_mediana_ms"]), (10, 2))      # messages.csv leido en vivo
         # analisis: las anteriores con 5000, las posteriores con 8000, las abiertas con el viejo
         an = caso["analisis_cambio"]
         self.assertEqual(sum(an["por_deadline_declarado"].values()), 150)

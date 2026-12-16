@@ -189,9 +189,14 @@ def datos_de(carpeta, modo, leida, negs, corte):
     """Texto de los datos que ve el LLM. leida = rl.leer_corrida(carpeta); negs = cortar(...)."""
     if modo == "resumen":
         cfg, en_curso = leida["configuracion"], corte != COMPLETA
+        ruta = rl._archivo_registro(carpeta, "messages.csv")
+        if en_curso:
+            respuestas = rl.respuestas_en_curso(ruta, negs)
+        else:
+            respuestas = rl.leer_respuestas(ruta, negs, leida["resumen_plan"].get("captura_plan")) if ruta else None
         r = rl.resumir(negs, cfg["deadline_ms"], escenario=cfg["escenario"], parametros=cfg["parametros"],
                        motivo_fin="en_curso" if en_curso else leida["resumen_plan"].get("motivo_fin_negociacion"),
-                       fuente=rl.FORMATO_CRUDO, plan=None)
+                       fuente=rl.FORMATO_CRUDO, plan=None, respuestas=respuestas)
         if not en_curso:
             r["cobertura"]["minutos_transcurridos"] = None       # seria la duracion real de la corrida
         return rl.serializar(r)

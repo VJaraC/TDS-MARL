@@ -555,7 +555,8 @@ class LanzadorJadeVivo(LanzadorJade):
                                 if al_disparar is not None:
                                     contexto = {"pid": proc.pid, "t0_epoch_ms": t0_ms, "log": str(log),
                                                 "viva": lambda: proc.poll() is None, "csv": str(ruta_csv),
-                                                "config_log": leer_linea_configuracion(_leer_texto(log))}
+                                                "config_log": leer_linea_configuracion(_leer_texto(log)),
+                                                "ruta_mensajes": str(Path(cl.REPO) / (prefijo + "messages.csv"))}
                                     decision = al_disparar(list(negs[:d["n_vistas"]]), d, contexto)
                                 d["decision"] = decision
                                 if decision is not None and decision != DETENER and (

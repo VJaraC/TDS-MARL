@@ -1,5 +1,6 @@
 """Regresion del resumen (llm/resumen_logs.py): con UN solo deadline debe salir identico, byte por byte, al de la
-fase 1 (commit 20d6a13). Lo usan P1 y el evaluador offline del prompt, no solo P2 y P3 (bitacora Gemini, F2).
+fase 1 (commit 20d6a13), salvo lo que agrego la version 4: el numero de version y el bloque
+respuestas_camiones (ver sin_version_4). Lo usan P1 y el evaluador offline del prompt, no solo P2 y P3 (bitacora Gemini, F2).
 
 Dos partes:
   1. Datos del repo (siempre): pruebas/datos/regresion_resumen/. Crudos de dos corridas del piloto G1 de la linea
@@ -38,6 +39,15 @@ def armar_corrida(origen, destino):
         shutil.copy(str(Path(origen) / n), str(Path(destino) / n))
     with gzip.open(str(Path(origen) / "negotiations.csv.gz"), "rb") as f:
         (reg / "negotiations.csv").write_bytes(f.read())
+
+
+def sin_version_4(texto):
+    """El resumen sin el bloque respuestas_camiones y con version 3: lo demas no puede cambiar ni un byte."""
+    r = json.loads(texto)
+    r.pop("respuestas_camiones", None)
+    if r["version_resumen"] == 4:
+        r["version_resumen"] = 3
+    return rl.serializar(r)
 
 
 def resumenes(corrida, corte):
@@ -95,7 +105,9 @@ class RegresionResumen(unittest.TestCase):
             esperados = json.loads((DATOS / esc / "resumenes_20d6a13.json").read_text(encoding="utf-8"))
             for nombre, texto in resumenes(d / "c", corte).items():
                 with self.subTest(escenario=esc, resumen=nombre):
-                    self.assertEqual(texto, esperados[nombre])
+                    self.assertEqual(json.loads(texto)["version_resumen"], 4)
+                    self.assertIn("respuestas_camiones", json.loads(texto))
+                    self.assertEqual(sin_version_4(texto), esperados[nombre])
 
     @unittest.skipUnless(os.environ.get(VARIABLE), "sin %s: no hay corridas guardadas que comparar" % VARIABLE)
     def test_corridas_guardadas(self):
@@ -110,7 +122,7 @@ class RegresionResumen(unittest.TestCase):
                     continue
                 comparados += 1
                 with self.subTest(caso=str(ruta)):
-                    self.assertEqual(par[1], par[0])
+                    self.assertEqual(sin_version_4(par[1]), sin_version_4(par[0]))
         print("\nresumenes guardados comparados: %d; sin crudos o sin resumen: %d %s"
               % (comparados, len(sin_crudos), sin_crudos), file=sys.stderr)
         self.assertGreater(comparados, 0, "no se encontro ningun caso con resumen guardado y crudos")

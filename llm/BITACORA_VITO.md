@@ -184,3 +184,14 @@ Une `963d8f1` (llm-fase2) y `8a5ef70` (llm-x8). Sin corridas, sin tocar Java ni 
 - **[pendiente] Corregir `pct_llega_deadline` con deadlines de 10 ms o menos** (detalle arriba: da siempre 100 %). Falta decidir con Dani cómo, porque cambia el resumen de P1, P2 y P3. Mientras tanto, a esos deadlines usar `pct_cierre_deadline`.
 - **[pendiente]** Las plantillas nuevas no se han probado con Gemini real.
 - **[pendiente]** `lote_gemini.py` todavía exige la rama `llm-gemini`: no parte desde `llm-fase2`.
+
+## 2026-12-16 · llm-x8 reescrita y tiempo de respuesta de los camiones en P2 y P3
+
+Sin corridas, sin tocar Java ni las VMs.
+
+- **[ejecutado]** Dani reescribió `llm-x8` para quitar la línea de coautor: `de5a79e` pasó a ser `8a5ef70`, con el mismo contenido. El merge anterior se rehízo sobre `8a5ef70`, sin cambiar ningún archivo, antes de subirlo.
+- **[ejecutado]** Merge de `bdd8a5d`: el resumen pasa a la versión 4, con el bloque `respuestas_camiones` (ver `BITACORA_DANI.md`). Chocaron `pipeline_p2.py`, `pipeline_p3.py`, `pipelines.py` y `resumen_logs.py`. Resolución: `llm/herramientas/resolver_respuestas.py`.
+- **[ejecutado]** En la Fase 2 el resumen de P2 y P3 se arma en `miradas.py`, así que el bloque se agregó ahí: va en cada mirada, no solo en la primera.
+- **[ejecutado]** La prueba de regresión exige que, sin ese bloque y sin el número de versión, el resumen siga idéntico byte por byte al de la fase 1.
+- **[ejecutado]** Pruebas sin red: 320, todas pasan (8 saltadas). `verificar_codigo_original.py`: OK.
+- **[pendiente]** Con `entrada_miradas` = `csv` (provisoria) el LLM no recibe `respuestas_camiones`: el CSV de negociaciones no trae ese dato.

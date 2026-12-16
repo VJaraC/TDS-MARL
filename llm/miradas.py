@@ -108,7 +108,7 @@ def armar_disparo(cfg, caso, dir_caso, negs, d, ctx, vigente, pre, cambios=None)
     resumen = rl.resumir(negs, vigente, escenario={x: caso["escenario_resumen"][x]
                                                    for x in ("archivo", "palas", "camiones")},
                          parametros=cfg_log["parametros"] if cfg_log else None, motivo_fin="en_curso",
-                         cambios=cambios)
+                         cambios=cambios, respuestas=rl.respuestas_en_curso(ctx.get("ruta_mensajes"), negs))
     archivo = "resumen.json" if k == 1 else "resumen_%d.json" % k
     pl.escribir_json(Path(dir_caso) / archivo, resumen)
     variables = {"consultas_json": consultas_json(cfg, k + 1), "regla_cambio": cfg["regla_cambio"]}

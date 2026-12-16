@@ -91,7 +91,7 @@ Las claves, en este orden:
 
 | Clave | Contenido |
 |---|---|
-| `version_resumen`, `fuente` | Versión del formato (hoy 3: 2 agregó `plan`, 3 renombró `pct_sin_propuestas`) y fuente (`crudo` o `inicial`). |
+| `version_resumen`, `fuente` | Versión del formato (hoy 4: 2 agregó `plan`, 3 renombró `pct_sin_propuestas`, 4 agregó `respuestas_camiones`) y fuente (`crudo` o `inicial`). |
 | `deadline_ms` | Deadline vigente. |
 | `escenario` | Archivo, palas y camiones. |
 | `parametros_negociacion` | Los 9 parámetros y su `origen` (`null` en vivo). |
