@@ -120,12 +120,13 @@ def nombre_vm():
     """Nombre de la VM en que corre el lote: el hostname (en Compute Engine es el nombre de la instancia)."""
     return socket.gethostname().split(".")[0]
 MODELO = "gemini-3.5-flash-lite"
+RAMA_ESPERADA = "llm-fase2"   # Fase 3 (17-12): antes "llm-gemini" (G0-G4)
 COMMIT_JAVA_BASE_P2 = "3fe90b9"
 ESPERADO_CFG = {"tope_negociacion_min": None, "usar_plan_inicial_fijo": False, "metodo_rescheduling": "NINGUNO",
                 "git_sucio": False}
 LLM_FIJO = {"proveedor": "gemini", "modelo": MODELO, "ubicacion": "global", "thinking_level": "minimal"}
 MODULO = {"P1": p1, "P2": p2, "P3": p3}
-N_ESPERADO = {"pequeno": 40, "mediano": 150}
+N_ESPERADO = {"pequeno": 40, "mediano": 150, "grande": 400}
 FALLA = {"P1": {"inicial_fallida", "llm_fallida", "configuracion_no_verificada"},
          "P2": {"fallida", "cambio_no_confirmado", "configuracion_no_verificada", "puertos_ocupados", "interrumpido",
                 "sin_disparo"},
@@ -768,8 +769,8 @@ PLANTILLAS_ESPERADAS = ["final_sin_pista", "final_sin_pista_miradas", "final_sin
 def comprobar_previo():
     prob = []
     commit = git("rev-parse", "HEAD")
-    if git("branch", "--show-current") != "llm-gemini":
-        prob.append("la rama no es llm-gemini")
+    if git("branch", "--show-current") != RAMA_ESPERADA:
+        prob.append("la rama no es %s" % RAMA_ESPERADA)
     if git("status", "--porcelain"):
         prob.append("el arbol tiene cambios sin commit")
     if git("diff", "--name-only", COMMIT_JAVA_BASE_P2, "HEAD", "--", "src"):

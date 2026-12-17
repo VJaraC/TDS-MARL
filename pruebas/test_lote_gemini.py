@@ -106,7 +106,7 @@ class Lote(tp.RepoVivo):
                                 tope_negociacion_min=None, **extra)
 
         def git(*args):
-            return {"rev-parse": COMMIT, "branch": "llm-gemini"}.get(args[0], "")
+            return {"rev-parse": COMMIT, "branch": "llm-fase2"}.get(args[0], "")
 
         resumen = {"version_resumen": "falso", "negociaciones": 30}
         parches = [mock.patch.object(lg, "REPO", self.d), mock.patch.object(lg, "git", git),

@@ -1,0 +1,40 @@
+{
+ "_nota": "Fase 3, paso 1 (17-12): bases sin LLM para la replica offline de diag_5ms_tiempo_respuesta en mediano y grande: base_5ms_mediano, base_5ms_grande y base_2001_grande (control del grande; el del mediano ya existe en base_2001_vs_5000).",
+ "vm": "tds-marl-vm",
+ "costo_maximo_usd": 0.5,
+ "pasos": [
+  {
+   "paso": "f3-M-base5",
+   "ronda": 1,
+   "pipeline": "base",
+   "config": {
+    "escenario": "mediano",
+    "repeticiones": 1,
+    "nombre": "f3b5",
+    "deadline_ms": 5
+   }
+  },
+  {
+   "paso": "f3-G-base5",
+   "ronda": 1,
+   "pipeline": "base",
+   "config": {
+    "escenario": "grande",
+    "repeticiones": 1,
+    "nombre": "f3b5",
+    "deadline_ms": 5
+   }
+  },
+  {
+   "paso": "f3-G-base2001",
+   "ronda": 1,
+   "pipeline": "base",
+   "config": {
+    "escenario": "grande",
+    "repeticiones": 1,
+    "nombre": "f3b2001",
+    "deadline_ms": 2001
+   }
+  }
+ ]
+}

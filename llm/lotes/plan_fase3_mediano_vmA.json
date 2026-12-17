@@ -1,0 +1,40 @@
+{
+ "_nota": "Fase 3, paso 3 (17-12): P1, P2 y P3 desde 5 ms en el MEDIANO, 1 caso cada uno. Solo si la prueba de humo del pequeno salio bien.",
+ "vm": "tds-marl-vm",
+ "costo_maximo_usd": 0.5,
+ "pasos": [
+  {
+   "paso": "f3-M-P1",
+   "ronda": 1,
+   "pipeline": "P1",
+   "config": {
+    "escenario": "mediano",
+    "deadline_inicial": 5,
+    "repeticiones": 1,
+    "nombre": "fase3"
+   }
+  },
+  {
+   "paso": "f3-M-P2",
+   "ronda": 1,
+   "pipeline": "P2",
+   "config": {
+    "escenario": "mediano",
+    "deadline_inicial": 5,
+    "repeticiones": 1,
+    "nombre": "fase3"
+   }
+  },
+  {
+   "paso": "f3-M-P3",
+   "ronda": 1,
+   "pipeline": "P3",
+   "config": {
+    "escenario": "mediano",
+    "deadline_inicial": 5,
+    "repeticiones": 1,
+    "nombre": "fase3"
+   }
+  }
+ ]
+}

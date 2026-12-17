@@ -1,0 +1,29 @@
+{
+ "_nota": "Fase 3, paso 1 (17-12): prueba de humo de P2 y P3 de la Fase 2 (primera consulta + miradas) con Gemini real, desde 5 ms, escenario PEQUENO. Nunca se habian corrido con Gemini real. Si falla, no se lanza mediano ni grande.",
+ "vm": "tds-marl-vm-b",
+ "costo_maximo_usd": 0.5,
+ "pasos": [
+  {
+   "paso": "f3h-P-P2",
+   "ronda": 1,
+   "pipeline": "P2",
+   "config": {
+    "escenario": "pequeno",
+    "deadline_inicial": 5,
+    "repeticiones": 1,
+    "nombre": "humo"
+   }
+  },
+  {
+   "paso": "f3h-P-P3",
+   "ronda": 1,
+   "pipeline": "P3",
+   "config": {
+    "escenario": "pequeno",
+    "deadline_inicial": 5,
+    "repeticiones": 1,
+    "nombre": "humo"
+   }
+  }
+ ]
+}
