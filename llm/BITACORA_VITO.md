@@ -1,3 +1,5 @@
+> **Desde el 2026-12-17 la bitácora vigente es `llm/BITACORA_GEMINI.md`.** Este archivo se conserva completo como registro; su contenido también está allí, con los códigos X cambiados por nombres. Las entradas nuevas van solo en la central.
+
 ## Nombres de las pruebas
 
 Desde el 2026-12-16 las entradas nuevas usan el nombre, con el código entre paréntesis la primera vez. Los archivos, carpetas y resultados conservan el código.
@@ -18,6 +20,7 @@ Regla: `base_` = sin LLM; `diag_` = LLM offline; `p1_`, `p2_`, `p3_` = pipelines
 | X7 | `base_5ms` | Qué pasa con un deadline absurdo de 5 ms, pequeño | sin LLM |
 | X8a | `ajuste_codigo_rango_libre` | No es una corrida: cambios de código para aceptar de 1 a 15000 ms | sin LLM |
 | X8b | `diag_5ms_sin_pista_flashlite` | Si el LLM detecta solo el deadline de 5 ms (corrida: 18 llamadas) | gemini-3.5-flash-lite |
+| (sin código) | `base_1200`, `base_1500` | Si bajar de 2001 da el mismo plan: 1200 ms (VM A) y 1500 ms (VM B), pequeño, 1 corrida cada una | sin LLM |
 
 Las entradas anteriores están en `llm/BITACORA_GEMINI.md`.
 
@@ -195,3 +198,24 @@ Sin corridas, sin tocar Java ni las VMs.
 - **[ejecutado]** La prueba de regresión exige que, sin ese bloque y sin el número de versión, el resumen siga idéntico byte por byte al de la fase 1.
 - **[ejecutado]** Pruebas sin red: 320, todas pasan (8 saltadas). `verificar_codigo_original.py`: OK.
 - **[pendiente]** Con `entrada_miradas` = `csv` (provisoria) el LLM no recibe `respuestas_camiones`: el CSV de negociaciones no trae ese dato.
+
+## 2026-12-16 · base_1200 (VM A) y base_1500 (VM B), sin LLM, pequeño, 1 corrida cada una (EN CURSO)
+
+**Qué.** 1 corrida base sin LLM del pequeño con `DEADLINE_MS = 1200` en `tds-marl-vm` y 1 con `DEADLINE_MS = 1500` en `tds-marl-vm-b`. Lo demás igual que X6 y X7: semilla 42, plan fijo false, `METODO_RESCHEDULING = NINGUNO`, demás `-Dtds.*` sin tocar.
+
+**Por qué.** Respaldar el "por verificar" de X8b 2ª pasada: Gemini recomendó entre 1150 y 2000 ms, y la respuesta más lenta medida de un camión fue 1173 ms. Se quiere saber si bajar de 2001 da el mismo plan.
+
+**Criterio para `base_1500`, fijado antes de correr.** Plan válido (0 solapes por pala y toneladas > 0), al menos 25 752 t (mínimo de X6 a 2001) y a lo más 2 cierres por deadline sin propuestas (`pct_cierre_deadline`, no `pct_llega_deadline`, que tiene un bug). Referencia: `base_2001` del pequeño, 26 052 t en 12,1 min. Para `base_1200` no se fijó criterio: se lee contra el mismo.
+
+### Ejecución
+
+- **[ejecutado]** Lanzadas el 16-12 a las 21:47 (VM A) y 21:50 (VM B), hora de Chile (00:47 y 00:50 UTC del 17-12), con confirmación de Vito. Las dos pasaron la comprobación previa (`--simular`).
+- Copias de los scripts de X7 de cada VM en `corridas/_x9_base_1200/` y `corridas/_x9_base_1500/`. Solo cambian la carpeta, el plan (`plan_x9.json`, 1 paso, `deadline_ms` 1200 o 1500), el nombre de la sesión tmux y del prefijo de las corridas en la VM A (`x7` → `x9`) y la carpeta de destino del paquete en la VM A (`~/resultados_x9`). Lanzador: `bash corridas/_x9_base_XXXX/lanzar_x9.sh corridas/_x9_base_XXXX/plan_x9.json`.
+- Manifiesto SHA-256 de `corridas/` antes de lanzar (1034 archivos en la A, 862 en la B), para revisar en el cierre que nada previo cambió.
+- Commit en las VMs: `8015254` (rama `llm-gemini`), no `c3c43b9`. **[ejecutado]** `git diff 8015254 c3c43b9` fuera de `llm/` y `pruebas/` sale vacío: el Java es el mismo. Cambia `resumen_logs.py`, así que el resumen se recalcula en el PC con `c3c43b9`. No se usó bundle, para no tocar el checkout de la VM A (G4 sin commit).
+- `git_sucio: true` en la VM A por `BITACORA_GEMINI.md` sin commit, igual que en X7.
+- El encabezado del log de la VM A dice "LOTE X7 (pequeno, base a 5 ms)": es texto fijo de la copia; el caso y la corrida sí muestran deadline 1200.
+
+### Resultados
+
+- **[pendiente]**

@@ -1,3 +1,5 @@
+> **Desde el 2026-12-17 la bitácora vigente es `llm/BITACORA_GEMINI.md`.** Este archivo se conserva completo como registro; su contenido también está allí, con los códigos X cambiados por nombres. Las entradas nuevas van solo en la central.
+
 ## Nombres de las pruebas
 
 Desde el 2026-12-16 las entradas nuevas usan el nombre, con el código entre paréntesis la primera vez. Los archivos, carpetas y resultados conservan el código.
