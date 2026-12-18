@@ -303,3 +303,37 @@ Tiempos medidos en las 6 corridas completas (153257 respuestas, máximo 1173 ms)
 **Límites:** solo el pequeño, corte de 40 y un modelo. Los tiempos suponen que los camiones responden igual con otro deadline.
 
 Archivos (sin commit): `resultados_gemini/x8b_tiempo_respuesta/`, `llm/exploratorias/reporte_x8b.py`.
+
+## 2026-12-17 — Fase 3, paso 1: lanzamiento en VM A y VM B (bloqueado)
+
+- **[ejecutado]** 14:27 UTC: encendí `tds-marl-vm` y `tds-marl-vm-b` desde el PC de Dani (`gcloud compute instances start`). Quedan encendidas y sin corridas.
+- **[ejecutado]** Por ssh entro como el usuario `Daniz`. El repo, `~/venv-gemini` y el lanzador están en `/home/Vito`, sin permiso de lectura para `Daniz`. No hay java ni sesión tmux `lote` corriendo.
+- **[bloqueado]** Operar como `Vito` (`sudo -u Vito`) quedó bloqueado por el control de permisos de Claude Code: falta la autorización explícita de Dani o Vito. No se creó el worktree, no se corrió `--simular` ni se lanzó nada.
+- Alternativas: (a) autorizar el `sudo -u Vito`; (b) que Vito lance desde su PC; (c) montar clon, venv y lanzador propios en `/home/Daniz` (más lento, entorno distinto al de las bases anteriores).
+- **[decisión]** 14:31 UTC: se autorizó trabajar como `Vito` en las VMs (`sudo -u Vito -H`), desde el PC de Dani.
+- **[ejecutado]** En cada VM: `git fetch` de `llm-fase2` desde GitHub y `git worktree add -b llm-fase2 ~/tds-fase3 FETCH_HEAD` en `/home/Vito`. Commit c7605a8, `git status` limpio. El checkout original (`~/TDS-MARL`, `llm-gemini`, 8015254, con `M llm/BITACORA_GEMINI.md` en la VM A) no se tocó. No copié nada: los ignorados del original son salidas (CSV, `target/`, `bin/`, `corridas/`, `snapshots/`).
+- **[ejecutado]** `--simular`: "Problemas previos: ninguno" en las dos. VM A: 3 casos (f3-M-base5, f3-G-base5, f3-G-base2001). VM B: 2 casos (f3h-P-P2, f3h-P-P3, pequeño, deadline 5, N = 40).
+- **[ejecutado]** Lanzamiento con `lanzar_lote_vm.sh`: VM A 14:33:42 UTC, VM B 14:33:55 UTC. A los 2 min, tmux `lote` y java activos en las dos; la VM B ya muestra miradas de P2 con el LLM subiendo el deadline a 250-300 ms. Se apagan solas al terminar; resultados en `~/resultados_lote/` de Vito.
+
+## 2026-12-17 — Fase 3: resultados del paso 1 y paso 2 (réplica offline por escenario)
+
+Paquetes copiados (como `Vito` → `/home/Daniz/fase3_copia/` en cada VM → `gcloud compute scp`) a `C:\Users\Daniz\tds-exploratorias\fase3\`, `sha256sum -c` OK, descomprimidos en `fase3\vmA\` y `fase3\vmB\`. VMs apagadas de nuevo. Las copias en `/home/Daniz/fase3_copia/` de las VMs quedan (no se borraron). Fuente de las cifras: `resumen_plan.json` de cada corrida, `_lote_gemini/lote.log`, `llm_registro.json` y `python -m llm.resumen_logs` (c7605a8), guardado en `fase3\resumen_logs\`.
+
+- **[ejecutado]** VM A (bases, sin LLM): f3-M-base5 **NO_VALIDO** (plan vacío, 0 t; 3624 neg., 0 con ganador, cierre por deadline 99,9 %, 724,6 s). f3-G-base5 válido, 1273 t (4 de 105 camiones; cierre 99,4 %; 753,1 s). f3-G-base2001 válido, 159969 t (cierre 0,1 %; 805,7 s). 0 solapes en las tres.
+- **[ejecutado]** VM B (humo, pequeño, 5 ms): P2 válido, 18268 t, deadlines 5>1500>300>200>300>250>(250)>300>(300)>(300), 9 miradas entre 15 y 365 neg. (de 1680), cierre por deadline en toda la corrida 84,1 %. P3 válido, reinicio a 1500 tras 1 mirada (15 neg.), 25752 t, cierre 0,1 %. Gasto lote B USD 0,0089; latencia LLM total P2 10,9 s, P3 1,9 s.
+- **[ejecutado]** El resumen de cada mirada sí incluía `respuestas_camiones`. En P2, tras subir a 1500, las miradas mostraban p90 de 162-296 ms (acumulado sobre ≤ 365 neg.) y el LLM bajó a 200-300 "para evitar esperas". En toda la corrida el p90 terminó en 797 ms y 61,6 % de las respuestas llegaron después del cierre.
+- **[deducido]** No le faltó el dato: miró temprano (≤ 22 % de las negociaciones) y los tiempos de respuesta subieron después. Además el LLM prioriza agilidad sobre captar propuestas. Con 1 corrida, indicativo.
+- **[ejecutado]** Paso 2 (`lote_diag_5ms_escenarios`, corte 40, 3 rep., 12 llamadas, USD 0,0093; salida `resultados_gemini/diag_5ms_escenarios/evaluaciones.csv`): mediano 5 ms → 1529/1600/2000; grande 5 ms → 1750/1750/1716; grande 2001 → 2500/2000/2000; control x6_mediano_d2001r1 → 1600/1600/1600. Los 6 casos a 5 ms suben y citan el 100 % de cierres sin propuestas y los tiempos de respuesta.
+
+## 2026-12-17 — Fase 3, paso 3 (preparado, lanzamiento pendiente) y p90 del grande a 5 ms
+
+- **[ejecutado]** ~15:40 UTC: encendí las dos VMs. Como `Vito`: sin java ni tmux `lote`, HEAD c7605a8, `git status` limpio, `FIN` y el .tgz del paso 1 presentes. Moví `corridas/_lote_gemini` → `corridas/_lote_gemini_paso1` en las dos (para volver: `mv` inverso).
+- **[ejecutado]** `--simular`: "Problemas previos: ninguno". VM A (`plan_fase3_mediano_vmA.json`): f3-M-P1, f3-M-P2 (N = 150), f3-M-P3 (N = 150). VM B (`plan_fase3_grande_vmB.json`): f3-G-P1, f3-G-P2 (N = 400), f3-G-P3 (N = 400).
+- **[bloqueado]** El lanzamiento (`lanzar_lote_vm.sh`) lo frenó el control de permisos de Claude Code: falta la aprobación de Dani o Vito. Las VMs quedaron encendidas sin correr nada.
+- **[ejecutado]** p90 29920 ms y máximo 103296 ms de `respuestas_camiones` en f3-G-base5 (script propio sobre messages.csv, todas las filas; da p90 35127 y máximo 140167 porque no corta en la captura):
+  - No es artefacto: 5460 conversaciones con exactamente 1 SEND CFP cada una (0 repetidas).
+  - Todas las respuestas > 5 s son PROPOSE (79520); los REFUSE tienen máximo 3246 ms. El tramo lento es dentro del camión entre recibir el CFP y enviar la propuesta (mediana 62,7 s en las > 5 s); CFP → camión y camión → pala son cortos (mediana 149 ms y 1 ms).
+  - Ese tramo incluye la consulta al punto de descarga (`TruckAgent.respondToCfp`, `src/TruckAgent.java:242`, REQUEST `-UNL-`). Ida y vuelta camión → descarga → camión por minuto: p90 66 ms (min 0), 1001 ms (min 4), 14302 ms (min 6), 62537 ms (min 8), 119091 ms (min 11). Los puntos de descarga no registran mensajes, así que no se ve si es cola de entrada o procesamiento.
+  - **[deducido]** Con 5 ms las palas relanzan sin parar (~493 mil consultas a descarga en 12,6 min) y se forma una cola real en los puntos de descarga. Las respuestas lentas son reales, no un error de cálculo.
+- **[decisión]** 16:02 UTC: aprobado lanzar el paso 3 (tarjeta en el hilo).
+- **[ejecutado]** Lanzado con `lanzar_lote_vm.sh`: VM A (mediano) 16:03:05 UTC, VM B (grande) 16:03:15 UTC. A los ~2 min las dos están en su corrida inicial de P1 a 5 ms (`p1_mediano_fase3_c01_ini`, `p1_grande_fase3_c01_ini`). Se apagan solas; paquetes en `/home/Vito/resultados_lote/`.
