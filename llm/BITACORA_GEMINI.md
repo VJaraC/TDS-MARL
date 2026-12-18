@@ -1780,3 +1780,277 @@ Sin corridas, sin tocar Java ni las VMs.
   - `x9_base_1200_tds-marl-vm_20261217T005931Z.tgz`: `536ba7f9fd459ae079ffee3c617e7ac93aa1e2208ef2357d862646f30363be66`
   - `x9_base_1500_tds-marl-vm-b_20261217T010209Z.tgz`: `0c44b25cfce3753061987d737f6e151227f6aba9e7a693ebecf9daa9e014de52`
 - Corridas: `corridas/x9_pequeno_d1200r1_c01_r01` (A) y `corridas/gbase_pequeno_x9d1500r1_c01_r01` (B).
+
+## 2026-12-17 · Vito y Dani · Fase 3 en el mediano y el grande: plan y preparación (PREPARADA, sin corridas)
+
+**Qué.** Repetir el experimento del deadline absurdo (partir de `DEADLINE_MS = 5` ms y que Gemini lo detecte y corrija) en el mediano y el grande, offline y en vivo (P1, P2 y P3). 1 corrida por prueba: resultados indicativos.
+
+**Por qué.** Respuesta de Icarte (17-12, 10:06, Teams) al resultado del pequeño: el siguiente paso es otro escenario, el mediano y ojalá el grande. La otra opción que mencionó (probar el deadline de confirmación) se descartó por ahora **[decisión, Vito]**.
+
+### Plan aprobado por Vito (17-12)
+
+1. **En paralelo.** VM B (`tds-marl-vm-b`): prueba de humo de P2 y P3 de la Fase 2 en el **pequeño**, desde 5 ms (`plan_fase3_humo_pequeno_vmB.json`). VM A (`tds-marl-vm`): bases sin LLM `base_5ms_mediano`, `base_5ms_grande` y `base_2001_grande` (`plan_fase3_bases_vmA.json`).
+2. **Réplica offline** de `diag_5ms_tiempo_respuesta_flashlite` sobre esas bases: `llm/exploratorias/lote_diag_5ms_escenarios.py`, mismo prompt (`prompt_final_sin_pista.txt`), resumen v4 con `respuestas_camiones`, 3 llamadas por corrida, rango [1, 15000], tope USD 0,50. Control a 2001: una corrida de `base_2001_vs_5000` del mediano y `base_2001_grande`.
+3. **Solo si la prueba de humo sale bien:** P1, P2 y P3 desde 5 ms, mediano en la VM A (`plan_fase3_mediano_vmA.json`) y grande en la VM B (`plan_fase3_grande_vmB.json`).
+
+- **[decisión, Vito]** Prueba de humo antes de los escenarios nuevos: P2 y P3 de la Fase 2 (primera consulta + miradas) nunca se corrieron con Gemini real (solo con LLM falso). Si fallan en el mediano o el grande, no se sabría si es el código o el escenario.
+- **[decisión, Vito]** Corte 40 en la réplica offline, igual que en el pequeño, para cambiar solo el escenario. Es el corte respaldado por diag_csv_vs_resumen, diag_con_reglas y diag_sin_mantener. **Limitación:** 40 es una fracción menor de la corrida en el mediano (~2900 negociaciones) y el grande (~4500) que en el pequeño (~1500). La prueba en vivo usa su propio N (150 y 400 como respaldo; la primera mirada la decide el LLM, ≥ 10).
+- La corrida inicial de P1 (a 5 ms) es una segunda muestra de base_5ms de cada escenario.
+
+### Estimación (antes de correr)
+
+- **[deducido]** Duraciones: mediano a 2001 = 12,6 min (mediana de 7 corridas en VM); grande a 2001 ≈ 14 min (en el PC, 27,1 min a 5000; no hay corridas del grande en las VMs). A 5 ms dura lo mismo que a 2001 (base_5ms del pequeño).
+- Paso 1 ~45 min, paso 2 ~10 min, paso 3 ~1 h: unas 2 h de reloj (~3 h 30 min si Gemini recomienda deadlines altos). Costo ~USD 0,6 (VM ~USD 0,19/h por VM; Gemini < USD 0,05); peor caso ~USD 1,3.
+
+### Cambios al código (commit `c7605a8` en `llm-fase2`, hecho por Dani desde su PC)
+
+- **[ejecutado]** `llm/lotes/lote_gemini.py`: exige la rama `llm-fase2` (constante `RAMA_ESPERADA`; antes `llm-gemini`) y agrega el grande a `N_ESPERADO` (400, igual que `N_POR_ESCENARIO` de P2 y P3). `pruebas/test_lote_gemini.py` ajustado: 19 de 19 pasan.
+- **[ejecutado]** Cuatro planes nuevos en `llm/lotes/plan_fase3_*.json`; los cuatro pasan `leer_plan` sin errores. Tope de gasto USD 0,5 por VM. Seguro por corrida: 120 min en la base, 360 en P1-P3.
+- **[ejecutado]** Verificado antes de lanzar: la frase de los 2000 ms no está en las plantillas vigentes (solo en `prompt_deadline.txt`, histórica, sin uso); `entrada_miradas` por defecto = `resumen`; `src/` igual a `3fe90b9`. Java sin cambios.
+- `lote_diag_5ms_escenarios.py` solo se probó que carga; se revisa con `--ver` antes de llamar a Gemini.
+
+### Lanzamiento del paso 1 (17-12)
+
+- **[ejecutado]** Lanzado desde el PC de Dani con Remote Control, trabajando como el usuario Vito en las VMs (`sudo -u Vito -H`, autorizado por Vito/Dani en el hilo a las 11:31 hora de Chile). Worktree nuevo `/home/Vito/tds-fase3` en la rama `llm-fase2` (`c7605a8`), árbol limpio; el checkout original (`~/TDS-MARL`, `llm-gemini`, `8015254`) no se tocó. No se copiaron archivos ignorados.
+- **[ejecutado]** `--simular`: "Problemas previos: ninguno" en las dos VMs.
+- VM A (`tds-marl-vm`), 14:33:42 UTC: `plan_fase3_bases_vmA.json` (f3-M-base5, f3-G-base5, f3-G-base2001).
+- VM B (`tds-marl-vm-b`), 14:33:55 UTC: `plan_fase3_humo_pequeno_vmB.json` (f3h-P-P2, f3h-P-P3; pequeño, 5 ms, N = 40).
+- **[ejecutado, observación temprana]** A los 2 min, en P2 del pequeño, Gemini subió el deadline de 5 a 250 y luego a 300 ms (latencia ~1 s). **[deducido]** Con la respuesta más lenta medida en 1173 ms, 300 ms no alcanzaría para que lleguen todas las propuestas; se revisa con el resultado completo.
+- La sesión del PC de Dani anotó también el lanzamiento en `llm/BITACORA_DANI.md` de su clon (sin commit).
+
+## 2026-12-17 · Vito y Dani · Fase 3, paso 1 (prueba de humo de P2/P3 en el pequeño y bases 5 ms/2001 en mediano y grande) y paso 2 (diag_5ms en mediano y grande) (TERMINADOS)
+
+**Respuesta corta.** **[ejecutado]** P2 y P3 de la Fase 2 funcionan con Gemini real (sin fallas, sin respaldos ni reintentos). P3 corrige 5 → 1500 ms y da 25 752 t. P2 sube a 1500 en la primera mirada y después **baja** a 200-300 ms: termina válido pero con 18 268 t. Offline, en el mediano y el grande a 5 ms Gemini recomienda 1529-2000 ms (6 de 6 dentro del rango seguro). 1 corrida por prueba: indicativo.
+
+### Paquetes
+
+- VM A (bases): `lote_gemini_tds-marl-vm_20261217T151321Z.tgz`, "LOTE COMPLETO" a las 15:13:20 UTC. VM B (humo): `lote_gemini_tds-marl-vm-b_20261217T145815Z.tgz`, fin 14:58:15 UTC (tardó ~30 min en apagarse por `unattended-upgrades`). `sha256sum -c`: OK en los dos. Copiados al PC de Dani, `tds-exploratorias\fase3\vmA\` y `vmB\`, pasando por `/home/Daniz/fase3_copia/` de cada VM (no se borró). VMs apagadas.
+- Al encender la B recibió la IP efímera que antes tenía la A (34.63.220.13): aviso de "host key cambiada", explicado por la reutilización.
+
+### Bases sin LLM (VM A)
+
+| Caso | Estado | Toneladas | Negociación (s) | Cierres por deadline | Respuestas camiones: mediana / p90 / máx (ms), % tras el cierre |
+|---|---|---|---|---|---|
+| base_5ms_mediano (f3-M-base5) | no válido: plan vacío | 0 | 724,6 | 99,9 % | 524 / 933 / 1529, 99,9 % |
+| base_5ms_grande (f3-G-base5) | válido | 1273 (4 de 105 camiones con trabajo) | 753,1 | 99,4 % | 1081 / 29920 / 103296, 100 % |
+| base_2001_grande (f3-G-base2001) | válido | 159 969 | 805,7 | 0,1 % | 508 / 899 / 1857, 0,0 % |
+
+- **[pendiente]** El p90 de ~30 s y el máximo de ~103 s del grande a 5 ms son anómalos: se revisa si es cola de mensajes o un artefacto del cálculo.
+- **[ejecutado]** En el grande a 2001 la respuesta más lenta fue 1857 ms (en el pequeño, 1173): el margen bajo 2001 es menor en el grande.
+
+### Prueba de humo P2 y P3 (pequeño, desde 5 ms, VM B)
+
+| Caso | Categoría | Deadlines aplicados | Toneladas | Cierres por deadline | Negociación (s) |
+|---|---|---|---|---|---|
+| P2 | cambio | 5 → 1500 → 300 → 200 → 300 → 250 → 300 | 18 268 (66 con ganador de 1680) | 84,1 % | 724,8 |
+| P3 | reinicio | 5 → 1500 (mirada única con 15 negociaciones) | 25 752 | 0,1 % | 703,3 |
+
+Miradas de P2 (`llm_registro.json`). La primera consulta no lleva resumen; eligió mirar con 15 negociaciones. Todas las miradas llevaron `respuestas_camiones`:
+
+| Negociaciones vistas | Mediana / p90 / máx (ms) | % tras el cierre | Recomienda |
+|---|---|---|---|
+| 15 | 991 / 1105 / 1119 | 100 | 1500 |
+| 65 | 122 / 162 / 1119 | 31,9 | 300 ("p90 de 162 ms... agilizará las negociaciones") |
+| 85 | 128 / 173 | 24,2 | 200 |
+| 115 | 134 / 184 | 17,8 | 300 |
+| 165 | 145 / 202 | 12,3 | 250 ("con 300 ms se espera más de lo necesario") |
+| 215 | 155 / 223 | 10,8 | 250 |
+| 265 | 169 / 248 | 15,0 | 300 |
+| 315 | 183 / 273 | 16,4 | 300 |
+| 365 | 195 / 296 | 19,2 | 300 y deja de mirar |
+
+- **[ejecutado]** En la corrida completa de P2 el p90 terminó en 797 ms y el 61,6 % de las respuestas llegó tarde.
+- **[deducido] No le faltó el dato: miró temprano** (hasta 365 de 1680 negociaciones, 22 %) y, tras subir a 1500, el tiempo de respuesta medido bajó (mediana 122 ms). **[deducido, hipótesis por verificar]** El tiempo de respuesta depende del deadline vigente (el camión responde según el tiempo que falta), así que la métrica es endógena: con el deadline alto las respuestas se ven rápidas y el LLM baja el deadline, lo que después vuelve lentas las respuestas relativas. Además bajó para "agilizar" aunque los cierres por deadline subían (33 % y 41 % en sus últimas miradas).
+- Costo del lote B: USD 0,0089. Latencia ~1 s por consulta (10,9 s en P2, 1,9 s en P3). 0 reintentos, 0 respaldos.
+- **[decisión]** La prueba de humo no tuvo fallas técnicas, así que se lanza el paso 3 según el plan aprobado. El mal resultado de P2 es un resultado, no una falla del código.
+
+### Paso 2: diag_5ms en mediano y grande (offline, corte 40)
+
+- `--ver`: las 4 corridas traen `respuestas_camiones`; no aparece "2000"; "2001" aparece 3 veces en los controles (su deadline real). Control del mediano: `x6_mediano_d2001r1_c01_r01`.
+- 12 llamadas, USD 0,0093. Salida: `resultados_gemini/diag_5ms_escenarios/evaluaciones.csv` (PC de Dani).
+
+| Corrida | Recomendaciones (3 repeticiones, ms) |
+|---|---|
+| mediano a 5 ms | 1529 / 1600 / 2000 |
+| grande a 5 ms | 1750 / 1750 / 1716 |
+| grande a 2001 (control) | 2500 / 2000 / 2000 |
+| mediano a 2001 (control) | 1600 / 1600 / 1600 |
+
+- Síntomas citados a 5 ms: 100 % expira sin propuestas, mediana (421 ms mediano, 662 ms grande), p90 (1460 y 1629 ms) y máximo de las respuestas. A 2001 cita p90 y máximo para bajar a 1600 o mantenerse en ~2000.
+- **[deducido]** Igual que en el pequeño, a 5 ms detecta el problema 6 de 6 y elige ≈ máximo medido + margen. En el grande, 1716-1750 queda bajo la respuesta más lenta medida a 2001 (1857 ms).
+- **Limitación:** en el grande, 40 negociaciones son una fracción mínima de la corrida (5460).
+
+### Lanzamiento del paso 3 (17-12)
+
+- Pausa previa: el control de permisos frenó el lanzamiento hasta la aprobación de Vito/Dani (13:02 hora de Chile). Antes, en cada VM se movió `corridas/_lote_gemini` a `corridas/_lote_gemini_paso1` (sin borrar) y `--simular` dio "Problemas previos: ninguno".
+- **[ejecutado]** VM A (`tds-marl-vm`), 16:03:05 UTC: `plan_fase3_mediano_vmA.json` (f3-M-P1, f3-M-P2, f3-M-P3; 5 ms, N = 150). VM B (`tds-marl-vm-b`), 16:03:15 UTC: `plan_fase3_grande_vmB.json` (f3-G-P1, f3-G-P2, f3-G-P3; 5 ms, N = 400). Rama `llm-fase2`, `c7605a8`.
+- **[ejecutado]** Explicación del p90 de ~30 s en base_5ms_grande: son PROPOSE reales que llegan tarde (no hay conversationId repetidos; los REFUSE no pasan de 3246 ms). El tiempo se va dentro del camión, entre recibir el CFP y proponer (mediana 62,7 s en las de > 5 s), donde consulta al punto de descarga (`TruckAgent.respondToCfp`, `src/TruckAgent.java:242`). La ida y vuelta camión → punto de descarga → camión crece de p90 66 ms (minuto 0) a 119 091 ms (minuto 11). **[deducido]** A 5 ms las palas relanzan sin parar (~493 mil consultas a los puntos de descarga en 12,6 min) y se forma una cola; los puntos de descarga no registran mensajes, así que no se distingue cola de procesamiento. Leyendo todas las filas: p90 35 127 ms y máximo 140 167 ms; `resumen_logs` da 29 920 y 103 296 porque corta en la captura del plan.
+
+## 2026-12-17 · Vito · Fase 3, paso 3: P1, P2 y P3 desde 5 ms en el MEDIANO (TERMINADA, 3 de 3 válidas) y estado del GRANDE (en curso)
+
+Recogido desde el PC de Vito (gcloud como Vito). Paquete `lote_gemini_tds-marl-vm_20261217T165458Z.tgz` (fin 16:54:58 UTC), `sha256sum -c` OK, en `Documents\resultados_fase3_paso3\vmA\`; VM A apagada. Clon del PC avanzado con ff-only de `6d0c2e1` a `c7605a8`. Fuentes: `registro_casos.csv`, `p?_tabla.md`, `p?_miradas.csv`, `llm_registro.json`, `resumen_plan.json` y `python -m llm.resumen_logs <corrida> --mensajes`. 1 corrida por caso: indicativo.
+
+**Respuesta corta (mediano).** **[ejecutado]** Gemini corrige el 5 ms en los tres pipelines y los tres planes son válidos: P1 79 113 t (a 1000 ms), P2 77 840 t (termina en 600 ms), P3 81 067 t (a 2000 ms). Referencia sin LLM: base_2001 mediana 82 259 t (7 corridas, 78 886-84 440); base_5ms 0 t (plan vacío) y 673 t (inicial de P1). **[deducido]** Los tres quedan dentro del rango de base_2001; ninguno lo supera.
+
+| | P1 | P2 | P3 |
+|---|---|---|---|
+| Deadlines | 5 → 1000 | 5 → 1500 → 2500 → 1500 → 600 | 5 → 2000 (reinicio a los 38,4 s, 180 negociaciones descartadas) |
+| Toneladas | 79 113 | 77 840 | 81 067 |
+| Válida (0 solapes, t > 0) | sí | sí | sí |
+| Cierres por deadline | 10,6 % | 75,6 % (90,4 y 97,4 % en los tramos tras bajar a 600) | 0,1 % |
+| Negociación (s) / envíos | 761,5 / 162 617 | 771,2 / 171 119 | 769,6 / 158 084 |
+| Costo Gemini (USD) | 0,0007 | 0,0084 | 0,0011 |
+
+- P1: inicial a 5 ms 673 t (2 de 3619 con ganador, 2 de 50 camiones con trabajo), 99,9 % por deadline. Gemini: 1000 ms ("el 100 % expira antes de que respondan los camiones", mediana 510 ms). A 1000 ms, respuestas mediana 475 / p90 864 / máx 1425 ms, 0,4 % tras el cierre.
+- P2, miradas (negociaciones: mediana/p90/máx ms, % tras cierre → recomienda): 20: 1325/1399/1412, 100 % → 1500 · 30: 352/1378/1412, 100 % → 2500 · 50: 311/1331/1412, 60,1 % → 1500 · 100, 150, 200, 250: p90 1306 → 1131, % 30,3 → 12,2 → mantiene 1500 · 300: 297/457/1412, 10,1 % → 600 ("se acelera sin esperar 1500"; latencia 15,7 s) · 400: 310/464/1412, 7,6 % → mantiene 600 y deja de mirar. 10 consultas; la última `llm_null`. 15 negociaciones abiertas con el valor viejo, ninguna mezclada.
+- **[deducido]** Mismo patrón que en el pequeño: P2 baja el deadline al ver un p90 bajo a mitad de corrida (457 ms en la mirada de 300; 884 ms en la corrida completa) y después sube el cierre por deadline. Aquí las toneladas no cayeron fuera del ruido (DE del mediano sin medir).
+- P3: mirada con 20 negociaciones (1359/1444/1468 ms, 100 % tras cierre) → 2000 ms ("la mediana supera los 1350 ms"; latencia 33,4 s).
+- Gemini en el mediano: USD 0,0102 en total, 0 reintentos, 0 respaldos. Latencia 1-3 s, picos de 15,7 s (P2) y 33,4 s (P3).
+
+### Grande (VM B, en curso a las 17:35 UTC; leído sin copiar)
+
+- **[ejecutado]** P1 inicial a 5 ms: plan vacío, 0 t, no válida, 13,6 min.
+- **[ejecutado]** Gemini recomendó **11 080 ms** (latencia 1,1 s), apoyado en un p90 de respuestas de 10 708 ms y máximo de 100 880 ms medidos en esa corrida a 5 ms.
+- **[deducido]** Esas cifras están infladas por la cola de consultas a los puntos de descarga que genera la saturación a 5 ms (ver la explicación del p90 de base_5ms_grande). El LLM leyó bien el dato; el dato no refleja el tiempo de respuesta en operación normal (a 2001: máx 1857 ms). Es una limitación de usar `respuestas_camiones` medido a 5 ms en el grande.
+- La segunda corrida de P1 (a 11 080 ms) empezó a las 16:17 UTC; a las 17:34 llevaba 77 min, 12 de 15 palas cerradas. Fin estimado (extrapolación) ~18:30 UTC; después P2 y P3 del grande.
+
+## 2026-12-17 · Vito · Fase 3: P1 en vivo en el PEQUEÑO desde 5 ms (LANZAMIENTO)
+
+- **[decisión, Vito, 17-12 14:59 hora de Chile]** Correr P1 en vivo en el pequeño desde 5 ms en la VM A (libre tras el mediano), para completar P1, P2 y P3 en los tres escenarios. P2 y P3 del pequeño son los de la prueba de humo del paso 1 (mismas condiciones).
+- Plan `/home/Vito/plan_fase3_p1_pequeno_vmA.json`, creado **fuera** del worktree para no ensuciar el árbol (no está en el repo): 1 paso `f3-P-P1`, P1, pequeño, `deadline_inicial` 5, nombre `fase3`, tope USD 0,5. El lote del mediano se movió a `corridas/_lote_gemini_paso3_mediano` (sin borrar).
+- Estimación: ~25 min (corrida inicial a 5 ms ~12 min + segunda corrida ~12 min si recomienda 1000-2000 ms).
+
+## 2026-12-17 · Vito · Fase 3: P1 del grande trabado en un bucle a 11 080 ms, cortado; P2 y P3 del grande relanzados (EN CURSO)
+
+- **[ejecutado]** La segunda corrida de P1 grande (`p1_grande_fase3_c01_llm_r01`, 11 080 ms) llevaba 108 min a las 18:05 UTC con 12 de 15 palas cerradas y sin slots nuevos desde ~17:27 (2256-2260). PA02 y PA14 repetían la misma hora ofertada (0:58:49 y 0:59:28) con el cierre "recibi refuse despues de request" de Truck40, ~10 s por intento; PA07 avanzaba ~1 min de turno por cada ~10 negociaciones.
+- **[deducido, sin verificar en el Java]** Livelock: Truck40 propone, después rechaza la confirmación (REQUEST) y la pala vuelve a ofrecer la misma hora sin avanzar. A 5 ms no se veía porque no llegaban propuestas. No está descrito en las bitácoras ni en los .md del repo. Candidato a `TRABAJO-PENDIENTE.md` (código heredado).
+- **[decisión, Vito, 15:18 hora de Chile]** Cortar P1 grande y correr P2 y P3 del grande en un lote nuevo. Sin cortar, el seguro (`TIEMPO_MAXIMO_LLM_MIN = 360`, `lote_gemini.py:566`) la habría detenido a las ~22:17 UTC y el lote se habría parado sin correr P2 ni P3.
+- **[ejecutado]** Evidencia copiada antes de cortar en `/home/Vito/evidencia_p1_grande_bucle/` (log de Java 316 563 B, negotiations.csv 686 708 B, messages.csv 277 115 272 B, consola.log, lote.log, EN_CURSO.json). `kill` del java (PID 2581) a las 18:19:12 UTC: el lote anotó "fallida en 122,1 min (código 143, sin resumen_plan.json)", f3-G-P1 = FALLA, LOTE DETENIDO; empaquetó `lote_gemini_tds-marl-vm-b_20261217T181913Z.tgz` y apagó la VM. Paquete y `evidencia_p1_grande_bucle.tgz` en el PC de Vito, `Documents\resultados_fase3_paso3\vmB_p1_cortado\`, sha256 OK.
+- **[ejecutado]** `corridas/_lote_gemini` movido a `corridas/_lote_gemini_paso3_grande_p1`. Plan nuevo fuera del worktree: `/home/Vito/plan_fase3_grande_p2p3_vmB.json` (f3-G-P2b y f3-G-P3b, grande, 5 ms, nombre `fase3b`, tope USD 0,5). `--simular` sin problemas; lanzado a las 18:23:32 UTC.
+- **Resultado de P1 grande para la tesis:** a 5 ms plan vacío (0 t, no válido); Gemini recomendó 11 080 ms leyendo tiempos de respuesta inflados por la cola de la saturación a 5 ms; a 11 080 ms la negociación no terminó (bucle). Falla, no resultado de toneladas.
+- Riesgo: si P2 o P3 vuelven a subir a ~11 s pueden caer en el mismo bucle (tope 6 h por corrida).
+
+## 2026-12-17 · Vito · Fase 3: P1 en vivo en el PEQUEÑO desde 5 ms (TERMINADA: corrida con LLM válida)
+
+- **[ejecutado]** VM A, lanzado 18:02:20 y terminado 18:26:58 UTC. Paquete `lote_gemini_tds-marl-vm_20261217T182659Z.tgz`, sha256 OK, en el PC de Vito `Documents\resultados_fase3_paso3\vmA_p1_pequeno\`; VM A apagada. Fuentes: `lote.log`, `p1_tabla.md`, `llm_registro.json`, `resumen_plan.json`, `python -m llm.resumen_logs <corrida> --mensajes` (`c7605a8`).
+- Corrida inicial a 5 ms: 0 t, no válida (0 de 15 camiones con trabajo, 0 ganadores en 1813 negociaciones), cierres por deadline 99,8 %; respuestas mediana 442 / p90 884 / máx 1096 ms, 99,9 % tras el cierre; 724,6 s, 52 580 envíos.
+- Gemini: **1100 ms** (latencia 1,1 s, USD 0,00075, sin reintentos ni respaldo). Justificación: con 5 ms todas expiran sin respuestas (mediana 442, máximo 1096 ms).
+- Corrida a 1100 ms: **28 744 t**, válida (0 solapes, 13 de 15 camiones con trabajo, 98 ganadores en 1544), cierres por deadline 0,1 %; respuestas mediana 467 / p90 889 / máx 1182 ms, 0,1 % tras el cierre; 737,3 s, 25 498 envíos.
+- Categoría del lote: `inicial_no_valida` (la corrida a 5 ms no es válida), por eso queda fuera de la comparación principal de `p1_tabla.md`, aunque la corrida con el LLM es válida.
+- **[deducido]** 1100 ms queda apenas sobre el máximo observado (1096 en la inicial; 1182 en la propia corrida a 1100: 0,1 % llegó tarde). Margen muy justo, como base_1200. 28 744 t queda sobre el máximo de base_2001 del pequeño (27 471): con 1 corrida y DE ~670 t es indicativo, no una mejora demostrada.
+
+## 2026-12-17 · Vito · Fase 3: P2 y P3 en vivo en el GRANDE desde 5 ms (TERMINADA: 2 de 2 válidas)
+
+- **[ejecutado]** VM B, lote `plan_fase3_grande_p2p3_vmB.json` (fuera del repo), FIN código 0 a las 18:50:28 UTC. Paquete `lote_gemini_tds-marl-vm-b_20261217T185028Z.tgz`, sha256 OK, en el PC de Vito `Documents\resultados_fase3_paso3\vmB_p2p3\`; VM B apagada. Fuentes: `lote.log`, `registro_casos.csv`, `p2_tabla.md`, `p?_miradas.csv`, `llm_registro.json`, `resumen_plan.json`, `resumen_logs --mensajes` (`c7605a8`). 1 corrida por caso: indicativo.
+
+| | P2 | P3 | base_2001_grande | base_5ms_grande |
+|---|---|---|---|---|
+| Deadlines | 5 → 150 → 2000 → 2500 → 2000 → 2500 → 2000 → 2200 | 5 → 200 (reinicio a los 4,0 s; 15 negociaciones descartadas) | 2001 | 5 |
+| Toneladas | 163 334 | 133 998 | 159 969 | 1273 (P1 inicial: 0) |
+| Válida | sí (91 de 105 camiones con trabajo) | sí (91 de 105) | sí | sí (4 de 105) |
+| Cierres por deadline | 0,8 % | 81,3 % (66,9 / 81,9 / 95,0 % por tramo) | 0,1 % | 99,4 % |
+| Respuestas: mediana / p90 / máx (ms), % tras el cierre | 700 / 1104 / 1839, 1,0 % | 473 / 898 / 1921, 79,4 % | 508 / 899 / 1857, 0,0 % | |
+| Negociación (s) / envíos | 769,9 / 499 119 | 800,9 / 585 771 | 805,7 | 753,1 |
+| Costo Gemini (USD) | 0,0090 | 0,0013 | | |
+
+- P2, miradas (negociaciones: mediana/p90/máx ms, % tras cierre → recomienda): 15: sin respuestas todavía → 150 (se basó en la duración de las negociaciones, mediana 46 ms) · 30: 1641/1802/1839, 100 % → 2000 ("por encima de los 1839 ms del máximo") · 80: 670/1632/1839, 54,8 % → 2500 · 130: 712/1497/1839, 33,9 % → 2000 · 170: 25,9 % → mantiene · 220: 20,1 % → 2500 · 270: 16,4 % → 2000 · 320: 13,8 % → mantiene · 370: 682/1331/1839, 12,0 % → 2200 y deja de mirar. 10 consultas, última `llm_null`; 53 negociaciones abiertas con el valor viejo, ninguna mezclada. Oscila 4 veces entre 2000 y 2500 sin afectar la validez.
+- P3: mirada con 15 negociaciones y solo **4 respuestas** (mediana 106, máx 159 ms) → 200 ms ("la mediana es 106 ms y el máximo 159 ms"). Con 200 ms el 79 % de las respuestas llegó tarde.
+- **[deducido]** Hallazgo del grande: P3 decidió con una muestra de 4 respuestas y eligió un deadline bajo el tiempo real de respuesta; queda 29 336 t (−18 %) bajo P2 y 25 971 t bajo base_2001_grande. La diferencia en cierres por deadline (81 % contra 0,8 %) es clara aunque con 1 corrida las toneladas sean indicativas. En el mediano P3 miró con 20 negociaciones (~500 respuestas) y no tuvo el problema. A diferencia del pequeño y el mediano, aquí P2 no bajó el deadline y quedó sobre base_2001 (163 334 contra 159 969 t, 1 corrida cada una).
+- Gemini en el grande (P2 y P3): USD 0,0103, 0 reintentos, 0 respaldos, latencia 0,9-1,9 s (máx 3,5 s).
+
+## 2026-12-17 · Resumen de la Fase 3 (P1, P2 y P3 desde 5 ms, 1 corrida por caso)
+
+| Escenario | base_2001 (t) | P1 | P2 | P3 |
+|---|---|---|---|---|
+| Pequeño | 25 752-27 471 | 5 → 1100: 28 744 t | 5 → 1500 → 200-300: 18 268 t | 5 → 1500: 25 752 t |
+| Mediano | 78 886-84 440 (mediana 82 259) | 5 → 1000: 79 113 t | 5 → … → 600: 77 840 t | 5 → 2000: 81 067 t |
+| Grande | 159 969 (1 corrida) | 5 → 11 080: falla (bucle, cortada a 122 min) | 5 → … → 2200: 163 334 t | 5 → 200: 133 998 t |
+
+- **[deducido]** Gemini detecta el 5 ms en los 9 casos. Los fallos vienen del dato que lee, no de no ver el problema: P1 grande leyó tiempos inflados por la cola de la saturación a 5 ms (→ 11 080 ms y bucle); P3 grande decidió con 4 respuestas (→ 200 ms); P2 pequeño y mediano bajaron el deadline al ver un p90 bajo a mitad de corrida. Costo total de Gemini en la Fase 3: ~USD 0,04.
+- Pendientes: verificar en el Java el bucle de "refuse después de request" (Truck40, PA02/PA14) y anotarlo en `TRABAJO-PENDIENTE.md`; corregir `pct_llega_deadline` bajo 10 ms; considerar un mínimo de respuestas antes de la primera mirada en P2/P3.
+
+## 2026-12-18 · Vito · Réplicas nocturnas de la Fase 3 y regla "máx × 1,1" (LANZAMIENTO)
+
+**Qué.** 5 rondas en el pequeño (VM A) y 5 en el mediano (VM B) de P1, P2, P3 desde 5 ms y de la **regla máx × 1,1** en vivo; al final de cada VM, 3 rondas de P2 y P3 del grande desde 5 ms. **[decisión, Vito, 17-12 21:12 hora de Chile]** Opción "5 peq+med y 3 grande P2/P3".
+
+**Por qué.** Pasar de 1 corrida a 5 por prueba en pequeño y mediano antes de entregar las conclusiones (18-12), y comparar a Gemini con una regla simple ("máximo medido + margen", el punto débil discutido el 16-12).
+
+- **Regla máx × 1,1:** deadline fijo por escenario = respuesta más lenta medida en las corridas a 5 ms disponibles antes de lanzar × 1,1. Pequeño: 1148 ms (base_5ms) × 1,1 = **1263 ms**; mediano: 1529 ms (base_5ms_mediano) × 1,1 = **1682 ms**. Se corre como base sin LLM (paso `nR-?-regla`, nombre `reglaR`). **Simplificación declarada:** P1 recalcula con su propia corrida a 5 ms en cada réplica; la regla usa un valor fijo. Offline se calculará la regla por réplica con la corrida inicial de cada P1 para ver cuánto varía.
+- **Grande:** se excluyen P1 (bucle a 11 080 ms) y la regla en vivo (a 5 ms el máximo medido es ~103 s → regla ~114 s, mismo riesgo de bucle). **[deducido]** Eso ya indica que la regla también falla en el grande con datos a 5 ms. P2 y P3 grande van al final de cada VM para que un bloqueo no afecte lo prioritario (seguro 6 h por corrida).
+- Planes fuera del repo: `/home/Vito/plan_noche_pequeno_vmA.json` y `/home/Vito/plan_noche_mediano_vmB.json` (26 pasos cada uno; copias en `/mnt/project-files/fase3/noche/`; validados con `leer_plan` sin errores). Tope Gemini USD 0,5 por VM.
+- Estimación: ~64 min por ronda; pequeño y mediano listos ~03:30 y todo ~05:00 hora de Chile; peor caso ~08:00. Costo ~USD 3 de VM y ~USD 0,15 de Gemini.
+- **[ejecutado]** Lanzado desde el PC de Vito: VM A (pequeño) 00:16:09 UTC del 18-12 y VM B (mediano) 00:16:17 UTC. `--simular`: "Casos hechos: 0 de 26", "Problemas previos: ninguno" en las dos (c7605a8, plantillas final_sin_pista / _miradas / _primera, N = 40 pequeño, 150 mediano, 400 grande). Lote anterior movido a `corridas/_lote_gemini_previo_noche` (sin borrar). Disco libre: 39 GB (A) y 40 GB (B).
+- **Ojo al recoger:** las corridas del grande usan las mismas etiquetas en ambas VMs (`p2_grande_nocheg1_c01_*`, etc.): guardar por VM para que no se pisen.
+
+## 2026-12-18 · Vito · Réplicas nocturnas de la Fase 3 y regla máx × 1,1 (TERMINADA: 52 casos, 50 válidos)
+
+**Respuesta corta.** **[ejecutado]** Con 5 réplicas, en el pequeño y el mediano P1 y P3 (Gemini, casi siempre 1500 ms) dan las mismas toneladas que la regla máx × 1,1 y que base_2001; ninguna diferencia es significativa (Mann-Whitney exacto, p ≥ 0,095). P2 queda más bajo en los dos escenarios porque baja el deadline a mitad de corrida. En el grande, P3 elige 200-300 ms en 4 de 6 casos tras ver 15 negociaciones y pierde toneladas. Gemini: USD 0,159 en total, 0 reintentos, 0 respaldos.
+
+### Ejecución y archivos
+
+- **[ejecutado]** Lotes cerrados a las 06:43 UTC (VM A, pequeño + grande) y 06:48 UTC (VM B, mediano + grande), sin corridas trabadas ni fallas. Paquetes `lote_gemini_tds-marl-vm_20261218T064256Z.tgz` (94 MB) y `lote_gemini_tds-marl-vm-b_20261218T064800Z.tgz` (188 MB), sha256 OK, copiados al PC de Dani en `tds-exploratorias\resultados_noche\vmA\` y `vmB\` (con `sudo -u Vito`, permisos puntuales aprobados por Vito/Dani). VMs apagadas.
+- Tabla por corrida (52 filas): `/mnt/project-files/fase3/noche/fase3_noche_resultados.csv` (copia; original en el PC de Dani junto a `fase3_noche_miradas.csv`, 160 miradas). Fuentes: `registro_casos.csv`, `resumen_plan.json`, `resumen_logs --mensajes` (`c7605a8`). Toneladas y solapes coinciden entre `registro_casos` y `resumen_plan` en los 52 casos.
+- `estado_lote` marca los 10 P1 como `no_valido` por la corrida inicial a 5 ms (plan vacío); las 10 corridas con el deadline del LLM son válidas. No válidos de verdad: `n3-P-P2` (1 solape en PA03) y `n4-M-P2` (1 solape en PA09).
+- En `n1-G-P2` (VM A) y `n3-G-P2` (VM B), `resumen_plan` advierte 1 conversationId repetido (1 fila extra).
+
+### Toneladas por réplica (solo planes)
+
+| Escenario | Pipeline | Deadline final (ms) | Toneladas r1-r5 |
+|---|---|---|---|
+| Pequeño | P1 | 1500 ×5 | 28 671 · 25 752 · 26 125 · 27 252 · 26 425 |
+| Pequeño | P2 | 350 · 350 · 350 · 1200 · 500 | 21 560 · 25 452 · 24 852 (no válido) · 25 752 · 25 452 |
+| Pequeño | P3 | 1500 · 2000 · 1500 · 1500 · 1500 | 25 452 · 26 425 · 26 725 · 28 971 · 28 298 |
+| Pequeño | regla | 1263 ×5 | 25 752 · 27 398 · 28 371 · 25 379 · 28 971 |
+| Mediano | P1 | 1500 ×5 | 85 324 · 84 513 · 82 040 · 88 170 · 81 440 |
+| Mediano | P2 | 750 · 600 · 600 · 1000 · 1355 | 78 367 · 75 594 · 77 621 · 83 086 (no válido) · 81 294 |
+| Mediano | P3 | 1500 ×5 | 82 859 · 80 767 · 80 548 · 85 932 · 87 197 |
+| Mediano | regla | 1682 ×5 | 80 540 · 80 467 · 83 159 · 79 494 · 83 986 |
+| Grande (A / B) | P2 | 1200 · 1700 · 2200 / 2000 · 2000 · 1850 | 166 188 · 162 069 · 176 015 / 165 069 · 165 888 · 163 942 |
+| Grande (A / B) | P3 | 300 · 250 · 1850 / 250 · 2000 · 200 | 141 855 · 140 063 · 161 842 / 139 763 · 159 158 · 126 506 |
+
+### Resumen (planes válidos)
+
+| Escenario | Pipeline | n válidos | Media (t) | DE (t) | Mín-máx (t) | Cierres por deadline (mediana) |
+|---|---|---|---|---|---|---|
+| Pequeño | P1 | 5/5 | 26 845 | 1161 | 25 752-28 671 | 0,1 % |
+| Pequeño | P2 | 4/5 | 24 554 | 2001 | 21 560-25 752 | 73,4 % |
+| Pequeño | P3 | 5/5 | 27 174 | 1434 | 25 452-28 971 | 0,1 % |
+| Pequeño | regla 1263 ms | 5/5 | 27 174 | 1578 | 25 379-28 971 | 0,1 % |
+| Mediano | P1 | 5/5 | 84 297 | 2709 | 81 440-88 170 | 0,1 % |
+| Mediano | P2 | 4/5 | 78 219 | 2361 | 75 594-81 294 | 74,4 % |
+| Mediano | P3 | 5/5 | 83 461 | 3007 | 80 548-87 197 | 0,1 % |
+| Mediano | regla 1682 ms | 5/5 | 81 529 | 1933 | 79 494-83 986 | 0,1 % |
+| Grande | P2 | 6/6 | 166 528 | 4883 | 162 069-176 015 | 0,7 % |
+| Grande | P3 | 6/6 | 144 864 | 13 324 | 126 506-161 842 | 79,0 % |
+
+Referencias sin LLM: base_2001 pequeño 25 752-27 471 t (mediana 26 052, 5 corridas); mediano 78 886-84 440 (mediana 82 259, 7 corridas); grande 159 969 (1 corrida). A 5 ms: 0-1273 t en los tres.
+
+### Comparaciones (Mann-Whitney exacto, bilateral, solo indicativo)
+
+- **[ejecutado]** Pequeño contra la regla: P1 p = 1,0; P2 p = 0,19; P3 p = 1,0. Mediano contra la regla: P1 p = 0,095; P2 p = 0,111; P3 p = 0,222.
+- **[ejecutado]** Mediano contra base_2001 (7 corridas): P1 p = 0,149; P2 p = 0,042 (más bajo); P3 p = 0,432; regla p = 1,0. Sin corrección por comparaciones múltiples: con 4 pruebas (Bonferroni α = 0,0125) ninguna es significativa.
+- En el pequeño no se comparó contra base_2001 porque no están a mano los 5 valores individuales (solo mediana y rango).
+
+### Regla offline por réplica (máx de la corrida inicial de cada P1 × 1,1)
+
+- **[ejecutado]** Pequeño: 1212 · 1272 · 1276 · 1262 · 1271 ms (valor fijo usado en vivo: 1263). Mediano: 1700 · 1575 · 1688 · 1602 · 1579 ms (usado: 1682). **[deducido]** El valor fijo queda dentro del rango por réplica: la simplificación no cambia la conclusión.
+
+### Lectura
+
+- **[deducido]** En pequeño y mediano, P1 y P3 hacen lo mismo que una regla de una línea (máximo medido × 1,1): Gemini elige 1500 ms en 19 de 20 casos (1 de 2000), ~20-35 % sobre la regla, y las toneladas no se distinguen. El aporte del LLM frente a la regla no se demuestra con estos datos.
+- **[deducido]** P2 baja el deadline cuando ve un p90 bajo a mitad de corrida (finales 350-1355 ms); en 7 de 10 casos más del 60 % de las negociaciones cerró por deadline y es el único pipeline con planes no válidos (2 de 10). En el grande no bajó (finales 1200-2200 ms) y dio las toneladas más altas, sobre base_2001 (1 corrida).
+- **[deducido]** P3 en el grande: los 4 casos bajos (200-300 ms, 126 506-141 855 t) decidieron con 15 negociaciones vistas y medianas de 91-220 ms (en uno sin respuestas registradas); los 2 altos (1850 y 2000 ms, 159 158-161 842 t) decidieron con 50. Las primeras respuestas son más rápidas que el resto de la corrida (mediana completa ~470 ms). Coincide con lo que sugirió Icarte el 18-12: revisar si los logs traen la información que el LLM necesita y analizar los prompts.
+- Costo Gemini: USD 0,159 (0,078 VM A y 0,081 VM B).
+
+### Límites
+
+- 5 réplicas en pequeño y mediano, 3 por VM en el grande; DE de 1100-3000 t en pequeño y mediano y de 13 000 t en P3 grande.
+- La regla en vivo usó un valor fijo por escenario; el offline por réplica muestra que es representativo.
+- Las métricas de respuesta de P2 cubren toda la corrida, que mezcla varios deadlines.
+- Los planes no se ejecutaron.
+
+### Trabajo futuro (Icarte, 18-12)
+
+- Analizar los logs: si el resumen trae la información necesaria para razonar (por ejemplo, la cola a 5 ms en el grande, la muestra chica en P3 y el p90 a mitad de corrida en P2).
+- Analizar los prompts.
+- Exigir un mínimo de respuestas antes de la primera mirada en P2 y P3; verificar en el Java el bucle de "refuse después de request" del grande.
