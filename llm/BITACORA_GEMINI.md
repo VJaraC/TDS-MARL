@@ -2054,3 +2054,29 @@ Referencias sin LLM: base_2001 pequeño 25 752-27 471 t (mediana 26 052, 5 corri
 - Analizar los logs: si el resumen trae la información necesaria para razonar (por ejemplo, la cola a 5 ms en el grande, la muestra chica en P3 y el p90 a mitad de corrida en P2).
 - Analizar los prompts.
 - Exigir un mínimo de respuestas antes de la primera mirada en P2 y P3; verificar en el Java el bucle de "refuse después de request" del grande.
+
+## 2026-12-19 · Vito y Dani · Réplicas de base_5ms_grande (TERMINADO: 5 corridas, 4 válidas)
+
+**Respuesta corta.** **[ejecutado]** En el grande, la base sin LLM a 5 ms se repite casi nula: 0, 2019, 2100, 3446 y 673 t (rb1 con plan vacío). Con la corrida f3-G-base5 del 17-12 (1273 t), n = 6: mediana 1646 t, mín.–máx. 0–3446. Mann-Whitney U exacto bilateral contra P2 y P3 grande de las réplicas nocturnas: p = 0,0022 en los dos.
+
+- **Decisión de Vito (19-12):** opción 1, que consiste en replicar la base sin LLM a 5 ms en el grande para sacar la comparación de n = 1.
+- **[ejecutado]** Lanzado en la VM A (`tds-marl-vm`) desde el PC de Dani a las 15:00:07 UTC, como el usuario Vito (`sudo -u Vito -H`). Worktree `/home/Vito/tds-fase3`, `llm-fase2` `c7605a8`, árbol limpio. Plan fuera del repo: `/home/Vito/plan_replicas_base5_grande_vmA.json` (copia en esta carpeta). Configuración idéntica a f3-G-base5; solo cambia `nombre` (rb5g1..rb5g5). No usa Gemini.
+- El lote de la noche del 18-12 se movió, sin borrarlo, a `corridas/_lote_gemini_previo_rb5`. `--simular`: "Problemas previos: ninguno".
+- El lote cerró a las 16:09:30 UTC con código 0. La VM tardó ~30 min en apagarse por las actualizaciones automáticas. Paquete en el PC de Dani, `tds-exploratorias\replicas_base5_grande\`, con sha256 OK; copia en la VM, `/home/Daniz/replicas_base5_copia/`.
+- **Regla fijada antes de ver los datos:** un plan vacío entra en Mann-Whitney como 0 t.
+
+| Caso | Válida | Toneladas | Camiones con trabajo | Solapes | Negociación (s) | N.º negociaciones | % cierres por deadline | Respuestas: mediana / p90 / máx (ms) | % tras el cierre |
+|---|---|---|---|---|---|---|---|---|---|
+| rb1 | no (plan vacío) | 0 | 0/105 | 0 | 747,5 | 5435 | 99,9 | 1303 / 14029 / 94139 | 100 |
+| rb2 | sí | 2019 | 5/105 | 0 | 751,5 | 5452 | 99,5 | 1004 / 6729 / 77207 | 100 |
+| rb3 | sí | 2100 | 6/105 | 0 | 758,9 | 5429 | 99,3 | 1200 / 16428 / 63198 | 100 |
+| rb4 | sí | 3446 | 11/105 | 0 | 759,3 | 5429 | 99,4 | 1220 / 25012 / 93882 | 100 |
+| rb5 | sí | 673 | 2/105 | 0 | 755,0 | 5455 | 99,5 | 1371 / 10420 / 62231 | 100 |
+
+- Fuentes: `registro_casos.csv`, `resumen_plan.json` y `resumen_logs --mensajes` (`c7605a8`). Toneladas y solapes coinciden entre las fuentes en los 5 casos. Categoría "OK" en los 5 (ninguna falla del lote).
+- **Ojo:** en rb1, `resumen_plan.json` marca `corrida_valida: true` aunque el plan está vacío, porque ese campo no revisa las toneladas. Se usó la regla del lote (toneladas > 0).
+- El % de cierres sin propuestas es igual al % de cierres por deadline. El caso "respondieron todos, sin propuesta válida" es 0,0 %.
+- Las respuestas de más de 60 s aparecen en las 6 corridas a 5 ms del grande (también en la del 17-12). La causa sigue sin revisarse.
+- **Resumen:** 5 réplicas: media 1648 t, mediana 2019, DE 1345. Con f3-G-base5 del 17-12 (1273 t), n = 6: media 1585, mediana 1646, DE 1213, mín.–máx. 0–3446.
+- **Mann-Whitney U exacto bilateral** (scipy, `mw_base5_grande.py` de esta carpeta, recalculado en el contenedor) contra P2 y P3 grande de las réplicas nocturnas (n = 6 cada uno): p = 0,0022 con la base n = 6; p = 0,0043 con solo las 5 réplicas; 0,0095 si se excluye rb1 (dato de la sesión del PC, no recalculado). Los grupos no se solapan: el máximo de la base es 3446 t y el mínimo de P3 es 126 506 t.
+- **Límite:** esto muestra que salir de 5 ms mejora el plan. No muestra que Gemini supere a la regla máx×1,1 ni a 2001 ms; base_2001_grande sigue con 1 corrida (159 969 t). P1 grande no tiene réplicas (bucle).
