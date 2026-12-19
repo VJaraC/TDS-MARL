@@ -1,0 +1,55 @@
+{
+ "_nota": "llm-umbral (19-12): sensibilidad del plan al UMBRAL_CONFIRMACION_MS sin LLM, escenario PEQUENO, DEADLINE_MS 2001. Umbral 0 y 600000, 2 corridas cada uno. Referencia: 7 corridas base con 60000 (x0_2001, x6_pequeno, VM B). Los logs a 600000 sirven luego para probar en offline si Gemini detecta un valor malo.",
+ "vm": "tds-marl-vm-b",
+ "costo_maximo_usd": 0.1,
+ "pasos": [
+  {
+   "paso": "s-P-u0-1",
+   "ronda": 1,
+   "pipeline": "base",
+   "config": {
+    "escenario": "pequeno",
+    "deadline_ms": 2001,
+    "umbral_confirmacion_ms": 0,
+    "repeticiones": 1,
+    "nombre": "sensu0r1"
+   }
+  },
+  {
+   "paso": "s-P-u0-2",
+   "ronda": 1,
+   "pipeline": "base",
+   "config": {
+    "escenario": "pequeno",
+    "deadline_ms": 2001,
+    "umbral_confirmacion_ms": 0,
+    "repeticiones": 1,
+    "nombre": "sensu0r2"
+   }
+  },
+  {
+   "paso": "s-P-u600000-1",
+   "ronda": 1,
+   "pipeline": "base",
+   "config": {
+    "escenario": "pequeno",
+    "deadline_ms": 2001,
+    "umbral_confirmacion_ms": 600000,
+    "repeticiones": 1,
+    "nombre": "sensu600000r1"
+   }
+  },
+  {
+   "paso": "s-P-u600000-2",
+   "ronda": 1,
+   "pipeline": "base",
+   "config": {
+    "escenario": "pequeno",
+    "deadline_ms": 2001,
+    "umbral_confirmacion_ms": 600000,
+    "repeticiones": 1,
+    "nombre": "sensu600000r2"
+   }
+  }
+ ]
+}

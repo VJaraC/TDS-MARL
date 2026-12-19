@@ -227,8 +227,38 @@ class LoteP1U(tl.Lote):
                          ("respaldo_no_llm", "60000", "True"))
 
 
+class LoteBaseUmbral(tl.Lote):
+    """Paso base con umbral_confirmacion_ms (sensibilidad sin LLM): el -D llega a Java y se verifica."""
+
+    def setUp(self):
+        super().setUp()
+        (self.d / "java_vivo.py").write_text(JAVA_VIVO_UMBRAL)
+
+    def plan_base(self, umbral):
+        self.plan.write_text(json.dumps({"costo_maximo_usd": 1.0, "pasos": [
+            {"paso": "s-P-u%s" % umbral, "pipeline": "base",
+             "config": {"escenario": "pequeno", "deadline_ms": 2001, "umbral_confirmacion_ms": umbral,
+                        "repeticiones": 1, "nombre": "sens_u%s" % umbral}}]}), encoding="utf-8")
+
+    def test_base_con_umbral(self):
+        self.plan_base(0)
+        cod, sal = self.lote_main()
+        self.assertEqual(cod, 0, sal[-3000:])
+        self.assertEqual(self.estado()["casos"]["s-P-u0"]["resultado"], "ok")
+        args = self.llamadas()
+        self.assertEqual(len(args), 1)
+        self.assertIn("-Dtds.umbralConfirmacionMs=0", args[0])
+        self.assertIn("-Dtds.deadlineMs=2001", args[0])
+
+    def test_umbral_invalido_en_el_plan(self):
+        self.plan_base(-5)
+        pasos, _, err = lg.leer_plan(self.plan)
+        self.assertTrue(any("umbral_confirmacion_ms" in e for e in err), err)
+
+
 for _n in [n for n in dir(tl.Lote) if n.startswith("test_")]:
     setattr(LoteP1U, _n, None)                    # no repetir aqui las pruebas de Lote
+    setattr(LoteBaseUmbral, _n, None)
 
 
 if __name__ == "__main__":

@@ -2151,3 +2151,24 @@ Opción 3 que surgió de la respuesta de Icarte del 17-12 ("probar otro parámet
 - Métrica principal: `toneladas_descargadas_en_turno`. Secundarias: validez, pct_disconfirm de la corrida con el LLM, duración de la negociación y latencia.
 - Análisis: diferencia pareada por caso y mediana. Con 3 pares no se hace prueba de hipótesis (Wilcoxon exacto con n = 3 no puede bajar de p = 0,25). Un caso no válido se informa aparte, no se reemplaza.
 - **Límite:** el umbral sortea con 0,5 y las corridas no son deterministas (DE ~670 t en el pequeño con 1 corrida), así que el resultado es indicativo. Un plan mejor en papel no garantiza una mejor operación.
+
+## 2026-12-19 · Vito y Dani · umbral_offline: qué umbral recomienda Gemini sobre corridas base del pequeño (TERMINADA)
+
+- **[ejecutado]** PC de Dani, rama `llm-umbral` (3b9e5fd), `python -m llm.exploratorias.umbral_offline`, Python de `venv-gemini`, Gemini `gemini-3.5-flash-lite` (thinking minimal), plantilla `umbral_v1`, intervalo [0, 600 000]. No se corrió Java. `test_umbral`: 11 pruebas pasan.
+- Entrada: las 7 corridas base del pequeño de la VM B con DEADLINE_MS 2001 y umbral 60 000 (`x0_2001`: x0d2001r1-r2; `x6_pequeno`: x6d2001r1-r5), 3 semillas por corrida, 21 llamadas, 0 respaldos, USD 0,0162. Salida: `resultados_gemini/umbral_offline/` (sin commit).
+
+| Corrida | t | DISCONFIRM / negociaciones | s1 | s2 | s3 |
+|---|---:|---:|---:|---:|---:|
+| x0d2001r1 | 26 952 | 14 / 1522 | 60 000 | 60 000 | 30 000 |
+| x0d2001r2 | 26 725 | 8 / 1495 | 60 000 | 0 | 60 000 |
+| x6d2001r1 | 25 752 | 9 / 1487 | 60 000 | 60 000 | 60 000 |
+| x6d2001r2 | 26 352 | 5 / 1490 | 60 000 | 60 000 | 60 000 |
+| x6d2001r3 | 27 471 | 11 / 1545 | 60 000 | 30 000 | 60 000 |
+| x6d2001r4 | 25 752 | 13 / 1498 | 60 000 | 30 000 | 30 000 |
+| x6d2001r5 | 26 052 | 7 / 1589 | 60 000 | 60 000 | 60 000 |
+
+- **[ejecutado]** Gemini mantiene 60 000 en 16 de 21 llamadas, baja a 30 000 en 4 y a 0 en 1. Nunca sube. Las que mantienen el valor argumentan que el plan ya es válido y que hay pocos DISCONFIRM.
+- **[ejecutado]** En las 7 corridas, todos los DISCONFIRM están en el primer tramo (`pct_disconfirm` = 0,0 en el segundo y el tercero). Las 4 justificaciones de 30 000 **no calzan con los datos del resumen**: 3 atribuyen DISCONFIRM a los tramos finales o avanzados, donde no hubo ninguno (alucinación sobre el resumen); 1 (x6d2001r4, semilla 2) atribuye al umbral la falta de ganadores de los tramos avanzados, que sí aparece en el resumen (98,4 % y 100 % sin propuesta válida), aunque ahí no hubo DISCONFIRM (atribución causal sin respaldo).
+- **[ejecutado]** En el pequeño los DISCONFIRM son pocos: 5-14 por corrida (0,3-0,9 %). Por ejemplo, en x6d2001r5: 1487 de 1589 negociaciones terminaron sin propuestas válidas y 88 con ganador.
+- **[deducido]** Con tan pocos DISCONFIRM, bajar el umbral tiene poco margen directo para cambiar el plan del pequeño, y el efecto podría quedar dentro de la variación normal (DE ~670 t). No se descartan efectos en cadena ni el efecto de subirlo. Posible anclaje en el valor vigente (el prompt dice 60 000): no está probado.
+- **Límite:** el offline no mide toneladas con otro umbral.

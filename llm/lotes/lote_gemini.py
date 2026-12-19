@@ -216,6 +216,9 @@ def leer_plan(ruta):
                 if k not in conf:
                     errores.append("paso %s: falta '%s'" % (nom, k))
             conf.setdefault("deadline_ms", 5000)
+            u = conf.get("umbral_confirmacion_ms")
+            if u is not None and (isinstance(u, bool) or not isinstance(u, int) or u < 0):
+                errores.append("paso %s: 'umbral_confirmacion_ms' debe ser un entero >= 0" % nom)
         elif pid in MODULO:
             for k, v in LLM_FIJO.items():
                 if k in conf and conf[k] != v:
@@ -602,9 +605,19 @@ def ejecutar_base(paso, conf, lanzador):
         if pl.carpeta_corrida(nombre + "_r01").exists():
             log("  %s_r01 ya existe: se salta" % nombre)
             continue
-        r = lanzador.correr(nombre, esc, {"deadline_ms": conf["deadline_ms"]}, d / ("c%02d" % n),
-                            tope_negociacion_min=None)
+        params = {"deadline_ms": conf["deadline_ms"]}
+        if conf.get("umbral_confirmacion_ms") is not None:     # llm-umbral: sensibilidad sin LLM
+            params["umbral_confirmacion_ms"] = conf["umbral_confirmacion_ms"]
+        r = lanzador.correr(nombre, esc, params, d / ("c%02d" % n), tope_negociacion_min=None)
         r["deadline_pedido_ms"] = conf["deadline_ms"]
+        if "umbral_confirmacion_ms" in params:
+            r["umbral_pedido_ms"] = params["umbral_confirmacion_ms"]
+            problemas = pu.verificar_umbral(r["carpeta"], params["umbral_confirmacion_ms"]) \
+                if r.get("estado") in pl.ESTADOS_CON_PLAN else []
+            r["verificacion_umbral"] = problemas
+            if problemas:
+                estado["fallo"] = "%s: %s" % (nombre, "; ".join(problemas))
+                detener_pipeline("algo no calza en " + estado["fallo"])
         pl.escribir_json(d / ("c%02d" % n) / "corrida.json", r)
         if estado["fallo"]:
             break
@@ -848,6 +861,9 @@ def describir(conf, pid):
         return "%-7s deadline fijo %s, umbral %s -> LLM, etiquetas %s_*" % (
             conf["escenario"], conf.get("deadline_fijo", pu.DEFECTOS["deadline_fijo"]),
             conf.get("umbral_inicial", pu.UMBRAL_CODIGO_MS), prefijo_caso(pid, conf))
+    if pid == "base" and conf.get("umbral_confirmacion_ms") is not None:
+        return "%-7s deadline %s, umbral %s (sin LLM), etiquetas %s_*" % (
+            conf["escenario"], conf.get("deadline_ms"), conf["umbral_confirmacion_ms"], prefijo_caso(pid, conf))
     n = MODULO[pid].N_POR_ESCENARIO.get(conf["escenario"]) if pid in ("P2", "P3") else None
     n = conf.get("n_disparo", n)
     return "%-7s deadline %s%s, etiquetas %s_*" % (conf["escenario"], conf.get("deadline_ms", conf.get(
