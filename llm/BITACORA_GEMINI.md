@@ -2172,3 +2172,75 @@ Opción 3 que surgió de la respuesta de Icarte del 17-12 ("probar otro parámet
 - **[ejecutado]** En el pequeño los DISCONFIRM son pocos: 5-14 por corrida (0,3-0,9 %). Por ejemplo, en x6d2001r5: 1487 de 1589 negociaciones terminaron sin propuestas válidas y 88 con ganador.
 - **[deducido]** Con tan pocos DISCONFIRM, bajar el umbral tiene poco margen directo para cambiar el plan del pequeño, y el efecto podría quedar dentro de la variación normal (DE ~670 t). No se descartan efectos en cadena ni el efecto de subirlo. Posible anclaje en el valor vigente (el prompt dice 60 000): no está probado.
 - **Límite:** el offline no mide toneladas con otro umbral.
+
+## 2026-12-19 · Vito · Réplicas de base_5ms_grande (TERMINADA: 5 corridas, 4 válidas y 1 con plan vacío)
+
+**Respuesta corta.** **[ejecutado]** A DEADLINE_MS = 5 ms, sin LLM, el plan del grande es casi nulo en las 5 réplicas: 0-3446 t, con 0-11 de 105 camiones con trabajo. La corrida del 17-12 (1273 t) queda dentro de ese rango.
+
+### Lanzamiento
+
+- **Qué y por qué.** 5 corridas sin LLM a 5 ms en el grande, con la misma configuración que `f3-G-base5` (17-12), para no depender de n = 1. Decisión de Vito del 19-12.
+- **[ejecutado]** Lanzado desde el PC de Dani en la VM A (`tds-marl-vm`) a las 15:00:07 UTC, worktree `/home/Vito/tds-fase3`, `llm-fase2` `c7605a8`, árbol limpio. Plan fuera del repo: `/home/Vito/plan_replicas_base5_grande_vmA.json`. `--simular`: "Casos hechos: 0 de 5", "Problemas previos: ninguno".
+- Lote anterior movido a `corridas/_lote_gemini_previo_rb5` (sin borrar). Disco libre: 37 GB.
+
+### Cierre y archivos
+
+- **[ejecutado]** "LOTE COMPLETO" a las 16:09:30 UTC, código 0, USD 0 de Gemini, steal 0 en las 139 muestras de `vmstat`. La VM tardó ~30 min en apagarse por `unattended-upgrades` (igual que la B el 17-12).
+- Paquete `lote_gemini_tds-marl-vm_20261219T160930Z.tgz` (157 MB), sha256 OK en la VM y en el PC. Copiado al PC de Dani, `tds-exploratorias\replicas_base5_grande\` (`datos\`, `resumen_logs\`, `tabla_replicas.txt`), pasando por `/home/Daniz/replicas_base5_copia/` (no se borró). VM A apagada después de copiar.
+
+### Resultados
+
+Fuentes: `registro_casos.csv`, `resumen_plan.json` y `python -m llm.resumen_logs <corrida> --mensajes` (igual a `c7605a8`).
+
+| Caso | Válida | Toneladas | Camiones con trabajo | Solapes | Negociación (s) | Negociaciones | Con ganador | Cierres por deadline |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| rb1 | no: plan vacío | 0 | 0/105 | 0 | 747,5 | 5435 | 0 | 99,9 % |
+| rb2 | sí | 2019 | 5/105 | 0 | 751,5 | 5452 | 6 | 99,5 % |
+| rb3 | sí | 2100 | 6/105 | 0 | 758,9 | 5429 | 7 | 99,3 % |
+| rb4 | sí | 3446 | 11/105 | 0 | 759,3 | 5429 | 11 | 99,4 % |
+| rb5 | sí | 673 | 2/105 | 0 | 755,0 | 5455 | 2 | 99,5 % |
+
+| Caso | Respuestas de camiones: mediana / p90 / máx (ms) | % tras el cierre |
+|---|---|---:|
+| rb1 | 1303 / 14 029 / 94 139 | 100 |
+| rb2 | 1004 / 6729 / 77 207 | 100 |
+| rb3 | 1200 / 16 428 / 63 198 | 100 |
+| rb4 | 1220 / 25 012 / 93 882 | 100 |
+| rb5 | 1371 / 10 420 / 62 231 | 100 |
+
+- "Cierres por deadline" es `pct_cierre_deadline` (motivo "deadline cumplido. No hubieron propuestas"). Coincide con el porcentaje de negociaciones con 0 propuestas recibidas. `pct_todos_responden_sin_propuesta_valida` es 0,0 en las 5.
+- **[ejecutado]** Toneladas y solapes coinciden entre `registro_casos` y `resumen_plan` en las 5. En rb1, `resumen_plan.json` dice `corrida_valida: true` con `plan_vacio: true`: ese campo no considera el plan vacío. Vale la regla del lote (toneladas > 0), es decir, no válida.
+
+### Resumen y comparación (indicativo)
+
+| Grupo | n | Media (t) | Mediana (t) | DE (t) | Mín-máx (t) |
+|---|---:|---:|---:|---:|---|
+| 5 réplicas, rb1 como 0 t | 5 | 1648 | 2019 | 1346 | 0-3446 |
+| 5 réplicas + f3-G-base5 (17-12) | 6 | 1585 | 1646 | 1213 | 0-3446 |
+| solo planes no vacíos de las 5 | 4 | 2060 | 2060 | 1133 | 673-3446 |
+
+- **[ejecutado]** Mann-Whitney exacto bilateral contra P2 grande y contra P3 grande de la noche del 18-12 (6 corridas cada uno): p = 0,0043 con las 5 réplicas, 0,0022 con las 6 y 0,0095 sin rb1. Es el mínimo posible con esos tamaños (separación completa: máximo de la base 3446 t, mínimo de P3 126 506 t). La conclusión no depende de cómo se trate rb1.
+- **[deducido]** Las colas largas de respuesta del grande a 5 ms (máximo de 62-103 s) se repiten en las 6 corridas: no eran un caso aislado del 17-12. La causa sigue sin revisarse.
+- **Límites:** la comparación solo muestra que salir de 5 ms mejora mucho el plan; no distingue a Gemini de una regla simple ni de 2001 ms, que en el grande sigue con 1 corrida. La mitad de las corridas de P2 y P3 son de la VM B (mismo tipo de máquina). P1 grande no tiene réplicas. Se mide solo el plan, sin ejecutarlo.
+
+## 2026-12-19 · Vito y Dani · Sensibilidad del plan al UMBRAL_CONFIRMACION_MS, sin LLM (TERMINADA)
+
+- **[ejecutado]** VM B, rama `llm-umbral` (f9598a1, Java igual al de las bases 8015254), worktree `/home/Vito/tds-umbral`, plan `llm/lotes/plan_umbral_sensibilidad_vmB.json`, 16:13-17:02 UTC, ~12,3 min por corrida. Pequeño, DEADLINE_MS 2001. Las 4 corridas son válidas (negociación completa, 0 solapes). `configuracion.json` confirma el umbral pedido (origen "propiedad"). Paquete: `resultados_gemini/umbral_sensibilidad/lote_gemini_tds-marl-vm-b_20261219T170239Z.tgz`.
+
+| Corrida | Umbral (ms) | t | Ciclos | DISCONFIRM / negociaciones | Con ganador | pct_disconfirm por tramo |
+|---|---:|---:|---:|---:|---:|---|
+| sensu0r1 | 0 | 26 952 | 91 | 10 / 1536 | 93 | 2,0 / 0 / 0 |
+| sensu0r2 | 0 | 27 025 | 91 | 11 / 1498 | 93 | 2,2 / 0 / 0 |
+| sensu600000r1 | 600 000 | 25 752 | 86 | 9 / 1488 | 88 | 1,8 / 0 / 0 |
+| sensu600000r2 | 600 000 | 24 852 | 82 | 12 / 1598 | 82 | 2,3 / 0 / 0 |
+
+- Referencia: 7 bases con 60 000 (VM B, x0_2001 y x6_pequeno): media 26 437 t (25 752-27 471), 5-14 DISCONFIRM.
+- **[ejecutado]** Media con 0: 26 989 t (2 corridas). Con 600 000: 25 302 t (2 corridas). La diferencia es de 1687 t (~2,5 veces la DE de ~670 t). Con 2 corridas por valor es solo una señal, no una conclusión: 25 752 t también salió 2 veces con 60 000.
+- **[ejecutado]** La cantidad de DISCONFIRM no cambia con el umbral (10-11 con 0; 5-14 con 60 000; 9-12 con 600 000). Si el umbral actuara directamente, con 600 000 deberían aumentar.
+- **[código leído, no comprobado con datos]** En el camino normal, la pala ofrece justo al terminar su última carga (`ShovelAgent.java:1052`), con inactividad 0 (`:1069-1074`), y 0 ≤ umbral se cumple con cualquier valor. El umbral solo filtra cuando la pala ofrece más tarde (re-oferta de a `PASO_REOFERTA_MS` = 60 s, `:1040`). La inactividad de cada REQUEST no está en los CSV.
+
+### Offline sobre estas 4 corridas (umbral_offline, 3 semillas, 12 llamadas, USD 0,0092)
+
+- **[ejecutado]** Con 600 000, Gemini lo mantuvo en 4 de 6 llamadas y lo bajó a 0 en 2 (las 2 en sensu600000r2, la de menos toneladas). Con 0, lo mantuvo en 6 de 6. Una justificación dice que 600 000 "maximiza el transporte" con 25 752 t, sin datos para comparar.
+- **[ejecutado]** Sumando el offline anterior, Gemini mantuvo el valor vigente en 26 de 33 llamadas, fuera 0, 60 000 o 600 000.
+- **[deducido]** Hay anclaje en el valor vigente del prompt. Además, el resumen no trae la inactividad de las palas, que es lo que compara el umbral, así que el modelo no tiene con qué detectar un valor malo.
