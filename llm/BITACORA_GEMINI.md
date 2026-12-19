@@ -2244,3 +2244,29 @@ Fuentes: `registro_casos.csv`, `resumen_plan.json` y `python -m llm.resumen_logs
 - **[ejecutado]** Con 600 000, Gemini lo mantuvo en 4 de 6 llamadas y lo bajó a 0 en 2 (las 2 en sensu600000r2, la de menos toneladas). Con 0, lo mantuvo en 6 de 6. Una justificación dice que 600 000 "maximiza el transporte" con 25 752 t, sin datos para comparar.
 - **[ejecutado]** Sumando el offline anterior, Gemini mantuvo el valor vigente en 26 de 33 llamadas, fuera 0, 60 000 o 600 000.
 - **[deducido]** Hay anclaje en el valor vigente del prompt. Además, el resumen no trae la inactividad de las palas, que es lo que compara el umbral, así que el modelo no tiene con qué detectar un valor malo.
+
+## 2026-12-19 · Vito y Dani · Sensibilidad al UMBRAL_CONFIRMACION_MS, ronda 2 (TERMINADA) y conclusión
+
+- Prerregistrado antes de lanzar (18:40 UTC, en la nota del plan): Mann-Whitney exacto bilateral de toneladas, umbral 0 contra 600 000, (a) 5 contra 5 (ronda 1 + ronda 2; no válidos = 0 t). Agregado con el lote ya en curso y antes de ver resultados: (b) solo la ronda 2, 3 contra 3, porque la ronda 1 fue la que motivó repetir.
+- **[ejecutado]** VM B, f9598a1, worktree `/home/Vito/tds-umbral`, plan `/home/Vito/plan_umbral_sensibilidad2_vmB.json` (fuera del repo; copia en los archivos del proyecto), 6 corridas alternadas, 18:40-19:53 UTC, ~12 min cada una. Las 6 son válidas (negociación completa, 0 solapes, umbral con origen "propiedad"). Lote de la ronda 1 movido a `corridas/_lote_gemini_ronda1_sens`. Paquete: `resultados_gemini/umbral_sensibilidad/ronda2/lote_gemini_tds-marl-vm-b_20261219T195300Z.tgz` (SHA-256 OK).
+
+| Corrida | Umbral (ms) | t | Ciclos | DISCONFIRM / negociaciones | Con ganador | pct_disconfirm por tramo |
+|---|---:|---:|---:|---:|---:|---|
+| sensu0r3 | 0 | 27 025 | 92 | 13 / 1599 | 92 | 2,4 / 0 / 0 |
+| sensu0r4 | 0 | 25 452 | 85 | 13 / 1494 | 87 | 2,6 / 0 / 0 |
+| sensu0r5 | 0 | 26 952 | 90 | 12 / 1518 | 92 | 2,4 / 0 / 0 |
+| sensu600000r3 | 600 000 | 27 325 | 92 | 7 / 1485 | 94 | 1,4 / 0 / 0 |
+| sensu600000r4 | 600 000 | 26 052 | 88 | 8 / 1497 | 90 | 1,6 / 0 / 0 |
+| sensu600000r5 | 600 000 | 28 971 | 97 | 11 / 1496 | 99 | 2,2 / 0 / 0 |
+
+| Medida | Comparación | U (umbral 0) | p | Media 0 / 600 000 |
+|---|---|---:|---:|---|
+| Toneladas | (a) 5 contra 5 | 13 | 0,984 | 26 681 / 26 590 |
+| Toneladas | (b) ronda 2, 3 contra 3 | 2 | 0,400 | 26 476 / 27 449 |
+| DISCONFIRM | (a) 5 contra 5 | 21 | 0,087 | 11,8 / 9,4 |
+| DISCONFIRM | (b) ronda 2, 3 contra 3 | 9 | 0,100 | 12,7 / 8,7 |
+
+- **[ejecutado]** Las p se calcularon por enumeración exacta (252 y 20 permutaciones, con empates) y se verificaron por separado.
+- **[ejecutado]** La diferencia de la ronda 1 (0 > 600 000) **no se repitió**: en la ronda 2 se invirtió. Con 5 por valor, las medias quedan casi iguales (p = 0,98). La "señal" de la entrada anterior era compatible con ruido.
+- **[ejecutado]** Con 600 000 no hay más DISCONFIRM, sino algo menos y sin significancia. Es coherente con lo leído en el código (`ShovelAgent.java:1052`, `:1069-1074`; `TruckAgent.java:477`): con inactividad 0, la condición se cumple con cualquier umbral.
+- **Conclusión (pequeño):** no hay evidencia de que UMBRAL_CONFIRMACION_MS cambie el plan, y Gemini repite el valor vigente en 26 de 33 llamadas offline. Como palanca para el LLM, el umbral no aporta en este escenario. **Límites:** con 5 corridas por valor solo se detectan diferencias grandes, así que no se demuestra que el efecto sea cero. No se probó en mediano ni grande. La inactividad por REQUEST no está registrada.
