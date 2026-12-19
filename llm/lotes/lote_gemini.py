@@ -88,6 +88,7 @@ REPO = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(REPO))
 from llm import cliente_llm as cll  # noqa: E402
 from llm import pipeline_p1 as p1  # noqa: E402
+from llm import pipeline_p1_umbral as pu  # noqa: E402
 from llm import pipeline_p2 as p2  # noqa: E402
 from llm import pipeline_p3 as p3  # noqa: E402
 from llm import pipelines as pl  # noqa: E402
@@ -111,7 +112,7 @@ def fijar_lote(carpeta):
 fijar_lote(REPO / "corridas" / "_lote_gemini")
 FABRICA_CLIENTE = None     # None = Gemini real (cliente_llm.cliente_gemini_de_config); las pruebas ponen uno falso
 LANZADOR_EXTRA = {}        # opciones extra de LanzadorJadeVivo (las pruebas: puertos, compilar, intervalos)
-PREFIJO = {"base": "gbase", "P1": "p1", "P2": "p2", "P3": "p3"}
+PREFIJO = {"base": "gbase", "P1": "p1", "P2": "p2", "P3": "p3", "P1U": "p1u"}
 RONDA = {}                 # paso -> ronda del plan (opcional; solo se anota)
 PLAN_VM = {"vm": None}     # "vm" del plan: la VM en que debe correr (G2: el lote real se reparte en dos VMs)
 
@@ -121,24 +122,26 @@ def nombre_vm():
     return socket.gethostname().split(".")[0]
 MODELO = "gemini-3.5-flash-lite"
 RAMA_ESPERADA = "llm-fase2"   # Fase 3 (17-12): antes "llm-gemini" (G0-G4)
+RAMAS_ESPERADAS = (RAMA_ESPERADA, "llm-umbral")   # llm-umbral (19-12): paso P1U, el LLM recomienda el umbral
 COMMIT_JAVA_BASE_P2 = "3fe90b9"
 ESPERADO_CFG = {"tope_negociacion_min": None, "usar_plan_inicial_fijo": False, "metodo_rescheduling": "NINGUNO",
                 "git_sucio": False}
 LLM_FIJO = {"proveedor": "gemini", "modelo": MODELO, "ubicacion": "global", "thinking_level": "minimal"}
-MODULO = {"P1": p1, "P2": p2, "P3": p3}
+MODULO = {"P1": p1, "P2": p2, "P3": p3, "P1U": pu}
 N_ESPERADO = {"pequeno": 40, "mediano": 150, "grande": 400}
 FALLA = {"P1": {"inicial_fallida", "llm_fallida", "configuracion_no_verificada"},
          "P2": {"fallida", "cambio_no_confirmado", "configuracion_no_verificada", "puertos_ocupados", "interrumpido",
                 "sin_disparo"},
          "P3": {"inicial_fallida", "reinicio_fallida", "configuracion_no_verificada", "puertos_ocupados",
                 "interrumpido", "sin_disparo"}}
+FALLA["P1U"] = FALLA["P1"]
 COLUMNAS_REGISTRO = ["paso", "vm", "pipeline", "escenario", "caso", "categoria", "llm_modelo", "llm_plantilla_version",
                      "semilla", "deadline_inicial_ms", "n_disparo", "llm_recomendacion", "llm_deadline_aplicado_ms",
                      "llm_origen_deadline", "llm_uso_respaldo", "llm_motivo_respaldo", "llm_n_intentos",
                      "llm_latencia_ms", "llm_reintentos_api", "llm_reintentos_api_espera_s", "disparo_s",
                      "disparo_n_vistas", "cambio_confirmado", "hubo_reinicio", "descartado_s",
                      "descartado_hasta_relanzar_s", "descartado_negociaciones", "deadline_final_ms", "etiqueta",
-                     "toneladas", "solapes", "valida", "caso_min", "carpeta_pipeline"]
+                     "toneladas", "solapes", "valida", "caso_min", "carpeta_pipeline", "umbral_final_ms"]
 
 estado = {}
 
@@ -222,6 +225,8 @@ def leer_plan(ruta):
             try:
                 if pid == "P1":
                     p1.validar_config_p1(conf)
+                elif pid == "P1U":
+                    pu.validar_config(conf)
                 elif pid == "P2":
                     p2.validar_config_p2(conf)
                 else:
@@ -229,7 +234,7 @@ def leer_plan(ruta):
             except ValueError as e:
                 errores.append("paso %s: %s" % (nom, e))
         else:
-            errores.append("paso %s: pipeline %r desconocido (base, P1, P2, P3)" % (nom, pid))
+            errores.append("paso %s: pipeline %r desconocido (base, P1, P2, P3, P1U)" % (nom, pid))
         pasos.append((nom, pid, conf))
     if not pasos:
         errores.append("el plan no tiene pasos")
@@ -286,6 +291,12 @@ def escribir_registro():
                 fila.update(etiqueta=f.get("etiqueta_llm"), toneladas=f.get("toneladas_llm"),
                             solapes=f.get("solapes_llm"), valida=f.get("valida_llm"),
                             deadline_final_ms=f.get("llm_deadline_aplicado_ms"))
+            elif pid == "P1U":       # llm_* son del umbral; el deadline no cambia
+                fila.update(etiqueta=f.get("etiqueta_llm"), toneladas=f.get("toneladas_llm"),
+                            solapes=f.get("solapes_llm"), valida=f.get("valida_llm"),
+                            deadline_inicial_ms=f.get("deadline_fijo_ms"), deadline_final_ms=f.get("deadline_fijo_ms"),
+                            llm_deadline_aplicado_ms=None, llm_origen_deadline=None,
+                            umbral_final_ms=f.get("llm_umbral_aplicado_ms"))
             elif pid == "P3":
                 fila.update(etiqueta=f.get("etiqueta_final"), toneladas=f.get("toneladas_final"),
                             solapes=f.get("solapes_final"), valida=f.get("valida_final"),
@@ -605,7 +616,7 @@ def ejecutar(paso, pid, config, lanzador):
     if pid == "base":
         return ejecutar_base(paso, config, lanzador)
     conf = dict(config, salida=str(LOTE / paso), tiempo_maximo_por_corrida_min=tiempo_maximo(pid))
-    funcion = {"P1": p1.ejecutar_p1, "P2": p2.ejecutar_p2, "P3": p3.ejecutar_p3}[pid]
+    funcion = {"P1": p1.ejecutar_p1, "P2": p2.ejecutar_p2, "P3": p3.ejecutar_p3, "P1U": pu.ejecutar_p1u}[pid]
     return funcion(conf, lanzador=lanzador, fabrica_cliente=FABRICA_CLIENTE, avisar=avisar)
 
 
@@ -700,8 +711,12 @@ def resumen_llm(carpeta):
     problemas = [] if llamadas else ["el LLM no respondio en este caso (sin llamadas registradas)"]
     for ll in llamadas:
         v = ll.get("llm_deadline_aplicado_ms")
-        if isinstance(v, bool) or not isinstance(v, int) or not cll.MINIMO_MS <= v <= cll.TECHO_MS:
-            problemas.append("deadline aplicado %r fuera de [%d, %d]" % (v, cll.MINIMO_MS, cll.TECHO_MS))
+        if ll.get("llm_parametro") == cll.CLAVE_UMBRAL:      # P1U: el campo guarda el umbral
+            lo, hi, que = pu.MINIMO_UMBRAL_MS, pu.TECHO_UMBRAL_MS, "umbral"
+        else:
+            lo, hi, que = cll.MINIMO_MS, cll.TECHO_MS, "deadline"
+        if isinstance(v, bool) or not isinstance(v, int) or not lo <= v <= hi:
+            problemas.append("%s aplicado %r fuera de [%d, %d]" % (que, v, lo, hi))
     junta = lambda k: "|".join("" if ll.get(k) is None else str(ll.get(k)) for ll in llamadas)   # noqa: E731
     return {"n": len(llamadas), "recomendado": junta("llm_recomendacion"), "aplicado": junta("llm_deadline_aplicado_ms"),
             "respaldo": junta("llm_uso_respaldo"), "origen": junta("llm_origen_deadline"),
@@ -769,8 +784,8 @@ PLANTILLAS_ESPERADAS = ["final_sin_pista", "final_sin_pista_miradas", "final_sin
 def comprobar_previo():
     prob = []
     commit = git("rev-parse", "HEAD")
-    if git("branch", "--show-current") != RAMA_ESPERADA:
-        prob.append("la rama no es %s" % RAMA_ESPERADA)
+    if git("branch", "--show-current") not in RAMAS_ESPERADAS:
+        prob.append("la rama no es %s" % " ni ".join(RAMAS_ESPERADAS))
     if git("status", "--porcelain"):
         prob.append("el arbol tiene cambios sin commit")
     if git("diff", "--name-only", COMMIT_JAVA_BASE_P2, "HEAD", "--", "src"):
@@ -786,6 +801,10 @@ def comprobar_previo():
     if vigentes != PLANTILLAS_ESPERADAS:
         prob.append("plantillas vigentes %s, no %s" % (vigentes, PLANTILLAS_ESPERADAS))
     version = "%s (P1), %s (P2 y P3) y %s (primera consulta)" % tuple(vigentes)
+    v_umbral = cll.leer_version_plantilla(str(REPO / pu.PLANTILLA_UMBRAL))
+    if v_umbral != "umbral_v1":
+        prob.append("plantilla del umbral %s, no umbral_v1" % v_umbral)
+    version += "; %s (P1U)" % v_umbral
     if not os.environ.get("GOOGLE_CLOUD_PROJECT"):
         prob.append("falta la variable GOOGLE_CLOUD_PROJECT")
     if not os.environ.get("DISPLAY"):
@@ -825,6 +844,10 @@ def documentar_maquina(commit):
 
 
 def describir(conf, pid):
+    if pid == "P1U":
+        return "%-7s deadline fijo %s, umbral %s -> LLM, etiquetas %s_*" % (
+            conf["escenario"], conf.get("deadline_fijo", pu.DEFECTOS["deadline_fijo"]),
+            conf.get("umbral_inicial", pu.UMBRAL_CODIGO_MS), prefijo_caso(pid, conf))
     n = MODULO[pid].N_POR_ESCENARIO.get(conf["escenario"]) if pid in ("P2", "P3") else None
     n = conf.get("n_disparo", n)
     return "%-7s deadline %s%s, etiquetas %s_*" % (conf["escenario"], conf.get("deadline_ms", conf.get(

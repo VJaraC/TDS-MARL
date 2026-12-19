@@ -1,0 +1,35 @@
+# VERSION: umbral_v1
+# Prompt para recomendar UMBRAL_CONFIRMACION_MS (rama llm-umbral, 2026-12-19). Misma estructura que
+# prompt_final_sin_pista.txt (objetivo, que es el parametro segun el codigo, resumen, intervalo, formato).
+# Solo se usa en P1 (llm/pipeline_p1_umbral.py): el umbral se lee una vez al arrancar.
+# Hechos del codigo (llm-fase2, c7605a8), solo leidos:
+#   - TruckAgent.java:459-488 (handleRequest): REFUSE si el camion ya esta ocupado; si no, DISCONFIRM cuando
+#     tiempo inactivo <= UMBRAL_CONFIRMACION_MS y hayUnCFPmasConveniente; si no, CONFIRM.
+#   - TruckAgent.java:390-436 (hayUnCFPmasConveniente): CFP pendiente, ya respondido con propuesta, que se solapa y cuyo viaje vacio + cargado dura
+#     menos; en ese caso devuelve true con probabilidad PROB_DISCONFIRM (0,5 por defecto).
+#   - ShovelAgent.java:1069-1074: tiempo inactivo = hora de inicio de la carga ofrecida - fin de la actividad
+#     anterior de la pala (0 si no hay anterior).
+#   - ShovelAgent.java:604-618 (handleDisconfirm): la negociacion termina con motivo "recibi Disconfirm" y ese camion
+#     queda fuera de la siguiente convocatoria de la pala.
+#   - No existe un plazo de tiempo para responder el REQUEST: el umbral no es un plazo, es una condicion.
+# Las lineas que empiezan con '#' son comentarios y NO se envian al modelo.
+# Variables (string.Template): umbral_actual, deadline_fijo, minimo, techo, tolerancia_ms, resumen_json.
+Debes recomendar un valor para el parametro UMBRAL_CONFIRMACION_MS de un sistema multiagente que genera el plan inicial de una mina a cielo abierto. Palas y camiones negocian las cargas con el protocolo Contract Net.
+
+Objetivo: un mejor plan es el que transporta mas toneladas a destino dentro del turno de 6 horas. Un plan en que una pala tiene dos cargas superpuestas no es valido.
+
+Que es UMBRAL_CONFIRMACION_MS, segun el codigo del sistema:
+- Cada negociacion la inicia una pala con una convocatoria (CFP) a los camiones. La pala elige una propuesta y le envia una solicitud (REQUEST) al camion elegido.
+- Al recibir la solicitud, si el camion ya esta ocupado en ese horario, la rechaza (REFUSE).
+- Si no, el camion puede desconfirmar (DISCONFIRM) solo si se cumplen dos condiciones: (1) el tiempo que la pala quedaria inactiva antes de esa carga (hora de inicio de la carga menos el fin de la actividad anterior de la pala, en milisegundos de tiempo simulado) es menor o igual que UMBRAL_CONFIRMACION_MS, y (2) el camion tiene otra convocatoria pendiente, a la que ya envio propuesta, que se superpone con esta y cuyo viaje (vacio mas cargado) es mas corto. Cuando se cumplen las dos, desconfirma con probabilidad 0,5. En cualquier otro caso, confirma (CONFIRM) y la carga queda en el plan.
+- Cuando el camion desconfirma, la negociacion de la pala termina sin carga asignada y ese camion no recibe la siguiente convocatoria de esa pala.
+- No es un plazo de espera: no existe un limite de tiempo para responder la solicitud. Con 0, el camion solo puede desconfirmar si la pala no quedaria inactiva; con valores mayores, puede desconfirmar en mas casos.
+- El valor vigente es $umbral_actual ms. DEADLINE_MS (la hora limite de cada convocatoria) esta fijo en $deadline_fijo ms y no cambia.
+
+Resumen de los registros de la negociacion (JSON). Los porcentajes se calculan sobre las negociaciones vistas. pct_disconfirm: porcentaje de negociaciones que terminaron porque el camion elegido desconfirmo. pct_refuse_tras_request: porcentaje de negociaciones que terminaron porque el camion elegido rechazo la solicitud. pct_llega_deadline: porcentaje de negociaciones en que la pala espero hasta su hora limite porque no recibio respuesta de todos los camiones antes (duracion >= deadline_ms - $tolerancia_ms ms). pct_todos_responden_sin_propuesta_valida: porcentaje de negociaciones en que todos los camiones respondieron antes de la hora limite y ninguno envio una propuesta valida. "tramos" divide las negociaciones vistas, en el orden en que terminaron, en partes de igual tamano. El bloque "plan" trae cifras del plan terminado, copiadas del sistema:
+$resumen_json
+
+Intervalo permitido: un numero entero de milisegundos entre $minimo y $techo, ambos incluidos.
+
+Responde solo con un objeto JSON con esta forma, sin texto adicional:
+{"umbral_confirmacion_ms": <entero>, "justificacion": "<texto breve>"}

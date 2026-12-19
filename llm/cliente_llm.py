@@ -129,6 +129,23 @@ ESQUEMA_PRIMERA = {
 }
 ESQUEMAS = {None: ESQUEMA_RESPUESTA, PRIMERA: ESQUEMA_PRIMERA, SIGUIENTE: ESQUEMA_SIGUIENTE}
 
+# Parametro que recomienda el LLM (rama llm-umbral, 2026-12-19). Por defecto DEADLINE_MS: todo queda igual que antes.
+# Con UMBRAL_CONFIRMACION_MS (-Dtds.umbralConfirmacionMs, TruckAgent.java:477) solo hay P1 (sin miradas): el
+# umbral se lee una vez al arrancar (ParametrosConfiguracion.java:13) y no se puede cambiar en vivo sin tocar Java.
+CLAVE_DEADLINE = "deadline_ms"
+CLAVE_UMBRAL = "umbral_confirmacion_ms"
+CLAVES_PARAMETRO = (CLAVE_DEADLINE, CLAVE_UMBRAL)
+
+
+def esquema_de(clave, mirada=None):
+    """Esquema JSON de la respuesta. Con DEADLINE_MS, el de siempre (ESQUEMAS)."""
+    if clave == CLAVE_DEADLINE:
+        return ESQUEMAS[mirada]
+    if mirada is not None:
+        raise ValueError("con %s no hay miradas (solo P1)" % clave)
+    return {"type": "object", "properties": {clave: {"type": "integer"}, "justificacion": {"type": "string"}},
+            "required": [clave, "justificacion"]}
+
 # Codigos de error de un intento.
 JSON_INVALIDO = "json_invalido"
 FORMATO_INVALIDO = "formato_invalido"
@@ -205,23 +222,24 @@ def leer_plantilla(ruta):
     return "\n".join(lineas).strip("\n") + "\n"
 
 
-def validar(texto, techo_ms=TECHO_MS, minimo_ms=MINIMO_MS):
-    """Respuesta cruda del modelo -> (deadline_ms o None, justificacion, codigo_error o None, motivo)."""
+def validar(texto, techo_ms=TECHO_MS, minimo_ms=MINIMO_MS, clave=CLAVE_DEADLINE):
+    """Respuesta cruda del modelo -> (valor de `clave` o None, justificacion, codigo_error o None, motivo).
+    clave: deadline_ms (defecto) o umbral_confirmacion_ms (rama llm-umbral)."""
     try:
         datos = json.loads(texto)
     except (ValueError, TypeError) as e:
         return None, None, JSON_INVALIDO, "la respuesta no es JSON valido (%s)" % e
-    if not isinstance(datos, dict) or "deadline_ms" not in datos:
-        return None, None, FORMATO_INVALIDO, 'la respuesta no es un objeto JSON con la clave "deadline_ms"'
-    v = datos["deadline_ms"]
+    if not isinstance(datos, dict) or clave not in datos:
+        return None, None, FORMATO_INVALIDO, 'la respuesta no es un objeto JSON con la clave "%s"' % clave
+    v = datos[clave]
     just = datos.get("justificacion")
     just = just if isinstance(just, str) else (None if just is None else json.dumps(just, ensure_ascii=False))
     if isinstance(v, bool) or not isinstance(v, int):
-        return None, just, NO_ENTERO, "deadline_ms debe ser un numero entero de milisegundos (se recibio %r)" % (v,)
+        return None, just, NO_ENTERO, "%s debe ser un numero entero de milisegundos (se recibio %r)" % (clave, v)
     if v < minimo_ms:
-        return v, just, BAJO_MINIMO, "deadline_ms = %d esta bajo el minimo permitido (%d ms)" % (v, minimo_ms)
+        return v, just, BAJO_MINIMO, "%s = %d esta bajo el minimo permitido (%d ms)" % (clave, v, minimo_ms)
     if v > techo_ms:
-        return v, just, SOBRE_TECHO, "deadline_ms = %d esta sobre el maximo permitido (%d ms)" % (v, techo_ms)
+        return v, just, SOBRE_TECHO, "%s = %d esta sobre el maximo permitido (%d ms)" % (clave, v, techo_ms)
     return v, just, None, None
 
 
@@ -368,9 +386,16 @@ class ClienteLLM:
                  timeout_s=120.0, ruta_registro=None, pid_java=None, medir_costo=True,
                  intervalo_muestreo_s=0.2, linea_base_s=1.0, comando_gpu=mc.AUTO, modulo_psutil=mc.AUTO,
                  plantilla=PLANTILLA, plantilla_reintento=PLANTILLA_REINTENTO, tolerancia_ms=rl.TOLERANCIA_MS,
-                 plantilla_primera=PLANTILLA_PRIMERA):
-        if not isinstance(techo_ms, int) or techo_ms < MINIMO_MS:
-            raise ValueError("techo_ms debe ser un entero >= %d" % MINIMO_MS)
+                 plantilla_primera=PLANTILLA_PRIMERA, clave=CLAVE_DEADLINE, minimo_ms=MINIMO_MS):
+        if clave not in CLAVES_PARAMETRO:
+            raise ValueError("clave debe ser una de %s" % (CLAVES_PARAMETRO,))
+        if isinstance(minimo_ms, bool) or not isinstance(minimo_ms, int) or minimo_ms < 0:
+            raise ValueError("minimo_ms debe ser un entero >= 0")
+        if clave == CLAVE_DEADLINE and minimo_ms != MINIMO_MS:
+            raise ValueError("con deadline_ms el minimo es fijo (%d)" % MINIMO_MS)
+        if not isinstance(techo_ms, int) or techo_ms < minimo_ms:
+            raise ValueError("techo_ms debe ser un entero >= %d" % minimo_ms)
+        self.clave, self.minimo_ms = clave, minimo_ms
         if not isinstance(intentos, int) or intentos < 1:
             raise ValueError("intentos debe ser un entero >= 1")
         if isinstance(tolerancia_ms, bool) or not isinstance(tolerancia_ms, int) or tolerancia_ms < 0:
@@ -459,7 +484,7 @@ class ClienteLLM:
     def armar_prompt(self, resumen, deadline_actual):
         texto = self.texto_primera if self.mirada == PRIMERA else self.texto_plantilla
         return string.Template(texto).substitute(
-            deadline_actual=deadline_actual, minimo=MINIMO_MS, techo=self.techo_ms,
+            deadline_actual=deadline_actual, minimo=self.minimo_ms, techo=self.techo_ms,
             tolerancia_ms=self.tolerancia_ms, minimo_mirada=MINIMO_MIRADA, resumen_json=rl.serializar(resumen),
             **self.variables)
 
@@ -485,6 +510,8 @@ class ClienteLLM:
         registros_csv, datos_json; las arma llm/miradas.py)."""
         if mirada not in ESQUEMAS:
             raise ValueError("mirada debe ser None, %r o %r" % (PRIMERA, SIGUIENTE))
+        if mirada is not None and self.clave != CLAVE_DEADLINE:
+            raise ValueError("con %s no hay miradas (solo P1)" % self.clave)
         if mirada is not None and (isinstance(respaldo_mirada, bool) or not isinstance(respaldo_mirada, int)
                                    or respaldo_mirada < MINIMO_MIRADA):
             raise ValueError("respaldo_mirada debe ser un entero >= %d" % MINIMO_MIRADA)
@@ -512,7 +539,7 @@ class ClienteLLM:
                 intento["respuesta_cruda"] = texto
                 intento["ollama"] = self._metricas(completa)
                 if mirada is None:
-                    valor, just, error, motivo = validar(texto, self.techo_ms)
+                    valor, just, error, motivo = validar(texto, self.techo_ms, self.minimo_ms, self.clave)
                 else:
                     valor, intento["volver_a_mirar_en"], just, error, motivo = validar_mirada(
                         texto, mirada, self.techo_ms)
@@ -555,7 +582,7 @@ class ClienteLLM:
         costo = None if diferir_cierre else self._costo(medicion)
 
         avisos = list(info.get("avisos", [])) + self.avisos_de_configuracion()
-        if recomendado is not None and recomendado > AVISO_RESERVA_MS:
+        if self.clave == CLAVE_DEADLINE and recomendado is not None and recomendado > AVISO_RESERVA_MS:
             avisos.append("deadline_ms = %d supera 8000 ms: la reserva provisoria de descarga dura 8 s fijos "
                           "(ReservasDescarga.java:29)" % recomendado)
         if aceptada and justificacion is None:
@@ -576,14 +603,14 @@ class ClienteLLM:
             "llm_recomendacion": recomendado,
             # la primera consulta no decide el deadline: se conserva el vigente, aunque falle
             "llm_deadline_aplicado_ms": deadline_actual if mirada == PRIMERA
-            else deadline_de_respaldo(deadline_actual, self.techo_ms) if respaldo else recomendado,
+            else self.valor_de_respaldo(deadline_actual) if respaldo else recomendado,
             "llm_origen_deadline": None if mirada == PRIMERA else ORIGEN_RESPALDO if respaldo else ORIGEN_LLM,
             "llm_justificacion": justificacion,
             "llm_uso_respaldo": respaldo,
             "llm_motivo_respaldo": None if not respaldo else "los %d intentos fallaron: %s" % (
                 len(intentos), "; ".join("%d) %s" % (i["n"], i["motivo"]) for i in intentos)),
             "llm_avisos": avisos,
-            "llm_limites": {"minimo_ms": MINIMO_MS, "techo_ms": self.techo_ms, "tolerancia_ms": self.tolerancia_ms,
+            "llm_limites": {"minimo_ms": self.minimo_ms, "techo_ms": self.techo_ms, "tolerancia_ms": self.tolerancia_ms,
                             "tope_negociacion_min": self.tope_negociacion_min},
             "llm_latencia_ms": latencia_ms,
             "llm_n_intentos": len(intentos),
@@ -606,6 +633,10 @@ class ClienteLLM:
             "marcas_tiempo": marcas,
             "contexto": contexto or {},
         }
+        if self.clave != CLAVE_DEADLINE:
+            # los campos llm_deadline_* guardan el valor del parametro recomendado (el nombre se conserva para
+            # reutilizar el registro y las tablas); llm_parametro dice cual es
+            resultado["llm_parametro"] = self.clave
         if mirada is not None:
             resultado.update(llm_mirada=mirada, llm_volver_a_mirar_en=volver,
                              llm_volver_a_mirar_aplicado=respaldo_mirada if respaldo else volver)
@@ -619,6 +650,16 @@ class ClienteLLM:
         if self.registro is not None:
             self.registro.agregar(resultado)
         return resultado
+
+    def valor_de_respaldo(self, actual):
+        """Valor que se aplica si todos los intentos fallan. DEADLINE_MS: deadline_de_respaldo. Otro parametro:
+        se mantiene el vigente (con el umbral, el defecto del codigo, 60000)."""
+        if self.clave == CLAVE_DEADLINE:
+            return deadline_de_respaldo(actual, self.techo_ms)
+        return actual
+
+    def esquema(self):
+        return esquema_de(self.clave, self.mirada)
 
     def _costo(self, medicion):
         costo = medicion.resultado()
@@ -673,7 +714,7 @@ class ClienteOllama(ClienteLLM):
         if self.num_ctx is not None:
             opciones["num_ctx"] = self.num_ctx
         c = {"model": self.modelo, "messages": [{"role": "user", "content": prompt}], "stream": False,
-             "format": ESQUEMAS[self.mirada], "options": opciones, "keep_alive": self.keep_alive}
+             "format": self.esquema(), "options": opciones, "keep_alive": self.keep_alive}
         if self.think is not None:
             c["think"] = self.think
         return c
@@ -858,7 +899,7 @@ class ClienteGemini(ClienteLLM):
 
     def configuracion(self):
         t = self._tipos
-        c = dict(response_mime_type="application/json", response_json_schema=ESQUEMAS[self.mirada],
+        c = dict(response_mime_type="application/json", response_json_schema=self.esquema(),
                  thinking_config=t.ThinkingConfig(thinking_level=self.thinking_level.upper()))
         if self.semilla is not None:
             c["seed"] = self.semilla
@@ -1007,7 +1048,8 @@ def cliente_gemini_de_config(cfg):
                          tope_negociacion_min=None, intentos=cfg["intentos"], timeout_s=cfg["timeout_s"],
                          ruta_registro=cfg.get("_ruta_registro"), medir_costo=cfg["medir_costo"],
                          plantilla=cfg.get("plantilla_ruta") or PLANTILLA,
-                         plantilla_primera=cfg.get("plantilla_primera_ruta") or PLANTILLA_PRIMERA)
+                         plantilla_primera=cfg.get("plantilla_primera_ruta") or PLANTILLA_PRIMERA,
+                         clave=cfg.get("clave_parametro", CLAVE_DEADLINE), minimo_ms=cfg.get("minimo_ms", MINIMO_MS))
 
 
 class LLMFalso(ClienteLLM):
@@ -1067,14 +1109,14 @@ class LLMFalso(ClienteLLM):
             if self.mirada == PRIMERA:
                 return json.dumps({"volver_a_mirar_en": m, "justificacion": just}), None
         if falla == BAJO_MINIMO:
-            v = MINIMO_MS - 1
+            v = self.minimo_ms - 1
         elif falla == SOBRE_TECHO:
             v = self.techo_ms + 1
         else:
             v = self.valor if self.funcion is None else self.funcion(resumen, deadline_actual)
         if self.mirada is not None:
             return json.dumps({"deadline_ms": v, "volver_a_mirar_en": m, "justificacion": just}), None
-        return json.dumps({"deadline_ms": v, "justificacion": just}), None
+        return json.dumps({self.clave: v, "justificacion": just}), None
 
     def _info_modelo(self):
         return {"llm_modelo": "falso:%s" % self.nombre, "llm_modelo_digest": None, "llm_modelo_detalles": None,

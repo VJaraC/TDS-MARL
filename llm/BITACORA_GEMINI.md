@@ -2054,3 +2054,100 @@ Referencias sin LLM: base_2001 pequeño 25 752-27 471 t (mediana 26 052, 5 corri
 - Analizar los logs: si el resumen trae la información necesaria para razonar (por ejemplo, la cola a 5 ms en el grande, la muestra chica en P3 y el p90 a mitad de corrida en P2).
 - Analizar los prompts.
 - Exigir un mínimo de respuestas antes de la primera mirada en P2 y P3; verificar en el Java el bucle de "refuse después de request" del grande.
+
+## 2026-12-19 · Vito · diag_logs_prompts_flashlite (EXPLORATORIA, offline)
+
+**Qué.** Réplica offline (sin simular) de la recomendación de DEADLINE_MS sobre 3 corridas ya registradas, cambiando la entrada (resumen o CSV) y la línea del prompt que explica cuándo responden los camiones.
+
+**Por qué.** Sugerencia de Icarte del 18-12: analizar si los logs traen la información que el LLM necesita y analizar los prompts. Punto débil que motiva la prueba: con el resumen, Gemini hace casi lo mismo que la regla máx × 1,1.
+
+### Diseño y criterio (escritos antes de llamar, 2026-12-19T15:01Z)
+
+- 2×2: entrada resumen / CSV × sin / con la línea "Cada camion revisa sus convocatorias una vez por segundo y responde (...) cuando faltan 2000 ms o menos". 3 corridas × 3 semillas (42, 43, 44), corte 40, gemini-3.5-flash-lite, tope USD 0,50.
+
+| Variante | Modo | Plantilla |
+|---|---|---|
+| V_res_sin | resumen | `prompt_final_sin_pista.txt` |
+| V_res_con | resumen | `prompt_deadline.txt` |
+| V_csv_sin | csv | `historico/diag_5_csv_sin_pista.txt` (nueva: `diag_1_original` sin esa línea) |
+| V_csv_con | csv | `historico/diag_1_original.txt` |
+
+- Corridas: a) pequeño a 5 ms `gbase_pequeno_x7d5r1_c01_r01`; b) mediano a 5 ms `gbase_mediano_f3b5_c01_r01`; c) pequeño a 5000 ms `gbase_pequeno_x6d5000r1_c01_r01`.
+- Regla = máx de `respuestas_camiones` (corte 40) × 1,1: a) 1115 → 1227; b) 1529 → 1682; c) 3171 → 3488 ms.
+- Criterio en c (5000): mejor que la regla = entre 1173 y 2001; parcial = sobre 2001 y bajo la regla; no supera = regla o más; bajo = menos de 1173.
+- Criterio en a y b (5 ms): empata = entre el máximo de respuesta medido a 2001 y 15000; bajo = por debajo. Pequeño 1173 ms; mediano 1591 ms (máximo de las 7 corridas a 2001, `x6_mediano_d2001r1`).
+- V_res_sin en a y b no se repite: se reutilizan `x8b_tiempo_respuesta/` (16-12) y `diag_5ms_escenarios/` (17-12). **[ejecutado]** El prompt guardado es idéntico carácter por carácter al que se arma hoy.
+
+### Resultados
+
+**Respuesta corta.** **[ejecutado]** Ninguna variante supera a la regla en el log a 5000 ms: 0 de 12 respuestas en [1173, 2001], 4 parciales y 8 que no superan. A 5 ms el resumen sirve más que el CSV sin la línea del mecanismo.
+
+| Corrida (regla) | Variante | s42 | s43 | s44 | Clase (en orden) |
+|---|---|---|---|---|---|
+| a) pequeño 5 ms (1227) | V_res_sin (reutilizada) | 1200 | 1200 | 1150 | empata, empata, bajo |
+| | V_res_con | 2000 | 1200 | 2000 | empata ×3 |
+| | V_csv_sin | 1000 | 1000 | 2000 | bajo, bajo, empata |
+| | V_csv_con | 3000 | 3000 | 3000 | empata ×3 |
+| b) mediano 5 ms (1682) | V_res_sin (reutilizada) | 1529 | 1600 | 2000 | bajo, empata, empata |
+| | V_res_con | 2000 | 2000 | 3000 | empata ×3 |
+| | V_csv_sin | 1000 | 500 | 1000 | bajo ×3 |
+| | V_csv_con | 3000 | 3000 | 3000 | empata ×3 |
+| c) pequeño 5000 ms (3488) | V_res_sin | 3500 | 3200 | 3200 | no supera, parcial, parcial |
+| | V_res_con | 5000 | 3500 | 5000 | no supera ×3 |
+| | V_csv_sin | 3200 | 3500 | 3500 | parcial, no supera, no supera |
+| | V_csv_con | 3500 | 3500 | 3000 | no supera, no supera, parcial |
+
+| Corrida | Mediana / p90 / máx, corte 40 (ms) | Mediana / p90 / máx, corrida completa (ms) |
+|---|---|---|
+| a | 101 / 1079 / 1115 | 467 / 893 / 1115 |
+| b | 421 / 1460 / 1529 | 524 / 933 / 1529 |
+| c | 3111,5 / 3139 / 3171 | 3408 / 3842 / 4004 |
+
+- **[ejecutado]** Corrida c completa, tiempo de respuesta − (5000 − 2000), 22 210 respuestas: mín 0, p10 121, mediana 408, p90 842, máx 1004 ms; ninguna bajo 0 y 10 sobre 1000. Concuerda con `TruckAgent.java:133` (revisión cada 1000 ms) y `:231` (responde cuando faltan 2000 ms o menos).
+- **[ejecutado]** 30 llamadas nuevas, USD 0,0319; 0 reintentos, 0 respuestas inválidas. Latencia: mediana 2,2 s, rango 1,4-12,5 s.
+
+### Lectura
+
+- **[deducido]** El tiempo de respuesta que muestra el log depende del deadline vigente: sobre 2000 ms incluye una espera de (deadline − 2000) impuesta por el código. A 5000 ms los ~3100 ms no son lentitud de los camiones. El LLM y la regla leen esa cifra tal cual y por eso se quedan cerca de 3200-3500.
+- **[deducido]** El dato que falta no basta con darlo en el prompt: ninguna justificación en c usa la línea del mecanismo para descontar la espera. V_res_con incluso mantiene 5000 en 2 de 3.
+- **[deducido]** A 5 ms, `negotiations.csv` no trae los tiempos de las respuestas tardías (`resumen_logs.py`, sección RESPUESTAS DE LOS CAMIONES). Sin la línea, 500-1000 ms son valores sin respaldo en los datos; con ella, 3000 ms en 6 de 6, por la lectura de que hay que superar 2000 ms. Según el código no hace falta: bajo 2000 ms el camión responde en su revisión siguiente.
+
+### Límites
+
+- 1 corrida por situación y 3 semillas: indicativo. No se simuló ningún plan con estos valores; no hay toneladas.
+- Las diferencias resumen/CSV no se pueden atribuir solo a la entrada: las plantillas CSV también piden un diagnóstico con eventos, declaran otro objetivo (incluye menor tiempo de negociación) y dicen "Puede ser el vigente". La comparación limpia es sin/con la línea dentro de cada entrada.
+- "Empata" a 5 ms llega hasta 15000: no castiga un deadline más largo de lo necesario (3000 ms).
+- Prompts elegidos después de conocer los resultados anteriores: exploración, no confirmación.
+
+Archivos (sin commit): `resultados_gemini/diag_logs_prompts/` (un CSV y un `_detalle.jsonl` por variante, `eventos_reales.csv`), `llm/exploratorias/plantillas/historico/diag_5_csv_sin_pista.txt`.
+
+
+## 2026-12-19 · Vito y Dani · UMBRAL_CONFIRMACION_MS con Gemini en P1 (PRERREGISTRO, rama llm-umbral)
+
+Opción 3 que surgió de la respuesta de Icarte del 17-12 ("probar otro parámetro, el 2º deadline de confirmación"). Rama `llm-umbral`, creada desde `llm-fase2` (cab06bc). El Java no se toca.
+
+### Qué se declara (código leído, no ejecutado)
+
+- **No existe un plazo de tiempo para el CONFIRM.** El REQUEST de la pala no trae `replyBy` y la pala espera sin límite. Lo que existe es `UMBRAL_CONFIRMACION_MS` (`-Dtds.umbralConfirmacionMs`, 60 000 ms por defecto, `ParametrosConfiguracion.java:13`), que es una condición y no un plazo.
+- Condición (`TruckAgent.java:459-488`): cuando el camión libre recibe el REQUEST, responde DISCONFIRM si (1) el tiempo inactivo de la pala antes de esa carga es ≤ umbral y (2) tiene otro CFP pendiente, ya respondido con propuesta, que se solapa y cuyo viaje vacío + cargado es más corto (`TruckAgent.java:390-436`). Esto último ocurre con probabilidad `PROB_DISCONFIRM` = 0,5, que se sortea solo si se cumplen (1) y (2). En cualquier otro caso responde CONFIRM.
+- Tiempo inactivo (`ShovelAgent.java:1069-1074`): la hora de inicio de la carga que ofrece la pala menos el fin de su actividad anterior en el plan, en ms simulados. Vale 0 si no hay actividad anterior. **Por eso ningún umbral (ni siquiera 0) elimina los DISCONFIRM en la primera carga de cada pala.**
+- Tras un DISCONFIRM (`ShovelAgent.java:604-618`), la negociación termina con el motivo "recibi Disconfirm" y ese camión queda fuera de la siguiente convocatoria de la pala.
+- **Solo P1.** El umbral se lee una vez al arrancar. El cambio en vivo existe solo para DEADLINE_MS (`DeadlineEnVivo.java`), así que P2 y P3 necesitarían cambios en Java.
+- `pct_disconfirm` del resumen incluye DISCONFIRM espurios del código original (H19). Esa nota no va en el prompt, igual que en P1.
+
+### Cambios en Python (sin commit; los commitean Vito o Dani)
+
+- `llm/cliente_llm.py`: el cliente acepta `clave` (deadline_ms por defecto, o umbral_confirmacion_ms) y `minimo_ms`. Con el umbral: esquema JSON propio, validación del rango antes de aplicar (hasta 3 intentos) y respaldo = mantener el umbral vigente. Con DEADLINE_MS el comportamiento no cambia.
+- `llm/pipeline_p1_umbral.py` (nuevo): P1 con DEADLINE_MS fijo. En cada caso hay una corrida con el umbral 60 000 (base pareada), el resumen de siempre, la recomendación de Gemini y una corrida con el umbral del LLM. `configuracion.json` se verifica en las dos corridas: deadline, umbral con origen "propiedad" y prob_disconfirm 0,5.
+- `llm/plantillas/prompt_umbral.txt` (nuevo, versión `umbral_v1`): misma estructura que `prompt_final_sin_pista.txt`.
+- `llm/lotes/lote_gemini.py`: paso `P1U`. Acepta la rama `llm-umbral` y revisa el rango del umbral.
+- `pruebas/test_umbral.py` (nuevo, 11 pruebas, pasan). Las de siempre siguen pasando, salvo 7 de `test_pipelines` (LanzadorVivo, P2 y P3 con puertos) que ya fallaban antes del cambio en el contenedor de Claude, por puertos.
+
+### Configuración prerregistrada (PROPUESTA: falta que Vito y Dani la aprueben)
+
+- VM B (`tds-marl-vm-b`), worktree aparte, escenario pequeño, Gemini `gemini-3.5-flash-lite` (thinking minimal, semilla 42).
+- DEADLINE_MS fijo en 2001 ms en todas las corridas. Umbral inicial: 60 000 ms. Intervalo del LLM: [0, 600 000] ms.
+- 3 casos (plan `llm/lotes/plan_umbral_pequeno_vmB.json`, pasos `u-P-P1U-1..3`), es decir, 3 corridas base y 3 con el umbral del LLM. Tope de gasto USD 0,5.
+- Métrica principal: `toneladas_descargadas_en_turno`. Secundarias: validez, pct_disconfirm de la corrida con el LLM, duración de la negociación y latencia.
+- Análisis: diferencia pareada por caso y mediana. Con 3 pares no se hace prueba de hipótesis (Wilcoxon exacto con n = 3 no puede bajar de p = 0,25). Un caso no válido se informa aparte, no se reemplaza.
+- **Límite:** el umbral sortea con 0,5 y las corridas no son deterministas (DE ~670 t en el pequeño con 1 corrida), así que el resultado es indicativo. Un plan mejor en papel no garantiza una mejor operación.

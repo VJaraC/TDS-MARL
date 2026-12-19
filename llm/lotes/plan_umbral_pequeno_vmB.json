@@ -1,0 +1,49 @@
+{
+ "_nota": "llm-umbral (19-12): P1 con UMBRAL_CONFIRMACION_MS, escenario PEQUENO, DEADLINE_MS fijo 2001. Cada paso: corrida con umbral 60000 (base pareada) -> Gemini recomienda el umbral en [0, 600000] -> corrida con ese umbral. 3 casos. Prerregistro en llm/BITACORA_GEMINI.md.",
+ "vm": "tds-marl-vm-b",
+ "costo_maximo_usd": 0.5,
+ "pasos": [
+  {
+   "paso": "u-P-P1U-1",
+   "ronda": 1,
+   "pipeline": "P1U",
+   "config": {
+    "escenario": "pequeno",
+    "deadline_fijo": 2001,
+    "umbral_inicial": 60000,
+    "minimo_umbral": 0,
+    "techo_umbral": 600000,
+    "repeticiones": 1,
+    "nombre": "umbral1"
+   }
+  },
+  {
+   "paso": "u-P-P1U-2",
+   "ronda": 1,
+   "pipeline": "P1U",
+   "config": {
+    "escenario": "pequeno",
+    "deadline_fijo": 2001,
+    "umbral_inicial": 60000,
+    "minimo_umbral": 0,
+    "techo_umbral": 600000,
+    "repeticiones": 1,
+    "nombre": "umbral2"
+   }
+  },
+  {
+   "paso": "u-P-P1U-3",
+   "ronda": 1,
+   "pipeline": "P1U",
+   "config": {
+    "escenario": "pequeno",
+    "deadline_fijo": 2001,
+    "umbral_inicial": 60000,
+    "minimo_umbral": 0,
+    "techo_umbral": 600000,
+    "repeticiones": 1,
+    "nombre": "umbral3"
+   }
+  }
+ ]
+}

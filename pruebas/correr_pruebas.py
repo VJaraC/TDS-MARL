@@ -46,7 +46,7 @@ def main():
     sys.path.insert(0, str(REPO))
     ok = True
     for n, modulo in enumerate(("test_estadisticas", "test_correr_lote", "test_interfaz", "test_llm",
-                                      "test_pipelines", "test_fase2", "test_regresion_resumen"), 2):
+                                      "test_pipelines", "test_fase2", "test_regresion_resumen", "test_umbral"), 2):
         print("\n=== %d. %s ===" % (n, modulo), flush=True)
         if n >= 5 and not (REPO / "pruebas" / (modulo + ".py")).exists():
             # El release (empaquetar_release.py) no incluye llm/ ni sus pruebas.
