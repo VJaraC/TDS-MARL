@@ -2080,3 +2080,49 @@ Referencias sin LLM: base_2001 pequeño 25 752-27 471 t (mediana 26 052, 5 corri
 - **Resumen:** 5 réplicas: media 1648 t, mediana 2019, DE 1345. Con f3-G-base5 del 17-12 (1273 t), n = 6: media 1585, mediana 1646, DE 1213, mín.–máx. 0–3446.
 - **Mann-Whitney U exacto bilateral** (scipy, `mw_base5_grande.py` de esta carpeta, recalculado en el contenedor) contra P2 y P3 grande de las réplicas nocturnas (n = 6 cada uno): p = 0,0022 con la base n = 6; p = 0,0043 con solo las 5 réplicas; 0,0095 si se excluye rb1 (dato de la sesión del PC, no recalculado). Los grupos no se solapan: el máximo de la base es 3446 t y el mínimo de P3 es 126 506 t.
 - **Límite:** esto muestra que salir de 5 ms mejora el plan. No muestra que Gemini supere a la regla máx×1,1 ni a 2001 ms; base_2001_grande sigue con 1 corrida (159 969 t). P1 grande no tiene réplicas (bucle).
+
+## 2026-12-19 · Réplicas de base_2001_grande (TERMINADO: 5 corridas, 4 válidas y 1 en bucle)
+
+**Respuesta corta.** **[ejecutado]** En el grande, 2001 ms fijo sin LLM da 165 985, 167 834, 166 861 y 172 561 t; rc4 no terminó (bucle) y cuenta como 0 t. Con f3-G-base2001 del 17-12 (159 969 t), la media de las 5 válidas es 166 642 t, casi igual a la de P2 (166 528 t). No hay evidencia de que P2 supere a 2001 ms: p = 0,94 (prerregistrado) y p = 0,54 (solo válidas).
+
+- **Corrección:** hasta ahora P2 y P3 del grande se comparaban con una sola corrida de base_2001 (159 969 t), que resultó ser la más baja de las válidas. La aparente ventaja de P2 no se sostiene.
+- **[ejecutado]** rc1 a rc4: lanzadas en la VM A (`tds-marl-vm`) desde el PC de Dani a las 18:58:44 UTC, plan `/home/Vito/plan_replicas_base2001_grande_vmA.json`. rc5: lote nuevo a las 22:00:55 UTC, plan `/home/Vito/plan_replicas_base2001_grande_rc5_vmA.json`, cerrado a las 22:14:14 con código 0. Usuario Vito, worktree `/home/Vito/tds-fase3`, `c7605a8`, árbol limpio. Configuración igual a f3-G-base2001; solo cambia `nombre`. `--simular` sin problemas en los dos. No usa Gemini.
+- **Decisión de Vito (21:55 UTC):** cortar rc4 y lanzar rc5 aparte. No hizo falta cortarla: el seguro de 120 min ya la había detenido a las 21:38:24 UTC (lote con código 2). No se usó `--retomar`, porque repetiría rc4 y reemplazaría una falla real.
+- **Regla fijada antes de ver los datos:** Mann-Whitney exacto bilateral de P2 y P3 contra base_2001 con n = 6; no válidas = 0 t.
+
+| Caso | Válida | Toneladas | Camiones con trabajo | Solapes | Negociación (s) | N.º negociaciones | % cierres por deadline | Respuestas: mediana / p90 / máx (ms) | % tras el cierre |
+|---|---|---|---|---|---|---|---|---|---|
+| rc1 | sí | 165 985 | 91/105 | 0 | 793,7 | 4512 | 0,1 | 515 / 902 / 1899 | 0 |
+| rc2 | sí | 167 834 | 91/105 | 0 | 769,7 | 4402 | 0,1 | 521 / 902 / 1925 | 0 |
+| rc3 | sí | 166 861 | 91/105 | 0 | 777,7 | 4408 | 0,1 | 508 / 896 / 2021 | 0 |
+| rc4 | no (colgada, sin plan) | 0 | – | – | 7196,9 (cortada) | 10 882 | 0,0 | – | – |
+| rc5 | sí | 172 561 | 91/105 | 0 | 781,7 | 4570 | 0,1 | 512 / 903 / 1942 | 0 |
+
+- Fuentes: `registro_casos.csv`, `resumen_plan.json` y `resumen_logs --mensajes`; rc4, de los CSV crudos. Toneladas y solapes coinciden entre fuentes en las 4 válidas.
+
+| Base_2001 grande | n | Media | Mediana | DE | Mín.–máx. | p contra P2 | p contra P3 |
+|---|---|---|---|---|---|---|---|
+| Prerregistrado (rc4 = 0 t) | 6 | 138 868 | 166 423 | 68 151 | 0–172 561 | 0,937 | 0,093 |
+| Solo válidas | 5 | 166 642 | 166 861 | 4513 | 159 969–172 561 | 0,537 | 0,009 |
+
+- P2 y P3 son las 6 réplicas nocturnas de cada uno (2 VMs). Test por enumeración completa (`analizar_base2001_grande.py`), comprobado contra el p = 0,0022 ya publicado de base 5 ms.
+- **P3:** queda por debajo de base_2001 (144 864 contra 166 642 t). La diferencia es clara solo entre planes válidos; con rc4 = 0 no llega a 0,05.
+
+### El bucle de rc4
+
+- **[ejecutado]** Último slot asignado a las 19:50:01 UTC (a los ~11,6 min): 13 de 15 palas terminadas, 91 camiones, 2328 slots, 582 negociaciones con ganador. Desde ahí, PA07 (oferta 1:36:28) y PA14 (1:36:47) repitieron la misma hora cada ~2 s: 6497 cierres "recibi refuse despues de request", todos con Truck94, hasta el corte.
+- **[leído en el Java y contrastado con los datos de rc4]** Causa:
+  1. Al recibir el CFP, el camión revisa si está libre sin contar la espera en la descarga (`TruckAgent.java:790`).
+  2. El punto de descarga corre la hora de fin (`UnloadingPointAgent.java:88`).
+  3. El camión propone sin volver a revisar (`handleAgreeFromUnloadingPoint`) y recién rechaza al recibir el REQUEST (`TruckAgent.java:463`).
+  4. Tras ese rechazo la pala ofrece la misma hora, sin avanzar ni excluir al camión (`ShovelAgent.java:1009`). Truck94 era el único que proponía, así que el ciclo se repite.
+- Con los datos: PA07 termina la descarga a la 1:50:12 sin espera y a la 1:51:20 con 1 min 8 s de espera; el viaje siguiente de Truck94 empieza a la 1:50:46. Sin la espera cabe; con ella se solapa. En PA14 pasa lo mismo (1:50:31 sin espera).
+- Es el mismo patrón de P1 grande a 11 080 ms (17-12). Aquí aparece sin LLM y a 2001 ms: viene del código heredado, no del LLM ni de un plazo alto. Las corridas válidas también tienen 187–257 rechazos de este tipo, pero se resuelven.
+- Candidato a `TRABAJO-PENDIENTE.md`. No se tocó el Java.
+
+### Límites
+
+- n chico: p = 0,94 no demuestra que P2 y 2001 ms sean iguales, solo que no se ve diferencia.
+- El bucle salió en 1 de 6 corridas de base_2001 y en 0 de 6 de P2. Con estos números no se puede decir que P2 lo evite.
+- Las réplicas de P2 y P3 se corrieron el 18-12 en las dos VMs; las de base_2001, solo en la VM A.
+- Paquetes y evidencia en el PC de Dani, `tds-exploratorias\replicas_base2001_grande\`, sha256 OK. En la VM A: `/home/Daniz/rc4_bucle_evidencia/`, `/home/Daniz/recogida_rb2001_grande/` y los lotes movidos `corridas/_lote_gemini_previo_rb2001` y `corridas/_lote_gemini_previo_rc5`.
