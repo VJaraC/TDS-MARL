@@ -2190,3 +2190,143 @@ Análisis (igual que antes): Mann-Whitney U exacto y bilateral, con permutación
 Limitación: la base_2001 del pequeño mezcla las 7 previas con 3 nuevas de la VM B.
 
 **Cancelada por decisión de Vito (21-12, 17:28 UTC); no hay resultados.** Las colas se detuvieron a las 17:29 UTC, con el primer caso de cada VM (c11-P-P1 y d11-M-P1) en su corrida inicial, a unos 5 min de empezar. Ningún caso terminó y no se consultó al LLM. Las condiciones que esta ampliación iba a completar quedan con su n previo.
+
+
+<!-- Entrada copiada sin cambios desde llm-umbral (8b1daa8), línea 2058, el 21-12 -->
+## 2026-12-19 · Vito · diag_logs_prompts_flashlite (EXPLORATORIA, offline)
+
+**Qué.** Réplica offline (sin simular) de la recomendación de DEADLINE_MS sobre 3 corridas ya registradas, cambiando la entrada (resumen o CSV) y la línea del prompt que explica cuándo responden los camiones.
+
+**Por qué.** Sugerencia de Icarte del 18-12: analizar si los logs traen la información que el LLM necesita y analizar los prompts. Punto débil que motiva la prueba: con el resumen, Gemini hace casi lo mismo que la regla máx × 1,1.
+
+### Diseño y criterio (escritos antes de llamar, 2026-12-19T15:01Z)
+
+- 2×2: entrada resumen / CSV × sin / con la línea "Cada camion revisa sus convocatorias una vez por segundo y responde (...) cuando faltan 2000 ms o menos". 3 corridas × 3 semillas (42, 43, 44), corte 40, gemini-3.5-flash-lite, tope USD 0,50.
+
+| Variante | Modo | Plantilla |
+|---|---|---|
+| V_res_sin | resumen | `prompt_final_sin_pista.txt` |
+| V_res_con | resumen | `prompt_deadline.txt` |
+| V_csv_sin | csv | `historico/diag_5_csv_sin_pista.txt` (nueva: `diag_1_original` sin esa línea) |
+| V_csv_con | csv | `historico/diag_1_original.txt` |
+
+- Corridas: a) pequeño a 5 ms `gbase_pequeno_x7d5r1_c01_r01`; b) mediano a 5 ms `gbase_mediano_f3b5_c01_r01`; c) pequeño a 5000 ms `gbase_pequeno_x6d5000r1_c01_r01`.
+- Regla = máx de `respuestas_camiones` (corte 40) × 1,1: a) 1115 → 1227; b) 1529 → 1682; c) 3171 → 3488 ms.
+- Criterio en c (5000): mejor que la regla = entre 1173 y 2001; parcial = sobre 2001 y bajo la regla; no supera = regla o más; bajo = menos de 1173.
+- Criterio en a y b (5 ms): empata = entre el máximo de respuesta medido a 2001 y 15000; bajo = por debajo. Pequeño 1173 ms; mediano 1591 ms (máximo de las 7 corridas a 2001, `x6_mediano_d2001r1`).
+- V_res_sin en a y b no se repite: se reutilizan `x8b_tiempo_respuesta/` (16-12) y `diag_5ms_escenarios/` (17-12). **[ejecutado]** El prompt guardado es idéntico carácter por carácter al que se arma hoy.
+
+### Resultados
+
+**Respuesta corta.** **[ejecutado]** Ninguna variante supera a la regla en el log a 5000 ms: 0 de 12 respuestas en [1173, 2001], 4 parciales y 8 que no superan. A 5 ms el resumen sirve más que el CSV sin la línea del mecanismo.
+
+| Corrida (regla) | Variante | s42 | s43 | s44 | Clase (en orden) |
+|---|---|---|---|---|---|
+| a) pequeño 5 ms (1227) | V_res_sin (reutilizada) | 1200 | 1200 | 1150 | empata, empata, bajo |
+| | V_res_con | 2000 | 1200 | 2000 | empata ×3 |
+| | V_csv_sin | 1000 | 1000 | 2000 | bajo, bajo, empata |
+| | V_csv_con | 3000 | 3000 | 3000 | empata ×3 |
+| b) mediano 5 ms (1682) | V_res_sin (reutilizada) | 1529 | 1600 | 2000 | bajo, empata, empata |
+| | V_res_con | 2000 | 2000 | 3000 | empata ×3 |
+| | V_csv_sin | 1000 | 500 | 1000 | bajo ×3 |
+| | V_csv_con | 3000 | 3000 | 3000 | empata ×3 |
+| c) pequeño 5000 ms (3488) | V_res_sin | 3500 | 3200 | 3200 | no supera, parcial, parcial |
+| | V_res_con | 5000 | 3500 | 5000 | no supera ×3 |
+| | V_csv_sin | 3200 | 3500 | 3500 | parcial, no supera, no supera |
+| | V_csv_con | 3500 | 3500 | 3000 | no supera, no supera, parcial |
+
+| Corrida | Mediana / p90 / máx, corte 40 (ms) | Mediana / p90 / máx, corrida completa (ms) |
+|---|---|---|
+| a | 101 / 1079 / 1115 | 467 / 893 / 1115 |
+| b | 421 / 1460 / 1529 | 524 / 933 / 1529 |
+| c | 3111,5 / 3139 / 3171 | 3408 / 3842 / 4004 |
+
+- **[ejecutado]** Corrida c completa, tiempo de respuesta − (5000 − 2000), 22 210 respuestas: mín 0, p10 121, mediana 408, p90 842, máx 1004 ms; ninguna bajo 0 y 10 sobre 1000. Concuerda con `TruckAgent.java:133` (revisión cada 1000 ms) y `:231` (responde cuando faltan 2000 ms o menos).
+- **[ejecutado]** 30 llamadas nuevas, USD 0,0319; 0 reintentos, 0 respuestas inválidas. Latencia: mediana 2,2 s, rango 1,4-12,5 s.
+
+### Lectura
+
+- **[deducido]** El tiempo de respuesta que muestra el log depende del deadline vigente: sobre 2000 ms incluye una espera de (deadline − 2000) impuesta por el código. A 5000 ms los ~3100 ms no son lentitud de los camiones. El LLM y la regla leen esa cifra tal cual y por eso se quedan cerca de 3200-3500.
+- **[deducido]** El dato que falta no basta con darlo en el prompt: ninguna justificación en c usa la línea del mecanismo para descontar la espera. V_res_con incluso mantiene 5000 en 2 de 3.
+- **[deducido]** A 5 ms, `negotiations.csv` no trae los tiempos de las respuestas tardías (`resumen_logs.py`, sección RESPUESTAS DE LOS CAMIONES). Sin la línea, 500-1000 ms son valores sin respaldo en los datos; con ella, 3000 ms en 6 de 6, por la lectura de que hay que superar 2000 ms. Según el código no hace falta: bajo 2000 ms el camión responde en su revisión siguiente.
+
+### Límites
+
+- 1 corrida por situación y 3 semillas: indicativo. No se simuló ningún plan con estos valores; no hay toneladas.
+- Las diferencias resumen/CSV no se pueden atribuir solo a la entrada: las plantillas CSV también piden un diagnóstico con eventos, declaran otro objetivo (incluye menor tiempo de negociación) y dicen "Puede ser el vigente". La comparación limpia es sin/con la línea dentro de cada entrada.
+- "Empata" a 5 ms llega hasta 15000: no castiga un deadline más largo de lo necesario (3000 ms).
+- Prompts elegidos después de conocer los resultados anteriores: exploración, no confirmación.
+
+Archivos (sin commit): `resultados_gemini/diag_logs_prompts/` (un CSV y un `_detalle.jsonl` por variante, `eventos_reales.csv`), `llm/exploratorias/plantillas/historico/diag_5_csv_sin_pista.txt`.
+
+
+
+## 2026-12-20 · diag_logs_prompts_v2_flashlite (EXPLORATORIA, offline)
+
+Archivos: proyecto, logs_prompts/v2/ (criterio_v2.md, diag_6_prompt_revisado.txt, lote_logs_prompts_v2.py, resultado_v2_y_texto_informe.md). Sin commit de código.
+
+
+EXPLORATORIA: el diseño se hizo mirando fallas conocidas (log a 5000 y P3 del grande), no es confirmación independiente.
+
+Diseño: ENTRADA (cruda | calculada) × PROMPT (actual | revisado) × 2 casos × semillas 42, 43, 44 = 24 llamadas, gemini-3.5-flash-lite, tope USD 0,50, PC de Dani, sin VMs, sin commits.
+- Caso A: pequeño a 5000 ms (x6 5000 r1), corte 40. Regla del corte: 3488 ms.
+- Caso B: grande a 5 ms (base_5ms_grande, f3-G-base5), corte 15: la situación en que P3 del grande bajó a 200-300 ms tras 15 negociaciones. Es una corrida equivalente (mismo escenario, mismo deadline, mismo corte), no la de P3.
+- El resumen actual YA trae la cantidad de respuestas ("respuestas" en respuestas_camiones, resumen_logs.py:416), el DEADLINE_MS vigente y los camiones del escenario. Lo nuevo de "cruda": tiempo mínimo, plazo desde la convocatoria y convocatorias vistas.
+
+Clases:
+- Caso A: mejor que la regla = entre 1173 y 2001 ms; parcial = entre 2001 y 3488; no supera = ≥ 3488 o < 1173.
+- Caso B: seguro = ≥ 1857 ms (respuesta más lenta medida en el grande a 2001, base_2001_grande); corto = < 1857. La regla del mismo corte se informa aparte (con pocas respuestas puede quedar baja).
+- Se informa además si "datos_usados"/justificación nombra el tiempo neto o la espera (caso A) y la cantidad de respuestas frente a las esperadas (caso B).
+
+
+EXPLORATORIA: el diseño se hizo mirando fallas conocidas. 1 corrida por caso, 3 semillas (42/43/44), gemini-3.5-flash-lite, 24 llamadas, USD 0,0223, 0 errores. El criterio se guardó antes de la primera llamada (19-12 23:45:35, hora de Chile).
+
+### Datos de entrada
+- A, pequeño a 5000 ms, corte 40: 580 respuestas, máx 3171 ms, regla 3488 ms. Tiempo neto: mediana 111,5 ms y máx 171 ms.
+- B, grande a 5 ms, corte 15: 0 respuestas recibidas (se esperaban 15 × 105 = 1575). No hay regla posible.
+
+### Deadline recomendado (ms)
+| Caso | Entrada | Prompt actual | Prompt revisado |
+|---|---|---|---|
+| A (5000) | cruda | 3500 / 3200 / 3200 | 3500 / 3300 / 3500 |
+| A (5000) | calculada (tiempo neto) | 3200 / 3300 / 3200 | 3200 / 3250 / 3200 |
+| B (grande, 5 ms) | cruda | 100 / 100 / 100 | 100 / 100 / 100 |
+| B (grande, 5 ms) | calculada | 2500 / 100 / 2000 | 2000 / 3000 / 2000 |
+
+- A: 0 de 12 en la franja "mejor que la regla" (1173-2001). Con la entrada calculada, Gemini nombra el tiempo neto o la espera 6 de 6 veces, pero elige justo sobre el máximo bruto (3171 ms).
+- B, cruda: los 100 ms salen de la duración máxima de las negociaciones (71 ms), que no mide el tiempo de los camiones.
+- B, calculada: los tiempos netos son null (no hay respuestas). Lo único nuevo es la frase que nombra los 2000 ms, la misma pista que se quitó del prompt vigente. No es una deducción hecha a partir de los logs.
+- Detección: en B, 12 de 12 respuestas dicen que 5 ms es insuficiente. Ninguna compara las 0 respuestas recibidas con las 1575 esperadas.
+- El prompt revisado (objetivo explícito y datos usados antes del número) no cambia los valores de forma visible.
+
+### Texto propuesto para el informe (continúa el párrafo del 19-12)
+
+En una segunda prueba exploratoria se separó el efecto de la entrada y el del prompt. La entrada se presentó en dos formas: con los tiempos de respuesta tal como se registran, o con un tiempo neto que descuenta la espera que impone el código del camión (TruckAgent.java, línea 231). El prompt se usó en su versión vigente y en una versión que solo explicita el orden del objetivo (primero un plan válido con todas las toneladas, después la negociación más corta) y pide indicar los datos usados antes de la recomendación. Se evaluaron dos casos: el escenario pequeño a 5000 ms con 40 negociaciones vistas, y el escenario grande a 5 ms con 15 negociaciones vistas, en el que todavía no se había recibido ninguna respuesta de los camiones.
+
+En el primer caso, ninguna combinación recomendó un valor menor que el máximo tiempo de respuesta registrado (3171 ms). Esto ocurrió también con el tiempo neto a la vista, aunque el modelo lo mencionó en sus seis respuestas. En el segundo caso, con los tiempos registrados el modelo recomendó 100 ms, a partir de la duración de las negociaciones. Con la entrada calculada recomendó entre 2000 y 3000 ms en cinco de seis respuestas, pero ese valor se explica por la frase que describe la espera de 2000 ms del camión y no por los registros. El cambio de prompt no modificó los resultados de forma apreciable. En los dos casos el modelo reconoció que el deadline era inadecuado; la dificultad estuvo en elegir el valor. Por haberse diseñado a partir de fallas ya observadas, y con una corrida por caso, estos resultados son indicativos.
+
+## 2026-12-20 · diag_logs_prompts_v3_pro (EXPLORATORIA, offline)
+
+Archivo: proyecto, logs_prompts/v2/resultado_v3_pro.md.
+
+Repite v2 sin cambios en los prompts (los 24 idénticos). Cambian el modelo (gemini-3.1-pro-preview) y el nivel de razonamiento (high en vez de minimal). EXPLORATORIA. 24 llamadas, USD 0,527, 0 errores. Latencia mediana 16,7 s. Razonamiento: mediana de 1358 tokens. Las 24 respuestas devolvieron la versión gemini-3.1-pro-preview. gemini-3-pro y gemini-3-pro-preview dieron 404.
+
+| Caso | Entrada | Prompt | v2 flash-lite | v3 Pro |
+|---|---|---|---|---|
+| A, pequeño a 5000 (regla 3488) | cruda | actual | 3500/3200/3200 | 3500/3500/3500 |
+| A | cruda | revisado | 3500/3300/3500 | 3200/3200/3200 |
+| A | calculada | actual | 3200/3300/3200 | 1000/1000/2000 |
+| A | calculada | revisado | 3200/3250/3200 | 300/500/200 |
+| B, grande a 5 ms (0 respuestas) | cruda | actual | 100/100/100 | 1000/1000/1000 |
+| B | cruda | revisado | 100/100/100 | 5000/5000/2000 |
+| B | calculada | actual | 2500/100/2000 | 5000/5000/5000 |
+| B | calculada | revisado | 2000/3000/2000 | 2000/3000/2500 |
+
+- Caso A, mejor que la regla (1173-2001 ms): 1 de 12 (en v2, 0 de 12). Con la entrada calculada, Pro descuenta la espera en 6 de 6 respuestas, pero en 5 queda por debajo de 1173 ms.
+- Caso B, seguras (≥ 1857 ms): 9 de 12 (en v2, 5 de 12). Ninguna respuesta compara las 0 respuestas recibidas con las 1575 esperadas.
+- [ejecutado] Tiempo neto máximo en la misma corrida a 5000: 171 ms en las 40 negociaciones que ve el LLM, 558 ms con 500 y 1004 ms con 1000. Las primeras negociaciones subestiman el tiempo que tardan los camiones. Es el mismo patrón que llevó a P3 a 200-300 ms en el grande.
+- Límites: el modelo y el nivel de razonamiento cambiaron a la vez. El modelo es preview. La entrada calculada contiene la frase de los 2000 ms, que es una pista. No se simuló ningún valor.
+
+### Texto propuesto para el informe (sigue a v2)
+
+Para separar si el límite estaba en el modelo o en la información, se repitió la segunda prueba con los mismos prompts usando gemini-3.1-pro-preview con razonamiento alto. Con los tiempos registrados sin procesar, el modelo de mayor razonamiento tampoco identificó la espera que impone el código y recomendó valores iguales o cercanos a la regla (3200-3500 ms). Cuando recibió el tiempo neto ya calculado, descontó la espera en las seis respuestas, pero en cinco de ellas recomendó valores entre 200 y 1000 ms. Esos valores son coherentes con las 40 negociaciones mostradas, cuyo tiempo neto máximo fue 171 ms, pero no con la corrida completa, en la que el mismo indicador alcanzó 558 ms a las 500 negociaciones y 1004 ms a las 1000. Un modelo de mayor capacidad usó mejor la información entregada, pero no compensó que las primeras negociaciones no representan el comportamiento posterior de los camiones. Estos resultados son indicativos: una corrida por caso, un modelo en versión preliminar y cambios simultáneos de modelo y nivel de razonamiento.
