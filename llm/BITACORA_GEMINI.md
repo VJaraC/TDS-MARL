@@ -2188,3 +2188,5 @@ Las corridas P2 y base_2001 del mediano ya tienen n = 10 (ampliación 1). Orden 
 Análisis (igual que antes): Mann-Whitney U exacto y bilateral, con permutación completa y rangos promedio por los empates, α = 0,05 y sin corrección. No válidos = 0 t; como análisis secundario, solo válidos. En P1 cuenta el plan final. Comparaciones: P1, P2, P3 y regla contra base_2001 y contra la regla, en cada escenario; contra la base de 5 ms se usan las corridas iniciales de P1 (n = 10). No se para antes, no se repiten los no válidos y solo se repite una falla de infraestructura, al final de la cola.
 
 Limitación: la base_2001 del pequeño mezcla las 7 previas con 3 nuevas de la VM B.
+
+**Cancelada por decisión de Vito (21-12, 17:28 UTC); no hay resultados.** Las colas se detuvieron a las 17:29 UTC, con el primer caso de cada VM (c11-P-P1 y d11-M-P1) en su corrida inicial, a unos 5 min de empezar. Ningún caso terminó y no se consultó al LLM. Las condiciones que esta ampliación iba a completar quedan con su n previo.
