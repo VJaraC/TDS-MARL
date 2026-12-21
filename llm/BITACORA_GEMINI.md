@@ -2126,3 +2126,65 @@ Referencias sin LLM: base_2001 pequeño 25 752-27 471 t (mediana 26 052, 5 corri
 - El bucle salió en 1 de 6 corridas de base_2001 y en 0 de 6 de P2. Con estos números no se puede decir que P2 lo evite.
 - Las réplicas de P2 y P3 se corrieron el 18-12 en las dos VMs; las de base_2001, solo en la VM A.
 - Paquetes y evidencia en el PC de Dani, `tds-exploratorias\replicas_base2001_grande\`, sha256 OK. En la VM A: `/home/Daniz/rc4_bucle_evidencia/`, `/home/Daniz/recogida_rb2001_grande/` y los lotes movidos `corridas/_lote_gemini_previo_rb2001` y `corridas/_lote_gemini_previo_rc5`.
+
+## Ampliación de réplicas para la entrega final (20-21/12) [ejecutado]
+- Decisión de Vito (20-12): sin pruebas nuevas, solo más corridas. Prerregistro escrito antes de lanzar: fase3/ampliacion/prerregistro.md (n = 10 fijo, MW exacto bilateral, no válidos = 0 t, sin parada anticipada). Aclaración del 21-12: en P1 cuenta el plan final, igual que en las 10 réplicas de P1 del 18-12.
+- Configuración: worktree /home/Vito/tds-fase3 (llm-fase2, c7605a8), lote_gemini.py sin cambios, un caso por lote (corridas/_ampl/<paso>), gemini-3.5-flash-lite, P1-P3 desde 5 ms, base a 2001 ms. VM A: 16:56→03:22 UTC; VM B: 16:56→02:36 UTC. Se apagaron solas.
+- Detector de bucle (vigia.py) activo: CSV en vivo de la raíz del repo (llm/pipelines.py:506), umbral de 400 cierres "recibi refuse despues de request" en 10 min. No hubo alertas ni cortes, así que el aviso y el corte siguen sin probarse con un bucle real.
+- 30 casos y 30 planes finales válidos (0 solapes). a01 y b01 quedaron como "no_valido" en el lote por la corrida inicial a 5 ms (0 t), como los P1 del 18-12; su plan final es válido. Gemini: USD 0,09.
+- Paquetes (PC de Dani, ampliacion_20-12\): ampl_tds-marl-vm_20261221_0322.tgz (sha256 991c354f…5937) y ampl_tds-marl-vm-b_20261221_0236.tgz (d866909b…968f). Tabla por caso: fase3/ampliacion/ampliacion_resultados.csv. Script MW: fase3/ampliacion/mw_ampliacion.py.
+
+### Toneladas (n = 10 por condición; réplicas previas + nuevas)
+| Condición | Válidos | Media (t) | DE (t) | Mediana (t, no válidos = 0) | Mín–máx válidos (t) |
+|---|---|---|---|---|---|
+| P1 grande | 10/10 | 169 724 | 12 465 | 164 611 | 158 169–189 499 |
+| P2 grande | 10/10 | 167 561 | 6 565 | 165 479 | 159 231–178 172 |
+| P3 grande | 10/10 | 140 815 | 11 636 | 139 536 | 126 506–161 842 |
+| base_2001 grande | 9/10 (rc4 en bucle) | 167 547 | 6 113 | 166 423 | 159 969–180 491 |
+| base 5 ms grande (n = 6) | 5/6 | 1 902 | 1 042 | 1 646 | 673–3 446 |
+| P2 mediano | 9/10 | 78 618 | 2 977 | 77 881 | 74 248–82 867 |
+| base_2001 mediano | 10/10 | 81 806 | 2 113 | 81 773 | 78 886–84 732 |
+
+### Mann-Whitney U, exacto y bilateral (permutación completa con rangos promedio; hay empates)
+| Comparación | p (no válidos = 0 t, prerregistrado) | p (solo válidos) |
+|---|---|---|
+| P1 grande vs base_2001 grande | 0,869 | 0,859 |
+| P2 grande vs base_2001 grande | 1,000 | 0,720 |
+| P3 grande vs base_2001 grande | 0,0029 (P3 menor) | 0,0001 |
+| P1 grande vs base 5 ms grande | 0,0002 | 0,0007 |
+| P2 mediano vs base_2001 mediano | 0,015 (P2 menor) | 0,029 |
+
+Nota: scipy (method="exact") ignora los empates; con empates da 0,912 en P1 vs base_2001 y 0,0185 en P2 mediano. En la tabla se informa la permutación, que sí es exacta con empates.
+
+### Otros resultados
+- **P1 grande:** el LLM recomendó 15000 ms (el techo) en 7 de 10 casos, 12000 en uno, 10000 en uno y 8000 en uno. En a05 y b03, la primera respuesta superó el techo, se rechazó y se volvió a consultar. La negociación con ese plazo duró entre 2933 y 5414 s, contra 764-792 s de base_2001 (entre 3,8 y 7,1 veces más). No se ve diferencia de toneladas con base_2001 (p = 0,869), lo que no demuestra que sean iguales.
+- **Bucle:** 0 de 10 en P1 grande, a pesar de los plazos de 8000-15000 ms. f3-G-P1 (17-12, 11 080 ms) sigue siendo el único bucle con LLM. En base_2001 grande hay 1 de 10 (rc4). En P2 y P3 grande, 0 de 20.
+- **P3 grande:** el LLM eligió entre 150 y 300 ms en los 4 casos nuevos, con cierres por plazo vencido del 79-82 %. Antes había ocurrido en 4 de 6; ahora es en 8 de 10.
+- **P2 mediano:** termina más bajo que base_2001 (p = 0,015). Los cierres por plazo vencido van de 0,7 a 80 % según dónde termine el plazo (500 ms ≈ 80 %).
+
+### Lectura [deducido]
+- Con n = 10, la conclusión deja de depender de la convención de los no válidos: P3 grande queda bajo base_2001 con las dos convenciones, y P1 y P2 grande no se distinguen de base_2001.
+- P2 mediano queda bajo base_2001 con las dos convenciones. Antes, el p valía 0,042 solo con válidos.
+- P1 grande corrige el 5 ms (p = 0,0002 contra 5 ms), pero no supera a 2001 y negocia entre 4 y 7 veces más tiempo.
+
+## Ampliación 2: pequeño y mediano a n = 10 (21-12) [prerregistro, lanzado]
+
+Prerregistro escrito 2026-12-21T17:14Z, antes de lanzar.
+
+**Lanzamiento [ejecutado]:** VM A (`tds-marl-vm`, cola2_vmA.txt, 20 casos) y VM B (`tds-marl-vm-b`, cola2_vmB.txt, 18 casos), las dos a las 17:24:10 UTC del 21-12. Antes: HEAD c7605a8, árbol limpio, sin procesos vivos y prueba en seco sin problemas.
+
+Pedido de Vito (21-12, 17:13 UTC): dejar todas las condiciones en n = 10. Mismo protocolo, código y scripts que la ampliación 1 (prerregistro.md, incluida la aclaración de P1): ampliacion.py, vigia.py con umbral 400, worktree /home/Vito/tds-fase3 (c7605a8), gemini-3.5-flash-lite, P1-P3 desde 5 ms.
+
+| Condición | n previo (réplicas, conteo en fase3/noche/fase3_noche_resultados.csv) | Nuevas | VM |
+|---|---|---|---|
+| P1, P2, P3 pequeño | 5 c/u | 5 c/u | A (como las del 18-12) |
+| Regla pequeño (base a 1263 ms) | 5 | 5 | A |
+| base_2001 pequeño | 7 | 3 | B |
+| P1, P3 mediano | 5 c/u | 5 c/u | B (como las del 18-12) |
+| Regla mediano (base a 1682 ms) | 5 | 5 | B |
+
+Las corridas P2 y base_2001 del mediano ya tienen n = 10 (ampliación 1). Orden fijo: cola2_vmA.txt (20 casos) y cola2_vmB.txt (18 casos), por rondas.
+
+Análisis (igual que antes): Mann-Whitney U exacto y bilateral, con permutación completa y rangos promedio por los empates, α = 0,05 y sin corrección. No válidos = 0 t; como análisis secundario, solo válidos. En P1 cuenta el plan final. Comparaciones: P1, P2, P3 y regla contra base_2001 y contra la regla, en cada escenario; contra la base de 5 ms se usan las corridas iniciales de P1 (n = 10). No se para antes, no se repiten los no válidos y solo se repite una falla de infraestructura, al final de la cola.
+
+Limitación: la base_2001 del pequeño mezcla las 7 previas con 3 nuevas de la VM B.
